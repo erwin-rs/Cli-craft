@@ -8,6 +8,8 @@ License: Apache-2.0
 
 ## Installation
 
+[Agent setup instructions](https://fedeclavero.github.io/Cli-craft/get-started.md) cover installing the tagged version and verifying it without a checkout.
+
 The project tests on Linux. Start with Git and a current stable Rust toolchain with Cargo. Stay in the repository root for the file examples.
 
     git clone https://github.com/fedeclavero/Cli-craft.git

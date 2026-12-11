@@ -41,10 +41,12 @@ let timeout;
 for (const button of document.querySelectorAll('.copy')) {
   button.hidden = false;
   button.addEventListener('click', async () => {
-    const code = button.closest('.snippet')?.querySelector('code') || active.querySelector('.command code');
+    const code = button.dataset.source
+      ? document.getElementById(button.dataset.source)
+      : active.querySelector('.command code');
     try {
       await navigator.clipboard.writeText(code.textContent);
-      statusMessage.textContent = 'Copied to clipboard';
+      statusMessage.textContent = code.id === 'setup-prompt' ? 'Prompt copied' : 'Copied to clipboard';
     } catch {
       const range = document.createRange();
       range.selectNodeContents(code);

@@ -4,6 +4,16 @@ Cli-craft is a Rust command-line tool for AI agents and scripts. Use it to call 
 
 [Interactive examples](https://fedeclavero.github.io/Cli-craft/#examples) · [Command reference](./SKILL.md) · [Test cases](./spec/cases/)
 
+## Set up with an AI agent
+
+Paste this prompt into an agent that can read web pages and run commands on your machine.
+
+```text
+Read https://fedeclavero.github.io/Cli-craft/get-started.md and set up Cli-craft on my machine. Verify the installation and show me a local example.
+```
+
+[Read the setup guide](./site/get-started.md) or [copy the prompt from the website](https://fedeclavero.github.io/Cli-craft/#install). The guide checks for an existing install, uses the v0.1.0 tag on Linux and verifies the CLI with a dry run.
+
 ## Install from source
 
 On Linux, start with Git and a current stable [Rust toolchain](https://rustup.rs/) with Cargo. The MCP session daemon uses Unix sockets. Go is only needed for the optional preview viewer.

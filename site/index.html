@@ -195,21 +195,38 @@ next_cursor: null</code></pre>
       </div>
     </section>
 
-    <section id="install" class="wrap section installation" aria-labelledby="install-title">
-      <div>
-        <h2 id="install-title">Install Cli-craft</h2>
-        <p>Start with Git and a recent stable <a href="https://rustup.rs/">Rust toolchain</a>. In a Linux shell, clone the repository and install the binary with Cargo.</p>
-        <div class="snippet">
-          <button class="copy" hidden aria-label="Copy installation commands"><svg aria-hidden="true"><use href="#copy"/></svg></button>
-          <pre><code>git clone https://github.com/fedeclavero/Cli-craft.git
+    <section id="install" class="wrap section" aria-labelledby="install-title">
+      <h2 id="install-title">Install Cli-craft</h2>
+      <div class="agent-card">
+        <div>
+          <h3>Set up with an AI agent</h3>
+          <p>Paste this prompt into an agent that can read web pages and use your terminal.</p>
+        </div>
+        <div>
+          <p id="setup-prompt">Read https://fedeclavero.github.io/Cli-craft/get-started.md and set up Cli-craft on my machine. Verify the installation and show me a local example.</p>
+          <div class="agent-actions">
+            <button class="copy" data-source="setup-prompt" hidden><svg aria-hidden="true"><use href="#copy"/></svg>Copy prompt</button>
+            <a class="text-link" href="./get-started.md">Read the guide <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          </div>
+        </div>
+      </div>
+
+      <div class="installation">
+        <div>
+          <h3>Install from source</h3>
+          <p>Start with Git and a recent stable <a href="https://rustup.rs/">Rust toolchain</a>. In a Linux shell, clone the repository and install the binary with Cargo.</p>
+          <div class="snippet">
+            <button class="copy" data-source="install-commands" hidden aria-label="Copy installation commands"><svg aria-hidden="true"><use href="#copy"/></svg></button>
+            <pre><code id="install-commands">git clone https://github.com/fedeclavero/Cli-craft.git
 cd Cli-craft
 cargo install --path . --locked
 cli-craft --version</code></pre>
+          </div>
+          <p>You should see <code>cli-craft 0.1.0</code>. If your shell can't find the command, check that <code>~/.cargo/bin</code> is on your <code>PATH</code>.</p>
+          <a class="text-link" href="https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md">Browse all 23 commands <svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </div>
-        <p>You should see <code>cli-craft 0.1.0</code>. If your shell can't find the command, check that <code>~/.cargo/bin</code> is on your <code>PATH</code>.</p>
-        <a class="text-link" href="https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md">Browse all 23 commands <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        <img src="./images/terminal.webp" width="1080" height="720" loading="lazy" alt="A computer at the radio station displays a terminal prompt.">
       </div>
-      <img src="./images/terminal.webp" width="1080" height="720" loading="lazy" alt="A computer at the radio station displays a terminal prompt.">
     </section>
 
     <section class="wrap section faq" id="faq" aria-labelledby="faq-title">

@@ -4,6 +4,8 @@
 
 ## Documentation
 
+- [Agent setup guide](https://fedeclavero.github.io/Cli-craft/get-started.md) with installation checks, a tagged Linux build and a local dry run.
+
 - [Install from source](https://fedeclavero.github.io/Cli-craft/#install) with Git and Cargo on Linux.
 - [Command examples](https://fedeclavero.github.io/Cli-craft/#examples) with recorded JSON, NDJSON and TOON output.
 - [Plain-text reference](https://fedeclavero.github.io/Cli-craft/llms-full.txt) for commands, exit codes and sample workflows.
