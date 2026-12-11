@@ -1,1 +1,4 @@
 /target
+
+# Atomic lockfiles
+.*.lock
