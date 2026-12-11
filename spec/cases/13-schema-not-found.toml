@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["schema", "nonexistent.cmd", "--json"]
 status.code = 6
 fs.sandbox = true

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reference baseline HTTP server for cli-forge preview-bundle/v1 verification."""
+"""Reference baseline HTTP server for cli-craft preview-bundle/v1 verification."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ HEALTH_BODY = json.dumps(
     {
         "status": "ok",
         "protocol": "preview-bundle/v1",
-        "viewer": "cli-forge-viewer",
+        "viewer": "cli-craft-viewer",
     },
     separators=(",", ":"),
 ).encode("utf-8")

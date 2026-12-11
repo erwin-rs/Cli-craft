@@ -1,11 +1,11 @@
-cli-forge 0.1.0 — Agent-First CLI Runtime, Bridge, Auditor & Matrix Engine
+cli-craft 0.1.0 — Agent-First CLI Runtime, Bridge, Auditor & Matrix Engine
 
-Usage: cli-forge [OPTIONS] <COMMAND>
+Usage: cli-craft [OPTIONS] <COMMAND>
 
 Examples:
-  cli-forge schema --json
-  cli-forge audit run --bin ./my-cli --json
-  cli-forge mcp tools --server github --fields name,description --json
+  cli-craft schema --json
+  cli-craft audit run --bin ./my-cli --json
+  cli-craft mcp tools --server github --fields name,description --json
 
 Commands:
   version        Show version and contract metadata
@@ -21,4 +21,4 @@ Commands:
   matrix         Route intents across providers and run environment preflight
 
 Exit codes: 0 ok | 1 op | 2 usage | 3 validation/partial | 4 auth | 5 transient | 6 not_found | 130 sigint
-Run 'cli-forge <command> --help' or 'cli-forge schema <command>' for details.
+Run 'cli-craft <command> --help' or 'cli-craft schema <command>' for details.

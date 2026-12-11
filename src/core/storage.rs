@@ -9,7 +9,7 @@ use tempfile::NamedTempFile;
 
 use crate::core::error::AppError;
 
-const APP_DIR: &str = "cli-forge";
+const APP_DIR: &str = "cli-craft";
 
 /// Resolved XDG Base Directory v0.8 locations (never writes dotfiles into `$HOME`).
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -52,7 +52,7 @@ impl XdgPaths {
         let runtime_base = env::var_os("XDG_RUNTIME_DIR")
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
-            .unwrap_or_else(|| env::temp_dir().join("cli-forge-runtime"));
+            .unwrap_or_else(|| env::temp_dir().join("cli-craft-runtime"));
 
         Self {
             config_dir: config_base.join(APP_DIR),
@@ -219,7 +219,7 @@ pub fn read_json_map(path: &Path) -> Result<Map<String, Value>, AppError> {
     }
 }
 
-/// Look up an idempotency key in `$XDG_STATE_HOME/cli-forge/idempotency.json`.
+/// Look up an idempotency key in `$XDG_STATE_HOME/cli-craft/idempotency.json`.
 pub fn lookup_idempotency(paths: &XdgPaths, key: &str) -> Result<Option<Value>, AppError> {
     let map = read_json_map(&paths.idempotency_file())?;
     Ok(map.get(key).cloned())

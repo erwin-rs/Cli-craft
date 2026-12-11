@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["version", "--nonexistent-flag-999", "--json"]
 status.code = 2
 fs.sandbox = true

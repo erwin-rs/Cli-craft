@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["config", "set", "--key", "theme", "--value", "dark", "--stdin", "--json"]
 status.code = 2
 fs.sandbox = true

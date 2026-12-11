@@ -10,7 +10,7 @@
           "intent": "Audit any CLI binary against the 2026 Agent-First Standard",
           "providers": [
             {
-              "name": "cli-forge",
+              "name": "cli-craft",
               "kind": "agent-cli",
               "binary": "sh",
               "env": [],

@@ -20,7 +20,7 @@ pub const MATRIX_CAN_ALLOWED_FIELDS: &[&str] = &[
     "next_actions",
 ];
 
-/// Outcome of `cli-forge matrix preflight`, carrying both structured JSON report
+/// Outcome of `cli-craft matrix preflight`, carrying both structured JSON report
 /// and whether every audited capability has at least one available provider.
 #[derive(Debug, Clone)]
 pub struct PreflightOutcome {
@@ -173,7 +173,7 @@ where
                 next_actions.clear();
             } else if next_actions.is_empty() {
                 next_actions.push(format!(
-                    "cli-forge matrix preflight --registry {normalized_registry} --matrix {} --json",
+                    "cli-craft matrix preflight --registry {normalized_registry} --matrix {} --json",
                     matrix.name
                 ));
             }
@@ -247,7 +247,7 @@ where
                     "registry": normalized_registry,
                     "available_matrices": available_names,
                 }))
-                .with_next_actions(vec!["cli-forge schema matrix.preflight --json".to_string()]));
+                .with_next_actions(vec!["cli-craft schema matrix.preflight --json".to_string()]));
             };
             (m.name.clone(), vec![m])
         } else {
@@ -360,7 +360,7 @@ fn load_registry(registry_path: &str, root: &Path) -> Result<(RegistrySpec, Stri
             "Provide an existing capability matrix registry JSON file via --registry.",
         )
         .with_details(json!({ "registry": validated.normalized }))
-        .with_next_actions(vec!["cli-forge schema matrix.can --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema matrix.can --json".to_string()]));
     }
 
     let raw = fs::read_to_string(&validated.resolved).map_err(|e| {
@@ -526,7 +526,7 @@ mod tests {
         let actual = render_paginated_list(
             &items,
             MATRIX_CAN_ALLOWED_FIELDS,
-            "cli-forge schema matrix.can",
+            "cli-craft schema matrix.can",
             &opts,
         )
         .expect("render paginated");

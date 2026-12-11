@@ -1,6 +1,6 @@
 {
   "schema": "rust-anything/app-cases@1",
-  "name": "cli-forge",
+  "name": "cli-craft",
   "run": [],
   "timeout_secs": 30
 }

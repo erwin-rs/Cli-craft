@@ -22,7 +22,7 @@ func main() {
 }
 
 func run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("cli-forge-viewer", flag.ContinueOnError)
+	fs := flag.NewFlagSet("cli-craft-viewer", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 
 	var (

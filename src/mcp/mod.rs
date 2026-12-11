@@ -71,7 +71,7 @@ struct CachedToolCatalog {
     raw_tools: Vec<Value>,
 }
 
-/// Register (or dry-run plan) an MCP server profile under `$XDG_CONFIG_HOME/cli-forge/mcp_servers.json`.
+/// Register (or dry-run plan) an MCP server profile under `$XDG_CONFIG_HOME/cli-craft/mcp_servers.json`.
 pub fn cmd_register(req: &McpRegisterRequest) -> Result<Value, AppError> {
     let paths = XdgPaths::resolve();
     register_with_paths(&paths, req)
@@ -111,7 +111,7 @@ pub fn cmd_daemon_stop(server: Option<&str>) -> Result<Value, AppError> {
     daemon_stop_with_paths(&paths, server)
 }
 
-/// Entrypoint invoked by hidden internal `cli-forge --mcp-daemon-serve <SERVER>`.
+/// Entrypoint invoked by hidden internal `cli-craft --mcp-daemon-serve <SERVER>`.
 pub fn serve_daemon_blocking(server: &str) -> Result<(), AppError> {
     let paths = XdgPaths::resolve();
     validate_server_name(server)?;
@@ -136,7 +136,7 @@ fn validate_server_name(name: &str) -> Result<(), AppError> {
             "Use a simple identifier such as 'github' or 'local-tools'.",
         )
         .with_details(json!({ "server": name }))
-        .with_next_actions(vec!["cli-forge schema mcp.register --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema mcp.register --json".to_string()]));
     }
     Ok(())
 }
@@ -145,12 +145,12 @@ fn server_not_found(server: &str) -> AppError {
     AppError::not_found(
         "SERVER_NOT_FOUND",
         format!("MCP server '{server}' is not registered"),
-        "Run 'cli-forge mcp list --json' or register the server with 'cli-forge mcp register'.",
+        "Run 'cli-craft mcp list --json' or register the server with 'cli-craft mcp register'.",
     )
     .with_details(json!({ "server": server }))
     .with_next_actions(vec![
-        "cli-forge mcp list --json".to_string(),
-        "cli-forge schema mcp.register --json".to_string(),
+        "cli-craft mcp list --json".to_string(),
+        "cli-craft schema mcp.register --json".to_string(),
     ])
 }
 
@@ -163,7 +163,7 @@ fn parse_header_env_entries(raw_entries: &[String]) -> Result<BTreeMap<String, S
                 "Invalid --header-env format; expected 'Header=ENV_VAR'",
                 "Pass --header-env HeaderName=ENV_VAR_NAME (never raw secret values).",
             )
-            .with_next_actions(vec!["cli-forge schema mcp.register --json".to_string()]));
+            .with_next_actions(vec!["cli-craft schema mcp.register --json".to_string()]));
         };
 
         let header = raw_header.trim();
@@ -180,7 +180,7 @@ fn parse_header_env_entries(raw_entries: &[String]) -> Result<BTreeMap<String, S
                 "Provide a valid ASCII HTTP header name such as 'Authorization' or 'X-Api-Key'.",
             )
             .with_details(json!({ "header": header }))
-            .with_next_actions(vec!["cli-forge schema mcp.register --json".to_string()]));
+            .with_next_actions(vec!["cli-craft schema mcp.register --json".to_string()]));
         }
 
         validate_env_var_name(header, env_var)?;
@@ -209,7 +209,7 @@ fn validate_env_var_name(header: &str, env_var: &str) -> Result<(), AppError> {
             "Store the secret in an environment variable and pass --header-env Header=ENV_VAR_NAME.",
         )
         .with_details(json!({ "header": header, "value": REDACTED }))
-        .with_next_actions(vec!["cli-forge schema mcp.register --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema mcp.register --json".to_string()]));
     }
 
     let mut chars = env_var.chars();
@@ -227,7 +227,7 @@ fn validate_env_var_name(header: &str, env_var: &str) -> Result<(), AppError> {
             "Pass only an environment variable name such as GITHUB_TOKEN (never a raw token or secret).",
         )
         .with_details(json!({ "header": header, "value": REDACTED }))
-        .with_next_actions(vec!["cli-forge schema mcp.register --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema mcp.register --json".to_string()]));
     }
 
     Ok(())
@@ -328,7 +328,7 @@ fn register_with_paths(paths: &XdgPaths, req: &McpRegisterRequest) -> Result<Val
                         "Pass --command <EXECUTABLE> (e.g. --command npx).",
                     )
                     .with_details(json!({ "missing": "--command", "transport": "stdio" }))
-                    .with_next_actions(vec!["cli-forge schema mcp.register --json".to_string()])
+                    .with_next_actions(vec!["cli-craft schema mcp.register --json".to_string()])
                 })?;
             if cmd.chars().any(|c| (c as u32) < 0x20 || c == '\x7f') {
                 return Err(AppError::validation(
@@ -370,7 +370,7 @@ fn register_with_paths(paths: &XdgPaths, req: &McpRegisterRequest) -> Result<Val
                         "Pass --url https://example.com/mcp.",
                     )
                     .with_details(json!({ "missing": "--url", "transport": "http" }))
-                    .with_next_actions(vec!["cli-forge schema mcp.register --json".to_string()])
+                    .with_next_actions(vec!["cli-craft schema mcp.register --json".to_string()])
                 })?;
             validate_http_url(raw_url)?;
             (None, Vec::new(), Some(raw_url.to_string()))
@@ -465,7 +465,7 @@ fn load_all_profiles(paths: &XdgPaths) -> Result<BTreeMap<String, McpServerProfi
             AppError::validation(
                 "CORRUPT_MCP_REGISTRY",
                 format!("Invalid MCP profile entry for '{name}': {e}"),
-                "Repair or re-register the MCP server with 'cli-forge mcp register'.",
+                "Repair or re-register the MCP server with 'cli-craft mcp register'.",
             )
         })?;
         profiles.insert(name, profile);
@@ -595,11 +595,11 @@ fn tools_with_paths(
 
     let compact_summary_bytes = serde_json::to_string(&items).map(|s| s.len()).unwrap_or(0);
     let eager_mcp_tokens = raw_json_bytes / 4;
-    let cli_forge_tokens = compact_summary_bytes / 4;
+    let cli_craft_tokens = compact_summary_bytes / 4;
     let savings_pct = if eager_mcp_tokens == 0 {
         0.0
     } else {
-        let saved = eager_mcp_tokens.saturating_sub(cli_forge_tokens);
+        let saved = eager_mcp_tokens.saturating_sub(cli_craft_tokens);
         ((saved as f64 / eager_mcp_tokens as f64) * 1000.0).round() / 10.0
     };
 
@@ -615,7 +615,7 @@ fn tools_with_paths(
         "raw_json_bytes": raw_json_bytes,
         "compact_summary_bytes": compact_summary_bytes,
         "eager_mcp_tokens": eager_mcp_tokens,
-        "cli_forge_tokens": cli_forge_tokens,
+        "cli_craft_tokens": cli_craft_tokens,
         "savings_pct": savings_pct,
     });
 
@@ -689,7 +689,7 @@ fn call_with_paths(
                 "Pass a JSON object via --params '{...}' or --stdin.",
             )
             .with_details(json!({ "server": server, "tool": tool }))
-            .with_next_actions(vec!["cli-forge schema mcp.call --json".to_string()]));
+            .with_next_actions(vec!["cli-craft schema mcp.call --json".to_string()]));
         }
     };
 
@@ -908,11 +908,11 @@ mod tests {
 
     fn test_paths(base: &Path) -> XdgPaths {
         XdgPaths {
-            config_dir: base.join("xdg_cfg").join("cli-forge"),
-            data_dir: base.join("xdg_data").join("cli-forge"),
-            state_dir: base.join("xdg_state").join("cli-forge"),
-            cache_dir: base.join("xdg_cache").join("cli-forge"),
-            runtime_dir: base.join("xdg_run").join("cli-forge"),
+            config_dir: base.join("xdg_cfg").join("cli-craft"),
+            data_dir: base.join("xdg_data").join("cli-craft"),
+            state_dir: base.join("xdg_state").join("cli-craft"),
+            cache_dir: base.join("xdg_cache").join("cli-craft"),
+            runtime_dir: base.join("xdg_run").join("cli-craft"),
         }
     }
 
@@ -1083,7 +1083,7 @@ for raw in sys.stdin:
         let rendered = render_paginated_list(
             &items,
             MCP_LIST_ALLOWED_FIELDS,
-            "cli-forge schema mcp.list",
+            "cli-craft schema mcp.list",
             &opts,
         )
         .expect("render empty list");
@@ -1098,7 +1098,7 @@ for raw in sys.stdin:
         let err = call_with_paths(&paths, "missing-srv", "list_issues", json!({}), false)
             .expect_err("must fail with SERVER_NOT_FOUND");
         assert_eq!(err.exit_code, ExitCode::NotFound);
-        let expected = r#"{"ok":false,"error":{"type":"urn:cli-forge:error:not_found","code":"SERVER_NOT_FOUND","category":"not_found","message":"MCP server 'missing-srv' is not registered","retryable":false,"retry_after_ms":null,"details":{"server":"missing-srv"},"recovery_hint":"Run 'cli-forge mcp list --json' or register the server with 'cli-forge mcp register'.","next_actions":["cli-forge mcp list --json","cli-forge schema mcp.register --json"]}}"#;
+        let expected = r#"{"ok":false,"error":{"type":"urn:cli-craft:error:not_found","code":"SERVER_NOT_FOUND","category":"not_found","message":"MCP server 'missing-srv' is not registered","retryable":false,"retry_after_ms":null,"details":{"server":"missing-srv"},"recovery_hint":"Run 'cli-craft mcp list --json' or register the server with 'cli-craft mcp register'.","next_actions":["cli-craft mcp list --json","cli-craft schema mcp.register --json"]}}"#;
         assert_eq!(err.render_json(), expected);
     }
 
@@ -1190,7 +1190,7 @@ for raw in sys.stdin:
             &paths,
             "demo",
             "create_secret",
-            json!({"repo": "cli-forge", "api_token": "super-secret-value-123"}),
+            json!({"repo": "cli-craft", "api_token": "super-secret-value-123"}),
             true,
         )
         .expect("dry-run plan ok");
@@ -1285,7 +1285,7 @@ for raw in sys.stdin:
         assert_eq!(meta1["cache_hit"], false);
         assert_eq!(meta1["via_daemon"], true);
         let eager = meta1["eager_mcp_tokens"].as_u64().expect("eager tokens");
-        let compact = meta1["cli_forge_tokens"].as_u64().expect("compact tokens");
+        let compact = meta1["cli_craft_tokens"].as_u64().expect("compact tokens");
         let savings_pct = meta1["savings_pct"].as_f64().expect("savings pct");
         assert!(
             eager > compact,

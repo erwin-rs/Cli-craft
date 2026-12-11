@@ -23,7 +23,7 @@ var indexHTML []byte
 
 const (
 	protocolVersion = "preview-bundle/v1"
-	viewerName      = "cli-forge-viewer"
+	viewerName      = "cli-craft-viewer"
 	jsonContentType = "application/json; charset=utf-8"
 	htmlContentType = "text/html; charset=utf-8"
 )

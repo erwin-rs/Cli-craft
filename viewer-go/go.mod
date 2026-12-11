@@ -1,3 +1,3 @@
-module github.com/cli-forge/viewer-go
+module github.com/cli-craft/viewer-go
 
 go 1.23.6

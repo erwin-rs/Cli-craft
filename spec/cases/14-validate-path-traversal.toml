@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["validate-path", "../../etc/passwd", "--json"]
 status.code = 3
 fs.sandbox = true

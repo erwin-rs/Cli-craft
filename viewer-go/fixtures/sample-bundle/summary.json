@@ -1,8 +1,8 @@
 {
   "protocol": "preview-bundle/v1",
-  "app": "cli-forge",
+  "app": "cli-craft",
   "recipe": "sample-text",
-  "summary": "Sample static preview bundle for cli-forge viewer verification.",
+  "summary": "Sample static preview bundle for cli-craft viewer verification.",
   "artifact_count": 1,
   "status": "ready"
 }

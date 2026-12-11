@@ -1,5 +1,5 @@
 [package]
-name = "cli-forge"
+name = "cli-craft"
 version = "0.1.0"
 edition = "2024"
 description = "Agent-First CLI Runtime, 4-Level Introspection, Conformance Auditor, and Dynamic MCP/OpenAPI Bridge"

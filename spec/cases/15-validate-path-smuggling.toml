@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["validate-path", "report.json?admin=1", "--json"]
 status.code = 3
 fs.sandbox = true

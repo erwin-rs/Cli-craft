@@ -135,7 +135,7 @@ pub fn validate_safe_path(input: &str, root: &Path) -> Result<ValidatedPath, App
             "Provide a non-empty relative path inside the workspace root.",
         )
         .with_details(json!({ "input": input }))
-        .with_next_actions(vec!["cli-forge schema validate-path --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema validate-path --json".to_string()]));
     }
 
     // 1. Reject ASCII control chars (< 0x20, DEL, NUL)
@@ -146,7 +146,7 @@ pub fn validate_safe_path(input: &str, root: &Path) -> Result<ValidatedPath, App
             "Remove non-printable control characters from the path.",
         )
         .with_details(json!({ "input": input }))
-        .with_next_actions(vec!["cli-forge schema validate-path --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema validate-path --json".to_string()]));
     }
 
     // 2. Reject explicit '..' traversal components (POSIX or Windows separator)
@@ -162,7 +162,7 @@ pub fn validate_safe_path(input: &str, root: &Path) -> Result<ValidatedPath, App
             "Provide a relative path inside the workspace root without '..' segments.",
         )
         .with_details(json!({ "input": input }))
-        .with_next_actions(vec!["cli-forge schema validate-path --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema validate-path --json".to_string()]));
     }
 
     // 3. Reject URL query or fragment smuggling
@@ -173,7 +173,7 @@ pub fn validate_safe_path(input: &str, root: &Path) -> Result<ValidatedPath, App
             "Strip query or fragment suffixes before passing a filesystem path.",
         )
         .with_details(json!({ "input": input }))
-        .with_next_actions(vec!["cli-forge schema validate-path --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema validate-path --json".to_string()]));
     }
 
     // 4. Reject percent-encoded traversal / double encoding
@@ -189,7 +189,7 @@ pub fn validate_safe_path(input: &str, root: &Path) -> Result<ValidatedPath, App
             "Provide an unencoded relative path inside the workspace root.",
         )
         .with_details(json!({ "input": input }))
-        .with_next_actions(vec!["cli-forge schema validate-path --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema validate-path --json".to_string()]));
     }
 
     // 5. Enforce boundary relative to canonical root
@@ -204,7 +204,7 @@ pub fn validate_safe_path(input: &str, root: &Path) -> Result<ValidatedPath, App
                 "Provide a path located inside the configured --root directory.",
             )
             .with_details(json!({ "input": input }))
-            .with_next_actions(vec!["cli-forge schema validate-path --json".to_string()]));
+            .with_next_actions(vec!["cli-craft schema validate-path --json".to_string()]));
         }
         let rel = canonical_target
             .strip_prefix(&canonical_root)
@@ -231,7 +231,7 @@ pub fn validate_safe_path(input: &str, root: &Path) -> Result<ValidatedPath, App
                     "Provide a relative path inside the workspace root without '..' segments.",
                 )
                 .with_details(json!({ "input": input }))
-                .with_next_actions(vec!["cli-forge schema validate-path --json".to_string()]));
+                .with_next_actions(vec!["cli-craft schema validate-path --json".to_string()]));
             }
         }
     }
@@ -245,7 +245,7 @@ pub fn validate_safe_path(input: &str, root: &Path) -> Result<ValidatedPath, App
             "Use a path whose symlinks stay inside the configured --root directory.",
         )
         .with_details(json!({ "input": input }))
-        .with_next_actions(vec!["cli-forge schema validate-path --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema validate-path --json".to_string()]));
     }
 
     let normalized = normalize_slashes(&clean_rel);

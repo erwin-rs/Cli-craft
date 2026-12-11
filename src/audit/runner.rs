@@ -12,7 +12,7 @@ use tempfile::TempDir;
 
 use crate::core::error::AppError;
 
-const CANARY_ENV_KEY: &str = "CLI_FORGE_CANARY_SECRET";
+const CANARY_ENV_KEY: &str = "CLI_CRAFT_CANARY_SECRET";
 const CANARY_SECRET_VALUE: &str = "cf_canary_9f8e7d6c5b4a";
 const MAX_STREAM_CAPTURE_BYTES: usize = 2 * 1024 * 1024;
 const SANDBOX_INITIAL_DIRS: &[&str] = &[
@@ -42,7 +42,7 @@ pub struct AuditOutcome {
     pub compliant: bool,
 }
 
-/// Allowed projection fields for `cli-forge audit run --fields`.
+/// Allowed projection fields for `cli-craft audit run --fields`.
 pub const AUDIT_RUN_ALLOWED_FIELDS: &[&str] = &[
     "target",
     "band",
@@ -275,7 +275,7 @@ pub fn run_audit(req: &AuditRequest) -> Result<AuditOutcome, AppError> {
 
     let unknown_flag = run_probe(
         &resolved_bin,
-        &["--cli-forge-nonexistent-flag-999"],
+        &["--cli-craft-nonexistent-flag-999"],
         &sandbox,
         req.timeout_ms,
         None,
@@ -514,19 +514,19 @@ pub fn run_audit(req: &AuditRequest) -> Result<AuditOutcome, AppError> {
 
     let mut next_actions = Vec::new();
     if gates_passed < gates_total {
-        next_actions.push("cli-forge audit list-rules --kind gate --json".to_string());
+        next_actions.push("cli-craft audit list-rules --kind gate --json".to_string());
     }
     if !signals.schema_json || !signals.rfc9457_errors {
-        next_actions.push("cli-forge audit list-rules --kind criterion --json".to_string());
+        next_actions.push("cli-craft audit list-rules --kind criterion --json".to_string());
     }
     if req.runs < 5 {
         next_actions.push(format!(
-            "cli-forge audit run --bin {} --runs 10 --json",
+            "cli-craft audit run --bin {} --runs 10 --json",
             req.bin
         ));
     }
     if next_actions.is_empty() {
-        next_actions.push("cli-forge audit list-rules --json".to_string());
+        next_actions.push("cli-craft audit list-rules --json".to_string());
     }
 
     let gate_values: Vec<Value> = gates
@@ -600,7 +600,7 @@ fn validate_request(req: &AuditRequest) -> Result<(), AppError> {
             "Target binary (--bin) cannot be empty",
             "Pass --bin <BINARY> with a valid executable name or path.",
         )
-        .with_next_actions(vec!["cli-forge schema audit.run --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema audit.run --json".to_string()]));
     }
     if !(1..=50).contains(&req.runs) {
         return Err(AppError::validation(
@@ -609,7 +609,7 @@ fn validate_request(req: &AuditRequest) -> Result<(), AppError> {
             "Pass --runs with a value between 1 and 50.",
         )
         .with_details(json!({ "runs": req.runs, "min": 1, "max": 50 }))
-        .with_next_actions(vec!["cli-forge schema audit.run --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema audit.run --json".to_string()]));
     }
     if !(100..=60_000).contains(&req.timeout_ms) {
         return Err(AppError::validation(
@@ -625,7 +625,7 @@ fn validate_request(req: &AuditRequest) -> Result<(), AppError> {
             "min": 100,
             "max": 60_000,
         }))
-        .with_next_actions(vec!["cli-forge schema audit.run --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema audit.run --json".to_string()]));
     }
     Ok(())
 }
@@ -694,7 +694,7 @@ fn resolve_binary(bin: &str) -> Result<PathBuf, AppError> {
                 "Verify the path passed to --bin or install the binary on PATH.",
             )
             .with_details(json!({ "bin": bin }))
-            .with_next_actions(vec!["cli-forge schema audit.run --json".to_string()]));
+            .with_next_actions(vec!["cli-craft schema audit.run --json".to_string()]));
         }
         if abs.is_dir() {
             return Err(AppError::validation(
@@ -739,7 +739,7 @@ fn run_probe(
         .env(CANARY_ENV_KEY, CANARY_SECRET_VALUE)
         .env_remove("FORCE_COLOR")
         .env_remove("CLICOLOR_FORCE")
-        .env_remove("CLI_FORGE_OUTPUT_FORMAT")
+        .env_remove("CLI_CRAFT_OUTPUT_FORMAT")
         .env_remove("OUTPUT_FORMAT");
 
     let start = Instant::now();
@@ -1683,7 +1683,7 @@ mod tests {
     #[test]
     fn dry_run_matches_spec_case_20_byte_for_byte() {
         let req = AuditRequest {
-            bin: "cli-forge".to_string(),
+            bin: "cli-craft".to_string(),
             runs: 3,
             timeout_ms: 5000,
             dry_run: true,
@@ -1692,14 +1692,14 @@ mod tests {
         let outcome = run_audit(&req).expect("dry-run succeeds");
         assert!(outcome.compliant);
         let rendered = serde_json::to_string(&outcome.payload).expect("serialize");
-        let expected = r#"{"dry_run":true,"target":"cli-forge","runs":3,"timeout_ms":5000,"isolated_sandbox":true,"gates":["G1","G2","G3","G4","G5","G6","G7","G8"],"planned_actions":[{"op":"sandbox.create","env":["HOME","XDG_CONFIG_HOME","XDG_DATA_HOME","XDG_STATE_HOME","CI=1","NO_COLOR=1","TERM=dumb","DO_NOT_TRACK=1"]},{"op":"audit.execute_gates","target":"cli-forge"},{"op":"audit.bench_cold_start","runs":3},{"op":"sandbox.cleanup"}]}"#;
+        let expected = r#"{"dry_run":true,"target":"cli-craft","runs":3,"timeout_ms":5000,"isolated_sandbox":true,"gates":["G1","G2","G3","G4","G5","G6","G7","G8"],"planned_actions":[{"op":"sandbox.create","env":["HOME","XDG_CONFIG_HOME","XDG_DATA_HOME","XDG_STATE_HOME","CI=1","NO_COLOR=1","TERM=dumb","DO_NOT_TRACK=1"]},{"op":"audit.execute_gates","target":"cli-craft"},{"op":"audit.bench_cold_start","runs":3},{"op":"sandbox.cleanup"}]}"#;
         assert_eq!(rendered, expected);
     }
 
     #[test]
     fn validation_rejects_out_of_range_runs_and_timeout() {
         let bad_runs = run_audit(&AuditRequest {
-            bin: "cli-forge".to_string(),
+            bin: "cli-craft".to_string(),
             runs: 0,
             timeout_ms: 5000,
             dry_run: true,
@@ -1710,7 +1710,7 @@ mod tests {
         assert_eq!(bad_runs.code, "INVALID_RUNS");
 
         let too_many_runs = run_audit(&AuditRequest {
-            bin: "cli-forge".to_string(),
+            bin: "cli-craft".to_string(),
             runs: 51,
             timeout_ms: 5000,
             dry_run: true,
@@ -1720,7 +1720,7 @@ mod tests {
         assert_eq!(too_many_runs.exit_code, ExitCode::Validation);
 
         let bad_timeout = run_audit(&AuditRequest {
-            bin: "cli-forge".to_string(),
+            bin: "cli-craft".to_string(),
             runs: 3,
             timeout_ms: 50,
             dry_run: true,
@@ -1734,7 +1734,7 @@ mod tests {
     #[test]
     fn missing_binary_returns_not_found_exit_6() {
         let err = run_audit(&AuditRequest {
-            bin: "/nonexistent/path/cli-forge-missing-99999".to_string(),
+            bin: "/nonexistent/path/cli-craft-missing-99999".to_string(),
             runs: 1,
             timeout_ms: 1000,
             dry_run: false,
@@ -1810,7 +1810,7 @@ if [ $# -eq 0 ]; then
     sleep 5
     exit 0
 fi
-printf 'leaked=%s\n' "$CLI_FORGE_CANARY_SECRET"
+printf 'leaked=%s\n' "$CLI_CRAFT_CANARY_SECRET"
 exit 1
 "#,
         );
@@ -1922,7 +1922,7 @@ case "$*" in
         printf '{"items":[],"total":0,"has_more":false,"next_cursor":null}\n'
         exit 0
         ;;
-    "--cli-forge-nonexistent-flag-999")
+    "--cli-craft-nonexistent-flag-999")
         printf '{"ok":false,"error":{"type":"urn:gold:error:usage","code":"UNKNOWN_FLAG","category":"usage","message":"Unknown flag","retryable":false,"retry_after_ms":null,"details":{},"recovery_hint":"Run gold-cli --help","next_actions":["gold-cli --help"]}}\n' >&2
         exit 2
         ;;

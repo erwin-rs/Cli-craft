@@ -71,7 +71,7 @@ pub fn cmd_inspect(
     tag: Option<&str>,
     root: &Path,
 ) -> Result<Vec<Value>, AppError> {
-    let loaded = load_openapi_spec(spec_path, root, "cli-forge schema openapi.inspect --json")?;
+    let loaded = load_openapi_spec(spec_path, root, "cli-craft schema openapi.inspect --json")?;
     let needle = search.map(str::to_ascii_lowercase);
     let mut items = Vec::with_capacity(loaded.operations.len());
 
@@ -115,7 +115,7 @@ fn call_with_env<F>(req: &OpenApiCallRequest, root: &Path, env_lookup: F) -> Res
 where
     F: Fn(&str) -> Option<String>,
 {
-    let schema_cmd = "cli-forge schema openapi.call --json";
+    let schema_cmd = "cli-craft schema openapi.call --json";
     let loaded = load_openapi_spec(&req.spec_path, root, schema_cmd)?;
 
     let Some(op) = loaded
@@ -124,7 +124,7 @@ where
         .find(|candidate| candidate.id == req.operation)
     else {
         let inspect_cmd = format!(
-            "cli-forge openapi inspect --spec {} --json",
+            "cli-craft openapi inspect --spec {} --json",
             loaded.normalized_path
         );
         return Err(AppError::not_found(
@@ -591,7 +591,7 @@ fn resolve_base_url(
 
 fn validate_path_param(val: &str, pname: &str) -> Result<(), AppError> {
     let kind = format!("path parameter '{pname}'");
-    let next = vec!["cli-forge schema openapi.call --json".to_string()];
+    let next = vec!["cli-craft schema openapi.call --json".to_string()];
 
     if val.trim().is_empty() {
         return Err(AppError::validation(
@@ -1046,7 +1046,7 @@ mod tests {
         let rendered = render_paginated_list(
             &items,
             OPENAPI_INSPECT_ALLOWED_FIELDS,
-            "cli-forge schema openapi.inspect --json",
+            "cli-craft schema openapi.inspect --json",
             &opts,
         )
         .expect("render ok");
@@ -1098,7 +1098,7 @@ mod tests {
 
         let err = cmd_call(&req, tmp.path()).expect_err("must reject traversal");
         assert_eq!(err.exit_code, ExitCode::Validation);
-        let expected = r#"{"ok":false,"error":{"type":"urn:cli-forge:error:validation","code":"PATH_TRAVERSAL","category":"validation","message":"Traversal sequence '..' is forbidden in path parameter 'id'","retryable":false,"retry_after_ms":null,"details":{"kind":"path parameter 'id'"},"recovery_hint":"Provide a clean path parameter 'id' without '..'.","next_actions":["cli-forge schema openapi.call --json"]}}"#;
+        let expected = r#"{"ok":false,"error":{"type":"urn:cli-craft:error:validation","code":"PATH_TRAVERSAL","category":"validation","message":"Traversal sequence '..' is forbidden in path parameter 'id'","retryable":false,"retry_after_ms":null,"details":{"kind":"path parameter 'id'"},"recovery_hint":"Provide a clean path parameter 'id' without '..'.","next_actions":["cli-craft schema openapi.call --json"]}}"#;
         assert_eq!(err.render_json(), expected);
     }
 
@@ -1174,7 +1174,7 @@ mod tests {
             operation: "listPets".to_string(),
             params: json!({}),
             base_url: None,
-            auth_env: Some("CLI_FORGE_MISSING_ENV_FOR_TEST".to_string()),
+            auth_env: Some("CLI_CRAFT_MISSING_ENV_FOR_TEST".to_string()),
             dry_run: true,
             timeout_ms: 5_000,
         };

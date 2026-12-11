@@ -171,7 +171,7 @@ impl AppError {
         ErrorEnvelope {
             ok: false,
             error: ErrorBody {
-                error_type: format!("urn:cli-forge:error:{cat}"),
+                error_type: format!("urn:cli-craft:error:{cat}"),
                 code: self.code.clone(),
                 category: cat,
                 message: self.message.clone(),
@@ -187,7 +187,7 @@ impl AppError {
     #[must_use]
     pub fn render_json(&self) -> String {
         serde_json::to_string(&self.to_envelope()).unwrap_or_else(|_| {
-            "{\"ok\":false,\"error\":{\"type\":\"urn:cli-forge:error:operational\",\"code\":\"SERIALIZATION_ERROR\",\"category\":\"operational\",\"message\":\"Failed to serialize error envelope\",\"retryable\":false,\"retry_after_ms\":null,\"details\":{},\"recovery_hint\":\"Retry with --json.\",\"next_actions\":[]}}".to_string()
+            "{\"ok\":false,\"error\":{\"type\":\"urn:cli-craft:error:operational\",\"code\":\"SERIALIZATION_ERROR\",\"category\":\"operational\",\"message\":\"Failed to serialize error envelope\",\"retryable\":false,\"retry_after_ms\":null,\"details\":{},\"recovery_hint\":\"Retry with --json.\",\"next_actions\":[]}}".to_string()
         })
     }
 
@@ -207,14 +207,14 @@ pub fn from_clap_error(err: &clap::Error, raw_args: &[String]) -> AppError {
 
     let subcmd_tokens = extract_subcommand_path(raw_args);
     let help_cmd = if subcmd_tokens.is_empty() {
-        "cli-forge --help".to_string()
+        "cli-craft --help".to_string()
     } else {
-        format!("cli-forge {} --help", subcmd_tokens.join(" "))
+        format!("cli-craft {} --help", subcmd_tokens.join(" "))
     };
     let schema_cmd = if subcmd_tokens.is_empty() {
-        "cli-forge schema --json".to_string()
+        "cli-craft schema --json".to_string()
     } else {
-        format!("cli-forge schema {}", subcmd_tokens.join("."))
+        format!("cli-craft schema {}", subcmd_tokens.join("."))
     };
 
     match err.kind() {
@@ -239,12 +239,12 @@ pub fn from_clap_error(err: &clap::Error, raw_args: &[String]) -> AppError {
             AppError::usage(
                 "UNKNOWN_COMMAND",
                 format!("Unknown command '{sub}'"),
-                "Run 'cli-forge schema --json' to list available commands.",
+                "Run 'cli-craft schema --json' to list available commands.",
             )
             .with_details(json!({ "command": sub }))
             .with_next_actions(vec![
-                "cli-forge --help".to_string(),
-                "cli-forge schema --json".to_string(),
+                "cli-craft --help".to_string(),
+                "cli-craft schema --json".to_string(),
             ])
         }
         ErrorKind::MissingRequiredArgument => {
@@ -377,11 +377,11 @@ mod tests {
     fn error_envelope_has_required_rfc9457_fields() {
         let err = AppError::validation("BAD_INPUT", "bad input", "fix it")
             .with_details(json!({"field": "x"}))
-            .with_next_actions(vec!["cli-forge schema --json".to_string()]);
+            .with_next_actions(vec!["cli-craft schema --json".to_string()]);
         let raw = err.render_json();
         let v: Value = serde_json::from_str(&raw).expect("valid json");
         assert_eq!(v["ok"], false);
-        assert_eq!(v["error"]["type"], "urn:cli-forge:error:validation");
+        assert_eq!(v["error"]["type"], "urn:cli-craft:error:validation");
         assert_eq!(v["error"]["code"], "BAD_INPUT");
         assert_eq!(v["error"]["category"], "validation");
         assert_eq!(v["error"]["retryable"], false);

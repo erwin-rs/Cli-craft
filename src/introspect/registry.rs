@@ -50,7 +50,7 @@ pub fn all_command_specs() -> Vec<Value> {
     ]
 }
 
-/// Return summary catalog items for `cli-forge schema`, optionally filtered by
+/// Return summary catalog items for `cli-craft schema`, optionally filtered by
 /// case-insensitive substring across `command` and `summary`.
 #[must_use]
 pub fn list_command_summaries(search: Option<&str>) -> Vec<Value> {
@@ -115,10 +115,10 @@ pub fn find_command_spec(query: &str) -> Result<Value, AppError> {
             AppError::not_found(
                 "COMMAND_NOT_FOUND",
                 format!("Unknown command '{query}'"),
-                "Run 'cli-forge schema --json' to list available commands.",
+                "Run 'cli-craft schema --json' to list available commands.",
             )
             .with_details(json!({ "command": query }))
-            .with_next_actions(vec!["cli-forge schema --json".to_string()])
+            .with_next_actions(vec!["cli-craft schema --json".to_string()])
         })
 }
 
@@ -157,11 +157,11 @@ fn spec_version() -> Value {
             "2": "usage"
         },
         "input_examples": [
-            "cli-forge version --json",
-            "cli-forge --version"
+            "cli-craft version --json",
+            "cli-craft --version"
         ],
         "next_actions": [
-            "cli-forge schema --json"
+            "cli-craft schema --json"
         ]
     })
 }
@@ -243,12 +243,12 @@ fn spec_schema() -> Value {
             "6": "not_found"
         },
         "input_examples": [
-            "cli-forge schema --json",
-            "cli-forge schema validate-path --json",
-            "cli-forge schema --search config --fields command,summary --json"
+            "cli-craft schema --json",
+            "cli-craft schema validate-path --json",
+            "cli-craft schema --search config --fields command,summary --json"
         ],
         "next_actions": [
-            "cli-forge skill render --dry-run --json"
+            "cli-craft skill render --dry-run --json"
         ]
     })
 }
@@ -309,11 +309,11 @@ fn spec_skill_render() -> Value {
             "3": "validation"
         },
         "input_examples": [
-            "cli-forge skill render --json",
-            "cli-forge skill render --output out/SKILL.md --dry-run --json"
+            "cli-craft skill render --json",
+            "cli-craft skill render --output out/SKILL.md --dry-run --json"
         ],
         "next_actions": [
-            "cli-forge schema --json"
+            "cli-craft schema --json"
         ]
     })
 }
@@ -350,10 +350,10 @@ fn spec_config_path() -> Value {
             "2": "usage"
         },
         "input_examples": [
-            "cli-forge config path --json"
+            "cli-craft config path --json"
         ],
         "next_actions": [
-            "cli-forge config list --json"
+            "cli-craft config list --json"
         ]
     })
 }
@@ -422,12 +422,12 @@ fn spec_config_list() -> Value {
             "3": "validation"
         },
         "input_examples": [
-            "cli-forge config list --json",
-            "cli-forge config list --fields key,redacted --json"
+            "cli-craft config list --json",
+            "cli-craft config list --fields key,redacted --json"
         ],
         "next_actions": [
-            "cli-forge config path --json",
-            "cli-forge schema config.set --json"
+            "cli-craft config path --json",
+            "cli-craft schema config.set --json"
         ]
     })
 }
@@ -471,10 +471,10 @@ fn spec_config_get() -> Value {
             "6": "not_found"
         },
         "input_examples": [
-            "cli-forge config get theme --json"
+            "cli-craft config get theme --json"
         ],
         "next_actions": [
-            "cli-forge config list --json"
+            "cli-craft config list --json"
         ]
     })
 }
@@ -518,7 +518,7 @@ fn spec_config_set() -> Value {
                 },
                 "idempotency_key": {
                     "type": "string",
-                    "description": "Deduplication key stored under $XDG_STATE_HOME/cli-forge/idempotency.json"
+                    "description": "Deduplication key stored under $XDG_STATE_HOME/cli-craft/idempotency.json"
                 }
             }
         },
@@ -546,11 +546,11 @@ fn spec_config_set() -> Value {
             "5": "transient"
         },
         "input_examples": [
-            "cli-forge config set --key theme --value dark --json",
-            "printf '{\"key\":\"api_token\",\"value\":\"secret\"}' | cli-forge config set --stdin --dry-run --json"
+            "cli-craft config set --key theme --value dark --json",
+            "printf '{\"key\":\"api_token\",\"value\":\"secret\"}' | cli-craft config set --stdin --dry-run --json"
         ],
         "next_actions": [
-            "cli-forge config list --json"
+            "cli-craft config list --json"
         ]
     })
 }
@@ -598,11 +598,11 @@ fn spec_validate_path() -> Value {
             "3": "validation"
         },
         "input_examples": [
-            "cli-forge validate-path notes/report.json --json",
-            "cli-forge validate-path ../secret.txt --json"
+            "cli-craft validate-path notes/report.json --json",
+            "cli-craft validate-path ../secret.txt --json"
         ],
         "next_actions": [
-            "cli-forge schema --json"
+            "cli-craft schema --json"
         ]
     })
 }
@@ -680,11 +680,11 @@ fn spec_audit_list_rules() -> Value {
             "3": "validation"
         },
         "input_examples": [
-            "cli-forge audit list-rules --kind gate --fields id,code,blocking --limit 3 --json",
-            "cli-forge audit list-rules --format toon --limit 5"
+            "cli-craft audit list-rules --kind gate --fields id,code,blocking --limit 3 --json",
+            "cli-craft audit list-rules --format toon --limit 5"
         ],
         "next_actions": [
-            "cli-forge schema audit.run --json"
+            "cli-craft schema audit.run --json"
         ]
     })
 }
@@ -763,11 +763,11 @@ fn spec_audit_run() -> Value {
             "6": "not_found"
         },
         "input_examples": [
-            "cli-forge audit run --bin cli-forge --dry-run --json",
-            "cli-forge audit run --bin ./target/release/cli-forge --runs 3 --json"
+            "cli-craft audit run --bin cli-craft --dry-run --json",
+            "cli-craft audit run --bin ./target/release/cli-craft --runs 3 --json"
         ],
         "next_actions": [
-            "cli-forge audit list-rules --json"
+            "cli-craft audit list-rules --json"
         ]
     })
 }
@@ -794,8 +794,8 @@ fn spec_mcp_register() -> Value {
         },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "2": "usage", "3": "validation" },
-        "input_examples": ["cli-forge mcp register --name github --transport stdio --command npx --args -y,@modelcontextprotocol/server-github --dry-run --json"],
-        "next_actions": ["cli-forge mcp list --json"]
+        "input_examples": ["cli-craft mcp register --name github --transport stdio --command npx --args -y,@modelcontextprotocol/server-github --dry-run --json"],
+        "next_actions": ["cli-craft mcp list --json"]
     })
 }
 
@@ -808,8 +808,8 @@ fn spec_mcp_list() -> Value {
         "input_schema": { "type": "object", "properties": { "search": { "type": "string" } } },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "2": "usage", "3": "validation" },
-        "input_examples": ["cli-forge mcp list --json"],
-        "next_actions": ["cli-forge mcp tools --server <name> --json"]
+        "input_examples": ["cli-craft mcp list --json"],
+        "next_actions": ["cli-craft mcp tools --server <name> --json"]
     })
 }
 
@@ -830,8 +830,8 @@ fn spec_mcp_tools() -> Value {
         },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "2": "usage", "5": "transient", "6": "not_found" },
-        "input_examples": ["cli-forge mcp tools --server github --fields name,description --json"],
-        "next_actions": ["cli-forge mcp call --server <name> --tool <tool> --dry-run --json"]
+        "input_examples": ["cli-craft mcp tools --server github --fields name,description --json"],
+        "next_actions": ["cli-craft mcp call --server <name> --tool <tool> --dry-run --json"]
     })
 }
 
@@ -852,8 +852,8 @@ fn spec_mcp_call() -> Value {
         },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "1": "operational", "2": "usage", "3": "validation", "5": "transient", "6": "not_found" },
-        "input_examples": ["cli-forge mcp call --server github --tool list_issues --params '{\"state\":\"open\"}' --dry-run --json"],
-        "next_actions": ["cli-forge mcp daemon status --json"]
+        "input_examples": ["cli-craft mcp call --server github --tool list_issues --params '{\"state\":\"open\"}' --dry-run --json"],
+        "next_actions": ["cli-craft mcp daemon status --json"]
     })
 }
 
@@ -873,8 +873,8 @@ fn spec_mcp_daemon() -> Value {
         },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "2": "usage", "6": "not_found" },
-        "input_examples": ["cli-forge mcp daemon status --json", "cli-forge mcp daemon stop --json"],
-        "next_actions": ["cli-forge mcp list --json"]
+        "input_examples": ["cli-craft mcp daemon status --json", "cli-craft mcp daemon stop --json"],
+        "next_actions": ["cli-craft mcp list --json"]
     })
 }
 
@@ -895,8 +895,8 @@ fn spec_openapi_inspect() -> Value {
         },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "2": "usage", "3": "validation", "6": "not_found" },
-        "input_examples": ["cli-forge openapi inspect --spec petstore.json --fields id,method,path --json"],
-        "next_actions": ["cli-forge openapi call --spec <file> --operation <id> --dry-run --json"]
+        "input_examples": ["cli-craft openapi inspect --spec petstore.json --fields id,method,path --json"],
+        "next_actions": ["cli-craft openapi call --spec <file> --operation <id> --dry-run --json"]
     })
 }
 
@@ -919,8 +919,8 @@ fn spec_openapi_call() -> Value {
         },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "1": "operational", "2": "usage", "3": "validation", "4": "auth", "5": "transient", "6": "not_found" },
-        "input_examples": ["cli-forge openapi call --spec petstore.json --operation listPets --dry-run --json"],
-        "next_actions": ["cli-forge openapi inspect --spec <file> --json"]
+        "input_examples": ["cli-craft openapi call --spec petstore.json --operation listPets --dry-run --json"],
+        "next_actions": ["cli-craft openapi inspect --spec <file> --json"]
     })
 }
 
@@ -933,8 +933,8 @@ fn spec_app_validate() -> Value {
         "input_schema": { "type": "object", "required": ["manifest"], "properties": { "manifest": { "type": "string" } } },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "2": "usage", "3": "validation", "6": "not_found" },
-        "input_examples": ["cli-forge app validate --manifest manifest.json --json"],
-        "next_actions": ["cli-forge app run --manifest <file> --command <cmd> --dry-run --json"]
+        "input_examples": ["cli-craft app validate --manifest manifest.json --json"],
+        "next_actions": ["cli-craft app run --manifest <file> --command <cmd> --dry-run --json"]
     })
 }
 
@@ -955,8 +955,8 @@ fn spec_app_run() -> Value {
         },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "1": "operational", "2": "usage", "3": "validation", "5": "transient", "6": "not_found" },
-        "input_examples": ["cli-forge app run --manifest manifest.json --command export --dry-run --json"],
-        "next_actions": ["cli-forge app validate --manifest <file> --json"]
+        "input_examples": ["cli-craft app run --manifest manifest.json --command export --dry-run --json"],
+        "next_actions": ["cli-craft app validate --manifest <file> --json"]
     })
 }
 
@@ -979,8 +979,8 @@ fn spec_preview_capture() -> Value {
         },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "2": "usage", "3": "validation", "6": "not_found" },
-        "input_examples": ["cli-forge preview capture --app blender --recipe quick --artifact frame.png --dry-run --json"],
-        "next_actions": ["cli-forge preview inspect --target <bundle_dir> --json"]
+        "input_examples": ["cli-craft preview capture --app blender --recipe quick --artifact frame.png --dry-run --json"],
+        "next_actions": ["cli-craft preview inspect --target <bundle_dir> --json"]
     })
 }
 
@@ -993,8 +993,8 @@ fn spec_preview_inspect() -> Value {
         "input_schema": { "type": "object", "required": ["target"], "properties": { "target": { "type": "string" } } },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "2": "usage", "3": "validation", "6": "not_found" },
-        "input_examples": ["cli-forge preview inspect --target ./bundle --json"],
-        "next_actions": ["cli-forge preview capture --app <app> --recipe <recipe> --artifact <file> --json"]
+        "input_examples": ["cli-craft preview inspect --target ./bundle --json"],
+        "next_actions": ["cli-craft preview capture --app <app> --recipe <recipe> --artifact <file> --json"]
     })
 }
 
@@ -1015,8 +1015,8 @@ fn spec_matrix_can() -> Value {
         },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "2": "usage", "3": "validation", "6": "not_found" },
-        "input_examples": ["cli-forge matrix can --registry matrix.json --query 'audit cli' --json"],
-        "next_actions": ["cli-forge matrix preflight --registry <file> --json"]
+        "input_examples": ["cli-craft matrix can --registry matrix.json --query 'audit cli' --json"],
+        "next_actions": ["cli-craft matrix preflight --registry <file> --json"]
     })
 }
 
@@ -1038,8 +1038,8 @@ fn spec_matrix_preflight() -> Value {
         },
         "output_schema": { "type": "object" },
         "exit_codes": { "0": "ok", "2": "usage", "3": "validation", "6": "not_found" },
-        "input_examples": ["cli-forge matrix preflight --registry matrix.json --matrix media --json"],
-        "next_actions": ["cli-forge matrix can --registry <file> --query <intent> --json"]
+        "input_examples": ["cli-craft matrix preflight --registry matrix.json --matrix media --json"],
+        "next_actions": ["cli-craft matrix can --registry <file> --query <intent> --json"]
     })
 }
 
@@ -1090,7 +1090,7 @@ mod tests {
 
     #[test]
     fn validate_path_schema_matches_approved_case_12_byte_for_byte() {
-        let expected = r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","command":"validate-path","summary":"Validate a path against traversal, control characters, query smuggling, double encoding, and root escape.","annotations":{"read_only":true,"destructive":false,"idempotent":true,"requires_network":false},"input_schema":{"type":"object","additionalProperties":false,"required":["path"],"properties":{"path":{"type":"string","description":"Path to validate"},"root":{"type":"string","default":".","description":"Workspace boundary directory"}}},"output_schema":{"type":"object","required":["input","normalized","valid","within_root"],"properties":{"input":{"type":"string"},"normalized":{"type":"string"},"valid":{"type":"boolean"},"within_root":{"type":"boolean"}}},"exit_codes":{"0":"ok","2":"usage","3":"validation"},"input_examples":["cli-forge validate-path notes/report.json --json","cli-forge validate-path ../secret.txt --json"],"next_actions":["cli-forge schema --json"]}"#;
+        let expected = r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","command":"validate-path","summary":"Validate a path against traversal, control characters, query smuggling, double encoding, and root escape.","annotations":{"read_only":true,"destructive":false,"idempotent":true,"requires_network":false},"input_schema":{"type":"object","additionalProperties":false,"required":["path"],"properties":{"path":{"type":"string","description":"Path to validate"},"root":{"type":"string","default":".","description":"Workspace boundary directory"}}},"output_schema":{"type":"object","required":["input","normalized","valid","within_root"],"properties":{"input":{"type":"string"},"normalized":{"type":"string"},"valid":{"type":"boolean"},"within_root":{"type":"boolean"}}},"exit_codes":{"0":"ok","2":"usage","3":"validation"},"input_examples":["cli-craft validate-path notes/report.json --json","cli-craft validate-path ../secret.txt --json"],"next_actions":["cli-craft schema --json"]}"#;
         let spec = find_command_spec("validate-path").expect("validate-path spec exists");
         let rendered = serde_json::to_string(&spec).expect("valid compact json");
         assert_eq!(rendered, expected);
@@ -1098,7 +1098,7 @@ mod tests {
 
     #[test]
     fn missing_command_matches_approved_case_13_byte_for_byte() {
-        let expected = r#"{"ok":false,"error":{"type":"urn:cli-forge:error:not_found","code":"COMMAND_NOT_FOUND","category":"not_found","message":"Unknown command 'nonexistent.cmd'","retryable":false,"retry_after_ms":null,"details":{"command":"nonexistent.cmd"},"recovery_hint":"Run 'cli-forge schema --json' to list available commands.","next_actions":["cli-forge schema --json"]}}"#;
+        let expected = r#"{"ok":false,"error":{"type":"urn:cli-craft:error:not_found","code":"COMMAND_NOT_FOUND","category":"not_found","message":"Unknown command 'nonexistent.cmd'","retryable":false,"retry_after_ms":null,"details":{"command":"nonexistent.cmd"},"recovery_hint":"Run 'cli-craft schema --json' to list available commands.","next_actions":["cli-craft schema --json"]}}"#;
         let err = find_command_spec("nonexistent.cmd").expect_err("must fail with not_found");
         assert_eq!(err.exit_code, ExitCode::NotFound);
         assert_eq!(err.render_json(), expected);

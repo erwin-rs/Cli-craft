@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["matrix", "preflight", "--registry", "matrix.json", "--matrix", "media", "--json"]
 status.code = 3
 fs.sandbox = true

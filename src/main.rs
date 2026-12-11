@@ -8,47 +8,47 @@ use std::process;
 use clap::{Args, Parser, Subcommand, ValueEnum};
 use serde_json::{Value, json};
 
-use cli_forge::app::{cmd_run as app_run, cmd_validate as app_validate};
-use cli_forge::audit::rules::{ALLOWED_RULE_FIELDS, RuleKind, list_rules};
-use cli_forge::audit::runner::{AUDIT_RUN_ALLOWED_FIELDS, AuditRequest, run_audit};
-use cli_forge::config::{CONFIG_LIST_ALLOWED_FIELDS, cmd_get, cmd_list, cmd_path, cmd_set};
-use cli_forge::core::error::{AppError, ExitCode, from_clap_error};
-use cli_forge::core::output::{
+use cli_craft::app::{cmd_run as app_run, cmd_validate as app_validate};
+use cli_craft::audit::rules::{ALLOWED_RULE_FIELDS, RuleKind, list_rules};
+use cli_craft::audit::runner::{AUDIT_RUN_ALLOWED_FIELDS, AuditRequest, run_audit};
+use cli_craft::config::{CONFIG_LIST_ALLOWED_FIELDS, cmd_get, cmd_list, cmd_path, cmd_set};
+use cli_craft::core::error::{AppError, ExitCode, from_clap_error};
+use cli_craft::core::output::{
     OutputFormat, OutputOptions, diag, parse_fields, render_paginated_list, render_value,
     resolve_format,
 };
-use cli_forge::core::security::validate_safe_path;
-use cli_forge::introspect::registry::{
+use cli_craft::core::security::validate_safe_path;
+use cli_craft::introspect::registry::{
     SCHEMA_LIST_ALLOWED_FIELDS, find_command_spec, list_command_summaries,
 };
-use cli_forge::introspect::skill::render_skill;
-use cli_forge::matrix::{
+use cli_craft::introspect::skill::render_skill;
+use cli_craft::matrix::{
     MATRIX_CAN_ALLOWED_FIELDS, cmd_can as matrix_can, cmd_preflight as matrix_preflight,
 };
-use cli_forge::mcp::{
+use cli_craft::mcp::{
     MCP_LIST_ALLOWED_FIELDS, MCP_TOOLS_ALLOWED_FIELDS, McpRegisterRequest, McpTransport,
     cmd_call as mcp_call, cmd_daemon_status, cmd_daemon_stop, cmd_list as mcp_list,
     cmd_register as mcp_register, cmd_tools as mcp_tools, serve_daemon_blocking,
 };
-use cli_forge::openapi::{
+use cli_craft::openapi::{
     OPENAPI_INSPECT_ALLOWED_FIELDS, OpenApiCallRequest, cmd_call as openapi_call,
     cmd_inspect as openapi_inspect,
 };
-use cli_forge::preview::{
+use cli_craft::preview::{
     PreviewCaptureRequest, cmd_capture as preview_capture, cmd_inspect as preview_inspect,
 };
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const BARE_HELP: &str = "\
-cli-forge 0.1.0 — Agent-First CLI Runtime, Bridge, Auditor & Matrix Engine
+cli-craft 0.1.0 — Agent-First CLI Runtime, Bridge, Auditor & Matrix Engine
 
-Usage: cli-forge [OPTIONS] <COMMAND>
+Usage: cli-craft [OPTIONS] <COMMAND>
 
 Examples:
-  cli-forge schema --json
-  cli-forge audit run --bin ./my-cli --json
-  cli-forge mcp tools --server github --fields name,description --json
+  cli-craft schema --json
+  cli-craft audit run --bin ./my-cli --json
+  cli-craft mcp tools --server github --fields name,description --json
 
 Commands:
   version        Show version and contract metadata
@@ -64,11 +64,11 @@ Commands:
   matrix         Route intents across providers and run environment preflight
 
 Exit codes: 0 ok | 1 op | 2 usage | 3 validation/partial | 4 auth | 5 transient | 6 not_found | 130 sigint
-Run 'cli-forge <command> --help' or 'cli-forge schema <command>' for details.";
+Run 'cli-craft <command> --help' or 'cli-craft schema <command>' for details.";
 
 #[derive(Debug, Parser)]
 #[command(
-    name = "cli-forge",
+    name = "cli-craft",
     version = VERSION,
     about = "Agent-First CLI Runtime, Bridge, Auditor & Matrix Engine",
     disable_version_flag = true
@@ -552,7 +552,7 @@ fn main() {
 
     if cli.version_flag {
         if cli.global.json || matches!(cli.global.format, Some(OutputFormat::Json)) {
-            match render_value(&version_payload(), None, "cli-forge schema version", &opts) {
+            match render_value(&version_payload(), None, "cli-craft schema version", &opts) {
                 Ok(out) => {
                     println!("{out}");
                     process::exit(ExitCode::Ok.as_i32());
@@ -563,7 +563,7 @@ fn main() {
                 }
             }
         }
-        println!("cli-forge {VERSION}");
+        println!("cli-craft {VERSION}");
         process::exit(ExitCode::Ok.as_i32());
     }
 
@@ -571,13 +571,13 @@ fn main() {
         let target = command_name_for_describe(cli.command.as_ref());
         let res = match target {
             Some(name) => find_command_spec(name)
-                .and_then(|spec| render_value(&spec, None, "cli-forge schema --json", &opts)),
+                .and_then(|spec| render_value(&spec, None, "cli-craft schema --json", &opts)),
             None => {
                 let items = list_command_summaries(None);
                 render_paginated_list(
                     &items,
                     SCHEMA_LIST_ALLOWED_FIELDS,
-                    "cli-forge schema --json",
+                    "cli-craft schema --json",
                     &opts,
                 )
             }
@@ -614,21 +614,21 @@ fn dispatch(
     match command {
         Commands::Version => {
             diag(opts, "dispatch", "version");
-            let out = render_value(&version_payload(), None, "cli-forge schema version", opts)?;
+            let out = render_value(&version_payload(), None, "cli-craft schema version", opts)?;
             Ok((out, ExitCode::Ok))
         }
         Commands::Schema { command, search } => {
             diag(opts, "dispatch", "schema");
             if let Some(cmd) = command {
                 let spec = find_command_spec(&cmd)?;
-                let out = render_value(&spec, None, "cli-forge schema --json", opts)?;
+                let out = render_value(&spec, None, "cli-craft schema --json", opts)?;
                 Ok((out, ExitCode::Ok))
             } else {
                 let items = list_command_summaries(search.as_deref());
                 let out = render_paginated_list(
                     &items,
                     SCHEMA_LIST_ALLOWED_FIELDS,
-                    "cli-forge schema --json",
+                    "cli-craft schema --json",
                     opts,
                 )?;
                 Ok((out, ExitCode::Ok))
@@ -644,14 +644,14 @@ fn dispatch(
                 {
                     return Ok((md.to_string(), ExitCode::Ok));
                 }
-                let out = render_value(&payload, None, "cli-forge schema skill.render", opts)?;
+                let out = render_value(&payload, None, "cli-craft schema skill.render", opts)?;
                 Ok((out, ExitCode::Ok))
             }
         },
         Commands::Config { action } => match action {
             ConfigCommands::Path => {
                 diag(opts, "dispatch", "config.path");
-                let out = render_value(&cmd_path(), None, "cli-forge schema config.path", opts)?;
+                let out = render_value(&cmd_path(), None, "cli-craft schema config.path", opts)?;
                 Ok((out, ExitCode::Ok))
             }
             ConfigCommands::List { search } => {
@@ -660,7 +660,7 @@ fn dispatch(
                 let out = render_paginated_list(
                     &items,
                     CONFIG_LIST_ALLOWED_FIELDS,
-                    "cli-forge schema config.list",
+                    "cli-craft schema config.list",
                     opts,
                 )?;
                 Ok((out, ExitCode::Ok))
@@ -671,7 +671,7 @@ fn dispatch(
                 let out = render_value(
                     &val,
                     Some(CONFIG_LIST_ALLOWED_FIELDS),
-                    "cli-forge schema config.get",
+                    "cli-craft schema config.get",
                     opts,
                 )?;
                 Ok((out, ExitCode::Ok))
@@ -692,7 +692,7 @@ fn dispatch(
                     global.dry_run,
                     global.idempotency_key.as_deref(),
                 )?;
-                let out = render_value(&payload, None, "cli-forge schema config.set", opts)?;
+                let out = render_value(&payload, None, "cli-craft schema config.set", opts)?;
                 Ok((out, ExitCode::Ok))
             }
         },
@@ -706,7 +706,7 @@ fn dispatch(
                     "Retry the command.",
                 )
             })?;
-            let out = render_value(&payload, None, "cli-forge schema validate-path", opts)?;
+            let out = render_value(&payload, None, "cli-craft schema validate-path", opts)?;
             Ok((out, ExitCode::Ok))
         }
         Commands::Audit { action } => match action {
@@ -716,7 +716,7 @@ fn dispatch(
                 let out = render_paginated_list(
                     &items,
                     ALLOWED_RULE_FIELDS,
-                    "cli-forge schema audit.list-rules",
+                    "cli-craft schema audit.list-rules",
                     opts,
                 )?;
                 Ok((out, ExitCode::Ok))
@@ -744,7 +744,7 @@ fn dispatch(
                 let out = render_value(
                     &outcome.payload,
                     allowed,
-                    "cli-forge schema audit.run",
+                    "cli-craft schema audit.run",
                     opts,
                 )?;
                 let code = if outcome.compliant || report_only || global.dry_run {
@@ -778,7 +778,7 @@ fn dispatch(
                     idempotency_key: global.idempotency_key.clone(),
                 };
                 let payload = mcp_register(&req)?;
-                let out = render_value(&payload, None, "cli-forge schema mcp.register", opts)?;
+                let out = render_value(&payload, None, "cli-craft schema mcp.register", opts)?;
                 Ok((out, ExitCode::Ok))
             }
             McpCommands::List { search } => {
@@ -787,7 +787,7 @@ fn dispatch(
                 let out = render_paginated_list(
                     &items,
                     MCP_LIST_ALLOWED_FIELDS,
-                    "cli-forge schema mcp.list",
+                    "cli-craft schema mcp.list",
                     opts,
                 )?;
                 Ok((out, ExitCode::Ok))
@@ -805,7 +805,7 @@ fn dispatch(
                 let out = render_paginated_list(
                     &items,
                     MCP_TOOLS_ALLOWED_FIELDS,
-                    "cli-forge schema mcp.tools",
+                    "cli-craft schema mcp.tools",
                     opts,
                 )?;
                 Ok((out, ExitCode::Ok))
@@ -819,7 +819,7 @@ fn dispatch(
                 diag(opts, "dispatch", "mcp.call");
                 let parsed = parse_json_params(params.as_deref(), stdin)?;
                 let payload = mcp_call(&server, &tool, parsed, global.dry_run)?;
-                let out = render_value(&payload, None, "cli-forge schema mcp.call", opts)?;
+                let out = render_value(&payload, None, "cli-craft schema mcp.call", opts)?;
                 Ok((out, ExitCode::Ok))
             }
             McpCommands::Daemon { action, server } => {
@@ -828,7 +828,7 @@ fn dispatch(
                     DaemonAction::Status => cmd_daemon_status(server.as_deref())?,
                     DaemonAction::Stop => cmd_daemon_stop(server.as_deref())?,
                 };
-                let out = render_value(&payload, None, "cli-forge schema mcp.daemon", opts)?;
+                let out = render_value(&payload, None, "cli-craft schema mcp.daemon", opts)?;
                 Ok((out, ExitCode::Ok))
             }
         },
@@ -839,7 +839,7 @@ fn dispatch(
                 let out = render_paginated_list(
                     &items,
                     OPENAPI_INSPECT_ALLOWED_FIELDS,
-                    "cli-forge schema openapi.inspect",
+                    "cli-craft schema openapi.inspect",
                     opts,
                 )?;
                 Ok((out, ExitCode::Ok))
@@ -865,7 +865,7 @@ fn dispatch(
                     timeout_ms,
                 };
                 let payload = openapi_call(&req, &cwd)?;
-                let out = render_value(&payload, None, "cli-forge schema openapi.call", opts)?;
+                let out = render_value(&payload, None, "cli-craft schema openapi.call", opts)?;
                 Ok((out, ExitCode::Ok))
             }
         },
@@ -873,7 +873,7 @@ fn dispatch(
             AppCommands::Validate { manifest } => {
                 diag(opts, "dispatch", "app.validate");
                 let payload = app_validate(&manifest, &cwd)?;
-                let out = render_value(&payload, None, "cli-forge schema app.validate", opts)?;
+                let out = render_value(&payload, None, "cli-craft schema app.validate", opts)?;
                 Ok((out, ExitCode::Ok))
             }
             AppCommands::Run {
@@ -885,7 +885,7 @@ fn dispatch(
                 diag(opts, "dispatch", "app.run");
                 let parsed = parse_json_params(params.as_deref(), stdin)?;
                 let payload = app_run(&manifest, &command, parsed, global.dry_run, &cwd)?;
-                let out = render_value(&payload, None, "cli-forge schema app.run", opts)?;
+                let out = render_value(&payload, None, "cli-craft schema app.run", opts)?;
                 Ok((out, ExitCode::Ok))
             }
         },
@@ -909,13 +909,13 @@ fn dispatch(
                     dry_run: global.dry_run,
                 };
                 let payload = preview_capture(&req, &cwd)?;
-                let out = render_value(&payload, None, "cli-forge schema preview.capture", opts)?;
+                let out = render_value(&payload, None, "cli-craft schema preview.capture", opts)?;
                 Ok((out, ExitCode::Ok))
             }
             PreviewCommands::Inspect { target } => {
                 diag(opts, "dispatch", "preview.inspect");
                 let payload = preview_inspect(&target, &cwd)?;
-                let out = render_value(&payload, None, "cli-forge schema preview.inspect", opts)?;
+                let out = render_value(&payload, None, "cli-craft schema preview.inspect", opts)?;
                 Ok((out, ExitCode::Ok))
             }
         },
@@ -930,7 +930,7 @@ fn dispatch(
                 let out = render_paginated_list(
                     &items,
                     MATRIX_CAN_ALLOWED_FIELDS,
-                    "cli-forge schema matrix.can",
+                    "cli-craft schema matrix.can",
                     opts,
                 )?;
                 Ok((out, ExitCode::Ok))
@@ -946,7 +946,7 @@ fn dispatch(
                 let out = render_value(
                     &outcome.payload,
                     None,
-                    "cli-forge schema matrix.preflight",
+                    "cli-craft schema matrix.preflight",
                     opts,
                 )?;
                 let code = if outcome.all_covered || report_only {
@@ -1010,7 +1010,7 @@ fn parse_json_params(params: Option<&str>, stdin: bool) -> Result<Value, AppErro
 
 fn version_payload() -> Value {
     json!({
-        "name": "cli-forge",
+        "name": "cli-craft",
         "version": VERSION,
         "schema_version": "1.0",
         "standard": "agent-first-cli/2026",

@@ -1,9 +1,9 @@
 ---
-name: cli-forge
+name: cli-craft
 description: Agent-First CLI Runtime, 4-Level Introspection, XDG Config Store, Path Hardening, and 2026 Conformance Auditor.
 ---
 
-# cli-forge
+# cli-craft
 
 Single-binary Rust Agent-First CLI (`0.1.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
 
@@ -62,27 +62,27 @@ Position-independent (accepted before or after any subcommand):
 ## Examples
 
 ```bash
-cli-forge version --json
-cli-forge schema --json
-cli-forge skill render --json
-cli-forge config path --json
-cli-forge config list --json
-cli-forge config get theme --json
-cli-forge config set --key theme --value dark --json
-cli-forge validate-path notes/report.json --json
-cli-forge audit list-rules --kind gate --fields id,code,blocking --limit 3 --json
-cli-forge audit run --bin cli-forge --dry-run --json
-cli-forge mcp register --name github --transport stdio --command npx --args -y,@modelcontextprotocol/server-github --dry-run --json
-cli-forge mcp list --json
-cli-forge mcp tools --server github --fields name,description --json
-cli-forge mcp call --server github --tool list_issues --params '{"state":"open"}' --dry-run --json
-cli-forge mcp daemon status --json
-cli-forge openapi inspect --spec petstore.json --fields id,method,path --json
-cli-forge openapi call --spec petstore.json --operation listPets --dry-run --json
-cli-forge app validate --manifest manifest.json --json
-cli-forge app run --manifest manifest.json --command export --dry-run --json
-cli-forge preview capture --app blender --recipe quick --artifact frame.png --dry-run --json
-cli-forge preview inspect --target ./bundle --json
-cli-forge matrix can --registry matrix.json --query 'audit cli' --json
-cli-forge matrix preflight --registry matrix.json --matrix media --json
+cli-craft version --json
+cli-craft schema --json
+cli-craft skill render --json
+cli-craft config path --json
+cli-craft config list --json
+cli-craft config get theme --json
+cli-craft config set --key theme --value dark --json
+cli-craft validate-path notes/report.json --json
+cli-craft audit list-rules --kind gate --fields id,code,blocking --limit 3 --json
+cli-craft audit run --bin cli-craft --dry-run --json
+cli-craft mcp register --name github --transport stdio --command npx --args -y,@modelcontextprotocol/server-github --dry-run --json
+cli-craft mcp list --json
+cli-craft mcp tools --server github --fields name,description --json
+cli-craft mcp call --server github --tool list_issues --params '{"state":"open"}' --dry-run --json
+cli-craft mcp daemon status --json
+cli-craft openapi inspect --spec petstore.json --fields id,method,path --json
+cli-craft openapi call --spec petstore.json --operation listPets --dry-run --json
+cli-craft app validate --manifest manifest.json --json
+cli-craft app run --manifest manifest.json --command export --dry-run --json
+cli-craft preview capture --app blender --recipe quick --artifact frame.png --dry-run --json
+cli-craft preview inspect --target ./bundle --json
+cli-craft matrix can --registry matrix.json --query 'audit cli' --json
+cli-craft matrix preflight --registry matrix.json --matrix media --json
 ```

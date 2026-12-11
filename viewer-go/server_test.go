@@ -42,7 +42,7 @@ func TestSampleBundleEndpoints(t *testing.T) {
 			t.Fatalf("X-Content-Type-Options = %q, want nosniff", got)
 		}
 		body, _ := io.ReadAll(resp.Body)
-		want := `{"status":"ok","protocol":"preview-bundle/v1","viewer":"cli-forge-viewer"}`
+		want := `{"status":"ok","protocol":"preview-bundle/v1","viewer":"cli-craft-viewer"}`
 		if string(body) != want {
 			t.Fatalf("body = %q, want %q", string(body), want)
 		}
@@ -62,7 +62,7 @@ func TestSampleBundleEndpoints(t *testing.T) {
 			t.Fatalf("Content-Type = %q, want %q", got, htmlContentType)
 		}
 		body, _ := io.ReadAll(resp.Body)
-		if !bytes.Contains(body, []byte("preview-bundle/v1")) || !bytes.Contains(body, []byte("cli-forge")) {
+		if !bytes.Contains(body, []byte("preview-bundle/v1")) || !bytes.Contains(body, []byte("cli-craft")) {
 			t.Fatalf("index HTML missing expected markers")
 		}
 	})
@@ -125,7 +125,7 @@ func TestSampleBundleEndpoints(t *testing.T) {
 		if got := resp.Header.Get("Content-Type"); got != "text/plain; charset=utf-8" {
 			t.Fatalf("Content-Type = %q, want text/plain; charset=utf-8", got)
 		}
-		if string(body) != "Hello from cli-forge preview-bundle/v1!\n" {
+		if string(body) != "Hello from cli-craft preview-bundle/v1!\n" {
 			t.Fatalf("body = %q", string(body))
 		}
 

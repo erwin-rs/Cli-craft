@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "unit": "cli-forge-viewer-http",
+  "unit": "cli-craft-viewer-http",
   "cases": [
     {
       "id": "sample-bundle-api",
@@ -32,7 +32,7 @@
           "go-anything",
           "probe-http",
           "--",
-          "./cli-forge-viewer",
+          "./cli-craft-viewer",
           "--root",
           "fixtures/sample-bundle",
           "--port",
@@ -43,7 +43,7 @@
           "main.go",
           "server.go",
           "static/index.html",
-          "cli-forge-viewer",
+          "cli-craft-viewer",
           "fixtures/sample-bundle/manifest.json",
           "fixtures/sample-bundle/summary.json",
           "fixtures/sample-bundle/artifacts/hello.txt"
@@ -77,7 +77,7 @@
           "go-anything",
           "probe-http",
           "--",
-          "./cli-forge-viewer",
+          "./cli-craft-viewer",
           "--root",
           "fixtures/sample-bundle",
           "--port",
@@ -88,7 +88,7 @@
           "main.go",
           "server.go",
           "static/index.html",
-          "cli-forge-viewer"
+          "cli-craft-viewer"
         ]
       }
     },
@@ -120,7 +120,7 @@
           "go-anything",
           "probe-http",
           "--",
-          "./cli-forge-viewer",
+          "./cli-craft-viewer",
           "--root",
           "fixtures/sample-bundle",
           "--port",
@@ -130,7 +130,7 @@
           "go.mod",
           "main.go",
           "server.go",
-          "cli-forge-viewer",
+          "cli-craft-viewer",
           "fixtures/sample-bundle/manifest.json",
           "fixtures/sample-bundle/artifacts/hello.txt"
         ]
@@ -166,7 +166,7 @@
           "go-anything",
           "probe-http",
           "--",
-          "./cli-forge-viewer",
+          "./cli-craft-viewer",
           "--root",
           "fixtures/live-session",
           "--port",
@@ -176,7 +176,7 @@
           "go.mod",
           "main.go",
           "server.go",
-          "cli-forge-viewer",
+          "cli-craft-viewer",
           "fixtures/live-session/manifest.json",
           "fixtures/live-session/summary.json",
           "fixtures/live-session/trajectory.json",
@@ -211,7 +211,7 @@
           "go-anything",
           "probe-http",
           "--",
-          "./cli-forge-viewer",
+          "./cli-craft-viewer",
           "--root",
           "fixtures/empty-bundle",
           "--port",
@@ -221,7 +221,7 @@
           "go.mod",
           "main.go",
           "server.go",
-          "cli-forge-viewer",
+          "cli-craft-viewer",
           "fixtures/empty-bundle/.gitkeep"
         ]
       }

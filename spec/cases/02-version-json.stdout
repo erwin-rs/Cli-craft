@@ -1,1 +1,1 @@
-{"name":"cli-forge","version":"0.1.0","schema_version":"1.0","standard":"agent-first-cli/2026","milestones":["m1-core-introspect-audit","m2-mcp-daemon","m3-openapi-app-manifests","m4-preview-matrix"]}
+{"name":"cli-craft","version":"0.1.0","schema_version":"1.0","standard":"agent-first-cli/2026","milestones":["m1-core-introspect-audit","m2-mcp-daemon","m3-openapi-app-manifests","m4-preview-matrix"]}

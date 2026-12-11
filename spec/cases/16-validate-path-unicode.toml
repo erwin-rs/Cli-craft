@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["validate-path", "İstanbul/straße-🚀.json", "--json"]
 status.code = 0
 fs.sandbox = true

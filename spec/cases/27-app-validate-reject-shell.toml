@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["app", "validate", "--manifest", "bad_manifest.json", "--json"]
 status.code = 3
 fs.sandbox = true

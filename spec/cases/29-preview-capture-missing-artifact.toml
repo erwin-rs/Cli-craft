@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["preview", "capture", "--app", "blender", "--recipe", "quick", "--artifact", "missing.png", "--json"]
 status.code = 6
 fs.sandbox = true

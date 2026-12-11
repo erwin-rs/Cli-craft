@@ -90,7 +90,7 @@ struct ValidatedManifest {
 /// and output verification contracts.
 pub fn cmd_validate(manifest_path: &str, root: &Path) -> Result<Value, AppError> {
     let parsed =
-        load_and_validate_manifest(manifest_path, root, "cli-forge schema app.validate --json")?;
+        load_and_validate_manifest(manifest_path, root, "cli-craft schema app.validate --json")?;
     Ok(json!({
         "valid": true,
         "manifest": parsed.normalized_path,
@@ -111,7 +111,7 @@ pub fn cmd_run(
     dry_run: bool,
     root: &Path,
 ) -> Result<Value, AppError> {
-    let schema_cmd = "cli-forge schema app.run --json";
+    let schema_cmd = "cli-craft schema app.run --json";
     let manifest = load_and_validate_manifest(manifest_path, root, schema_cmd)?;
 
     let Some(cmd) = manifest.commands.get(command_name) else {
@@ -395,7 +395,7 @@ fn load_and_validate_manifest(
             "manifest": validated.normalized,
             "app": manifest.name,
         }))
-        .with_next_actions(vec!["cli-forge schema app.validate --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema app.validate --json".to_string()]));
     }
 
     validate_identifier(&manifest.name, "app manifest name")
@@ -998,7 +998,7 @@ mod tests {
 
         let err = cmd_validate("bad_manifest.json", tmp.path()).expect_err("must reject shell");
         assert_eq!(err.exit_code, ExitCode::Validation);
-        let expected = r#"{"ok":false,"error":{"type":"urn:cli-forge:error:validation","code":"SHELL_EXECUTION_FORBIDDEN","category":"validation","message":"App manifest 'unsafe-tool' sets shell=true, which is forbidden by Gate G7","retryable":false,"retry_after_ms":null,"details":{"manifest":"bad_manifest.json","app":"unsafe-tool"},"recovery_hint":"Remove 'shell: true' and use direct argv[] templates with explicit parameter allowlists.","next_actions":["cli-forge schema app.validate --json"]}}"#;
+        let expected = r#"{"ok":false,"error":{"type":"urn:cli-craft:error:validation","code":"SHELL_EXECUTION_FORBIDDEN","category":"validation","message":"App manifest 'unsafe-tool' sets shell=true, which is forbidden by Gate G7","retryable":false,"retry_after_ms":null,"details":{"manifest":"bad_manifest.json","app":"unsafe-tool"},"recovery_hint":"Remove 'shell: true' and use direct argv[] templates with explicit parameter allowlists.","next_actions":["cli-craft schema app.validate --json"]}}"#;
         assert_eq!(err.render_json(), expected);
     }
 
@@ -1243,7 +1243,7 @@ mod tests {
         let missing_bin_manifest = json!({
             "schema_version": "1.0",
             "name": "missing-app",
-            "binary": "cli-forge-definitely-missing-binary-xyz",
+            "binary": "cli-craft-definitely-missing-binary-xyz",
             "commands": {
                 "ping": {
                     "argv": ["--version"],

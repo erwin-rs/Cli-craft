@@ -14,7 +14,7 @@ use crate::core::storage::{XdgPaths, atomic_write_bytes};
 pub const PROTOCOL_VERSION: &str = "preview-bundle/v1";
 const RECENT_STEPS_LIMIT: usize = 5;
 
-/// Request parameters for `cli-forge preview capture`.
+/// Request parameters for `cli-craft preview capture`.
 #[derive(Debug, Clone)]
 pub struct PreviewCaptureRequest {
     pub app: String,
@@ -108,10 +108,10 @@ fn capture_with_xdg(
                 "Preview artifact '{}' does not exist",
                 validated_artifact.normalized
             ),
-            "Render the real artifact first; cli-forge never synthesizes fake previews (Gate G5).",
+            "Render the real artifact first; cli-craft never synthesizes fake previews (Gate G5).",
         )
         .with_details(json!({ "artifact": validated_artifact.normalized }))
-        .with_next_actions(vec!["cli-forge schema preview.capture --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema preview.capture --json".to_string()]));
     }
 
     let bytes = fs::read(&validated_artifact.resolved).map_err(|e| {
@@ -133,10 +133,10 @@ fn capture_with_xdg(
                 "Preview artifact '{}' is empty (0 bytes)",
                 validated_artifact.normalized
             ),
-            "Render a non-empty real artifact first; cli-forge rejects 0-byte previews (Gate G5).",
+            "Render a non-empty real artifact first; cli-craft rejects 0-byte previews (Gate G5).",
         )
         .with_details(json!({ "artifact": validated_artifact.normalized, "bytes": 0 }))
-        .with_next_actions(vec!["cli-forge schema preview.capture --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema preview.capture --json".to_string()]));
     }
 
     let sha256 = sha256_hex(&bytes);
@@ -313,8 +313,8 @@ fn inspect_with_xdg(target: &str, root: &Path, xdg: &XdgPaths) -> Result<Value, 
         )
         .with_details(json!({ "target": validated.normalized }))
         .with_next_actions(vec![
-            "cli-forge schema preview.capture --json".to_string(),
-            "cli-forge schema preview.inspect --json".to_string(),
+            "cli-craft schema preview.capture --json".to_string(),
+            "cli-craft schema preview.inspect --json".to_string(),
         ]));
     }
 
@@ -334,12 +334,12 @@ fn inspect_with_xdg(target: &str, root: &Path, xdg: &XdgPaths) -> Result<Value, 
             "No preview-bundle/v1 manifest.json or session.json found in '{}'",
             validated.normalized
         ),
-        "Pass a directory created by 'cli-forge preview capture'.",
+        "Pass a directory created by 'cli-craft preview capture'.",
     )
     .with_details(json!({ "target": validated.normalized }))
     .with_next_actions(vec![
-        "cli-forge schema preview.capture --json".to_string(),
-        "cli-forge schema preview.inspect --json".to_string(),
+        "cli-craft schema preview.capture --json".to_string(),
+        "cli-craft schema preview.inspect --json".to_string(),
     ]))
 }
 
@@ -609,14 +609,14 @@ fn read_json_object(path: &Path, invalid_code: &str) -> Result<Value, AppError> 
         AppError::validation(
             invalid_code,
             format!("File '{}' contains invalid JSON: {e}", path.display()),
-            "Regenerate the preview bundle with 'cli-forge preview capture'.",
+            "Regenerate the preview bundle with 'cli-craft preview capture'.",
         )
     })?;
     if !val.is_object() {
         return Err(AppError::validation(
             invalid_code,
             format!("File '{}' must contain a JSON object", path.display()),
-            "Regenerate the preview bundle with 'cli-forge preview capture'.",
+            "Regenerate the preview bundle with 'cli-craft preview capture'.",
         ));
     }
     Ok(val)

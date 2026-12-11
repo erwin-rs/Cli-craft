@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["mcp", "register", "--name", "github", "--transport", "stdio", "--command", "npx", "--args", "-y,@modelcontextprotocol/server-github", "--header-env", "Authorization=GITHUB_TOKEN", "--idle-secs", "300", "--dry-run", "--json"]
 status.code = 0
 fs.sandbox = true

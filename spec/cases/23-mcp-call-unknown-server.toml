@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["mcp", "call", "--server", "missing-srv", "--tool", "list_issues", "--json"]
 status.code = 6
 fs.sandbox = true

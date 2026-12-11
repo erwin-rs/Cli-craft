@@ -1,6 +1,6 @@
-# cli-forge (v1.0 — Full 4-Milestone Agent-First CLI Engine)
+# cli-craft (v1.0 — Full 4-Milestone Agent-First CLI Engine)
 
-`cli-forge` is a single-binary, Rust-native **Agent-First CLI** runtime, 4-level Single-Source-of-Truth introspection system, automated conformance auditor (`G1`–`G8` + `T01`–`T20`), dynamic MCP/OpenAPI/App bridge with persistent Unix-socket (`0700`) session daemon, `preview-bundle/v1` protocol engine, and multi-CLI Capability Matrix router — engineered to the **2026 Agent-First CLI Standard (Gold Tier: `>=95/100`, `8/8` Hard Gates PASS, `<5 ms` cold-start, zero `unsafe`, zero telemetry)**.
+`cli-craft` is a single-binary, Rust-native **Agent-First CLI** runtime, 4-level Single-Source-of-Truth introspection system, automated conformance auditor (`G1`–`G8` + `T01`–`T20`), dynamic MCP/OpenAPI/App bridge with persistent Unix-socket (`0700`) session daemon, `preview-bundle/v1` protocol engine, and multi-CLI Capability Matrix router — engineered to the **2026 Agent-First CLI Standard (Gold Tier: `>=95/100`, `8/8` Hard Gates PASS, `<5 ms` cold-start, zero `unsafe`, zero telemetry)**.
 
 An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-anything`) may accompany the core Rust binary for human browser inspection of `preview-bundle/v1` directories without touching the core CLI hot path.
 
@@ -8,20 +8,20 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 
 ### Global Flags (Position-Independent — accepted before or after any subcommand)
 - `--json`: Force compact single-line JSON output on `stdout` (overrides `--format`; also automatic default when `!isatty(stdout)`).
-- `--format <json|ndjson|toon|plain>`: Explicit output encoding (`json` default in non-TTY; `plain` in interactive TTY unless `--json` or `CLI_FORGE_OUTPUT_FORMAT` / `OUTPUT_FORMAT` is set).
+- `--format <json|ndjson|toon|plain>`: Explicit output encoding (`json` default in non-TTY; `plain` in interactive TTY unless `--json` or `CLI_CRAFT_OUTPUT_FORMAT` / `OUTPUT_FORMAT` is set).
 - `--fields <f1,f2,...>`: Comma-separated field projection mask applied to output objects/items before emission. Unknown fields fail with exit `3` (`INVALID_FIELD_MASK`).
 - `--limit <N>`: Maximum items per page for list commands (default `25`, range `1..=200`).
 - `--cursor <TOKEN>`: Opaque pagination cursor (`offset:<N>`). Invalid cursor fails with exit `3`.
 - `--max-bytes <N>`: Deterministic response byte budget; oversized payloads truncate cleanly with `"truncated": true`, `"size_hint"`, and `"recovery_hint"`.
 - `--full`: Bypass `--max-bytes` truncation budget.
 - `--dry-run`: Never mutate disk, network, or external state; return structured JSON plan with `"dry_run": true` and `"planned_actions"`.
-- `--idempotency-key <KEY>`: Deduplicate mutating commands via `$XDG_STATE_HOME/cli-forge/idempotency.json`.
+- `--idempotency-key <KEY>`: Deduplicate mutating commands via `$XDG_STATE_HOME/cli-craft/idempotency.json`.
 - `--no-input`: Strictly forbid any interactive prompt (also auto-enabled when `!isatty(stdin)` or `CI=1`).
 - `-q`, `--quiet`: Suppress non-essential `stderr` diagnostics.
 - `-v`, `--verbose`: Emit structured diagnostic events strictly to `stderr` (never `stdout`).
 - `-h`, `--help`: Concise Level-1 help with examples (`exit 0`). Never hijacked by any subcommand.
-- `-V`, `--version`: Print `cli-forge 0.1.0` (or structured JSON when combined with `--json`).
-- `--describe`: Shortcut on any command equivalent to `cli-forge schema <cmd>`.
+- `-V`, `--version`: Print `cli-craft 0.1.0` (or structured JSON when combined with `--json`).
+- `--describe`: Shortcut on any command equivalent to `cli-craft schema <cmd>`.
 
 ### Subcommands (23 Compiled Commands Across 4 Milestones)
 
@@ -38,9 +38,9 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 10. `audit run --bin <BIN> [--runs <N>] [--timeout-ms <N>] [--report-only]` — Isolated sandbox `G1`–`G8` black-box conformance runner.
 
 #### Milestone 2 — Dynamic MCP-to-CLI Compiler & Persistent Unix Socket Daemon (5 commands)
-11. `mcp register --name <NAME> --transport <stdio|http> [--command <CMD>] [--args <CSV>] [--url <URL>] [--header-env <H=ENV>] [--idle-secs <N>]` — Register an MCP server profile atomically under `$XDG_CONFIG_HOME/cli-forge/mcp_servers.json` (`0600`). Stores env-var names only (never raw secrets).
+11. `mcp register --name <NAME> --transport <stdio|http> [--command <CMD>] [--args <CSV>] [--url <URL>] [--header-env <H=ENV>] [--idle-secs <N>]` — Register an MCP server profile atomically under `$XDG_CONFIG_HOME/cli-craft/mcp_servers.json` (`0600`). Stores env-var names only (never raw secrets).
 12. `mcp list [--search <Q>]` — Paginated list of registered MCP servers and active daemon status.
-13. `mcp tools --server <NAME> [--refresh] [--search <Q>]` — Dynamically discover tools via JSON-RPC 2.0 (`tools/list`) over the persistent Unix socket (`0700`) daemon, cache schemas in `$XDG_CACHE_HOME/cli-forge/mcp/`, and emit token-savings telemetry.
+13. `mcp tools --server <NAME> [--refresh] [--search <Q>]` — Dynamically discover tools via JSON-RPC 2.0 (`tools/list`) over the persistent Unix socket (`0700`) daemon, cache schemas in `$XDG_CACHE_HOME/cli-craft/mcp/`, and emit token-savings telemetry.
 14. `mcp call --server <NAME> --tool <TOOL> [--params <JSON> | --stdin]` — Invoke an MCP tool via persistent Unix socket daemon (`0700` dir + `0600` session token, automatic idle shutdown) with `--dry-run`, `--fields`, `--max-bytes`, and RFC 9457 error mapping.
 15. `mcp daemon <status|stop> [--server <NAME>]` — Inspect or cleanly shut down persistent MCP session daemons.
 
@@ -59,7 +59,7 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 ### Environment Variables Honored
 - `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`
 - `NO_COLOR`, `FORCE_COLOR`, `TERM=dumb`, `CI=1`, `DO_NOT_TRACK=1` (zero network telemetry ever sent)
-- `CLI_FORGE_OUTPUT_FORMAT` / `OUTPUT_FORMAT`
+- `CLI_CRAFT_OUTPUT_FORMAT` / `OUTPUT_FORMAT`
 
 ## Outputs
 
@@ -80,7 +80,7 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 
 In `--json` or non-TTY mode, every non-zero failure (except structured `audit run` / `matrix preflight` exit-3 diagnostic reports printed on `stdout`) writes a single compact RFC 9457-inspired JSON object to `stderr` (and **0 bytes** to `stdout`):
 ```json
-{"ok":false,"error":{"type":"urn:cli-forge:error:<category>","code":"<MACHINE_CODE>","category":"<category>","message":"<concise human message>","retryable":false,"retry_after_ms":null,"details":{},"recovery_hint":"<exact next command>","next_actions":["..."]}}
+{"ok":false,"error":{"type":"urn:cli-craft:error:<category>","code":"<MACHINE_CODE>","category":"<category>","message":"<concise human message>","retryable":false,"retry_after_ms":null,"details":{},"recovery_hint":"<exact next command>","next_actions":["..."]}}
 ```
 No raw stack traces, panics, or unredacted secrets are ever emitted.
 
@@ -92,5 +92,5 @@ No raw stack traces, panics, or unredacted secrets are ever emitted.
 ## Open questions
 
 - [x] Primary language and build harness: 100% Rust Core built spec-first with `rust-anything`; optional decoupled Go HTTP preview viewer (`viewer-go/`) verified with `go-anything`.
-- [x] Project and binary name: `cli-forge` in standalone public repository `/home/fede/Proyectos/cli-forge`.
+- [x] Project and binary name: `cli-craft` in standalone public repository `/home/fede/Proyectos/cli-craft`.
 - [x] Complete v1.0 roadmap: M1 Core + Introspection + Auditor, M2 Dynamic MCP + Unix Socket Daemon, M3 OpenAPI 3.x + App Manifests, M4 Preview Protocol + Capability Matrix, followed by Phase 5 GitHub + Docs + GitHub Pages publication.

@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
-args = ["audit", "run", "--bin", "cli-forge", "--runs", "3", "--dry-run", "--json"]
+bin.name = "cli-craft"
+args = ["audit", "run", "--bin", "cli-craft", "--runs", "3", "--dry-run", "--json"]
 status.code = 0
 fs.sandbox = true

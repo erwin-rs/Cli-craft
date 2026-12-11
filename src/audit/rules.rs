@@ -1,7 +1,7 @@
 use clap::ValueEnum;
 use serde_json::{Value, json};
 
-/// Filter selector for `cli-forge audit list-rules --kind <all|gate|criterion>`.
+/// Filter selector for `cli-craft audit list-rules --kind <all|gate|criterion>`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
 pub enum RuleKind {
     All,
@@ -9,7 +9,7 @@ pub enum RuleKind {
     Criterion,
 }
 
-/// Allowed projection fields for `cli-forge audit list-rules --fields`.
+/// Allowed projection fields for `cli-craft audit list-rules --fields`.
 pub const ALLOWED_RULE_FIELDS: &[&str] = &[
     "id",
     "kind",
@@ -427,7 +427,7 @@ mod tests {
         let case05 = render_paginated_list(
             &gates,
             ALLOWED_RULE_FIELDS,
-            "cli-forge schema audit.list-rules",
+            "cli-craft schema audit.list-rules",
             &OutputOptions {
                 format: OutputFormat::Json,
                 fields: Some(vec!["id".into(), "code".into(), "blocking".into()]),
@@ -449,7 +449,7 @@ mod tests {
         let case06 = render_paginated_list(
             &gates,
             ALLOWED_RULE_FIELDS,
-            "cli-forge schema audit.list-rules",
+            "cli-craft schema audit.list-rules",
             &OutputOptions {
                 format: OutputFormat::Json,
                 fields: Some(vec!["id".into(), "code".into()]),
@@ -471,7 +471,7 @@ mod tests {
         let case08 = render_paginated_list(
             &gates,
             ALLOWED_RULE_FIELDS,
-            "cli-forge schema audit.list-rules",
+            "cli-craft schema audit.list-rules",
             &OutputOptions {
                 format: OutputFormat::Ndjson,
                 fields: Some(vec!["id".into(), "code".into()]),
@@ -493,7 +493,7 @@ mod tests {
         let case09 = render_paginated_list(
             &gates,
             ALLOWED_RULE_FIELDS,
-            "cli-forge schema audit.list-rules",
+            "cli-craft schema audit.list-rules",
             &OutputOptions {
                 format: OutputFormat::Toon,
                 fields: Some(vec!["id".into(), "code".into(), "blocking".into()]),
@@ -515,7 +515,7 @@ mod tests {
         let case11 = render_paginated_list(
             &gates,
             ALLOWED_RULE_FIELDS,
-            "cli-forge schema audit.list-rules",
+            "cli-craft schema audit.list-rules",
             &OutputOptions {
                 format: OutputFormat::Json,
                 fields: Some(vec!["id".into(), "code".into()]),

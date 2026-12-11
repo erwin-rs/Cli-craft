@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["openapi", "call", "--spec", "petstore.json", "--operation", "deletePet", "--params", "{\"id\":\"../admin?drop=1\"}", "--dry-run", "--json"]
 status.code = 3
 fs.sandbox = true

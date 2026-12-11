@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["skill", "render", "--output", "out/SKILL.md", "--dry-run", "--json"]
 status.code = 0
 fs.sandbox = true

@@ -1,4 +1,4 @@
-bin.name = "cli-forge"
+bin.name = "cli-craft"
 args = ["audit", "list-rules", "--kind", "gate", "--fields", "id,code,blocking", "--limit", "2", "--format", "toon"]
 status.code = 0
 fs.sandbox = true

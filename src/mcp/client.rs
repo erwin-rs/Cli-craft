@@ -157,7 +157,7 @@ impl StdioMcpSession {
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "capabilities": {},
             "clientInfo": {
-                "name": "cli-forge",
+                "name": "cli-craft",
                 "version": env!("CARGO_PKG_VERSION"),
             },
         });
@@ -239,7 +239,7 @@ impl StdioMcpSession {
                         "MCP stdio server timed out waiting for '{method}' after {}ms",
                         timeout.as_millis()
                     ),
-                    "Retry the call or inspect the MCP server health with 'cli-forge mcp daemon status --json'.",
+                    "Retry the call or inspect the MCP server health with 'cli-craft mcp daemon status --json'.",
                 )
                 .with_retry_after_ms(500)
                 .with_details(json!({ "method": method })));
@@ -263,7 +263,7 @@ impl StdioMcpSession {
                     return Err(AppError::operational(
                         "MCP_IO_ERROR",
                         format!("Failed reading MCP stdio response for '{method}': {io_err}"),
-                        "Restart the daemon with 'cli-forge mcp daemon stop' and retry.",
+                        "Restart the daemon with 'cli-craft mcp daemon stop' and retry.",
                     )
                     .with_details(self.stderr_details(method)));
                 }
@@ -274,7 +274,7 @@ impl StdioMcpSession {
                             "MCP stdio server timed out waiting for '{method}' after {}ms",
                             timeout.as_millis()
                         ),
-                        "Retry the call or inspect the MCP server health with 'cli-forge mcp daemon status --json'.",
+                        "Retry the call or inspect the MCP server health with 'cli-craft mcp daemon status --json'.",
                     )
                     .with_retry_after_ms(500)
                     .with_details(json!({ "method": method })));
@@ -285,7 +285,7 @@ impl StdioMcpSession {
                         format!(
                             "MCP stdio server exited unexpectedly while handling '{method}'"
                         ),
-                        "Verify the MCP server command and restart with 'cli-forge mcp daemon stop'.",
+                        "Verify the MCP server command and restart with 'cli-craft mcp daemon stop'.",
                     )
                     .with_details(self.stderr_details(method)));
                 }
@@ -316,21 +316,21 @@ impl StdioMcpSession {
             AppError::operational(
                 "MCP_STDIN_CLOSED",
                 "MCP stdio server stdin pipe is closed",
-                "Restart the daemon with 'cli-forge mcp daemon stop' and retry.",
+                "Restart the daemon with 'cli-craft mcp daemon stop' and retry.",
             )
         })?;
         stdin.write_all(line.as_bytes()).map_err(|e| {
             AppError::operational(
                 "MCP_WRITE_FAILED",
                 format!("Failed writing JSON-RPC request to MCP server: {e}"),
-                "Restart the daemon with 'cli-forge mcp daemon stop' and retry.",
+                "Restart the daemon with 'cli-craft mcp daemon stop' and retry.",
             )
         })?;
         stdin.flush().map_err(|e| {
             AppError::operational(
                 "MCP_WRITE_FAILED",
                 format!("Failed flushing JSON-RPC request to MCP server: {e}"),
-                "Restart the daemon with 'cli-forge mcp daemon stop' and retry.",
+                "Restart the daemon with 'cli-craft mcp daemon stop' and retry.",
             )
         })
     }
@@ -585,7 +585,7 @@ impl HttpMcpClient {
             "protocolVersion": MCP_PROTOCOL_VERSION,
             "capabilities": {},
             "clientInfo": {
-                "name": "cli-forge",
+                "name": "cli-craft",
                 "version": env!("CARGO_PKG_VERSION"),
             },
         });
@@ -775,12 +775,12 @@ pub fn map_jsonrpc_error(err_obj: &Value, context: &str, secrets: &[String]) -> 
         -32601 => (
             ExitCode::NotFound,
             "MCP_METHOD_OR_TOOL_NOT_FOUND",
-            "Run 'cli-forge mcp tools --server <NAME> --refresh --json' to list available tools.",
+            "Run 'cli-craft mcp tools --server <NAME> --refresh --json' to list available tools.",
         ),
         -32602 => (
             ExitCode::Validation,
             "MCP_INVALID_PARAMS",
-            "Inspect tool input parameters with 'cli-forge mcp tools --server <NAME> --json'.",
+            "Inspect tool input parameters with 'cli-craft mcp tools --server <NAME> --json'.",
         ),
         _ if lower.contains("unauthorized")
             || lower.contains("forbidden")
@@ -795,7 +795,7 @@ pub fn map_jsonrpc_error(err_obj: &Value, context: &str, secrets: &[String]) -> 
         _ if lower.contains("not found") || lower.contains("unknown tool") => (
             ExitCode::NotFound,
             "MCP_TOOL_NOT_FOUND",
-            "Run 'cli-forge mcp tools --server <NAME> --refresh --json' to list available tools.",
+            "Run 'cli-craft mcp tools --server <NAME> --refresh --json' to list available tools.",
         ),
         _ if lower.contains("timeout") || lower.contains("rate limit") => (
             ExitCode::Transient,
@@ -805,7 +805,7 @@ pub fn map_jsonrpc_error(err_obj: &Value, context: &str, secrets: &[String]) -> 
         _ => (
             ExitCode::Operational,
             "MCP_RPC_ERROR",
-            "Inspect MCP server logs or run 'cli-forge mcp daemon status --json'.",
+            "Inspect MCP server logs or run 'cli-craft mcp daemon status --json'.",
         ),
     };
 
@@ -1002,7 +1002,7 @@ mod tests {
     #[test]
     fn stdio_session_enforces_rpc_timeout_and_missing_binary_truthfully() {
         let missing = StdioMcpSession::connect(
-            "/nonexistent/cli-forge-missing-mcp-bin-99999",
+            "/nonexistent/cli-craft-missing-mcp-bin-99999",
             &[],
             Duration::from_secs(2),
         )
@@ -1085,7 +1085,7 @@ for line in sys.stdin:
         let listener = TcpListener::bind("127.0.0.1:0").expect("bind ephemeral http port");
         let addr = listener.local_addr().expect("local addr");
         let secret_val = "Bearer cf_test_secret_token_88421";
-        let env_var = "CLI_FORGE_TEST_MCP_HTTP_AUTH_88421";
+        let env_var = "CLI_CRAFT_TEST_MCP_HTTP_AUTH_88421";
         // Spawn mock Streamable HTTP MCP server handling:
         // 1. initialize (returns Mcp-Session-Id + JSON)
         // 2. notifications/initialized (202 Accepted)

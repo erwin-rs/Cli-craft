@@ -26,7 +26,7 @@ pub fn render_skill(
             "Pass --max-tokens with a positive integer (for example, 1200).",
         )
         .with_details(json!({ "max_tokens": max_tokens }))
-        .with_next_actions(vec!["cli-forge schema skill.render --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema skill.render --json".to_string()]));
     }
 
     let command_count = registry::command_count();
@@ -83,10 +83,10 @@ fn build_skill_markdown() -> String {
 
     out.push_str(
         "---\n\
-         name: cli-forge\n\
+         name: cli-craft\n\
          description: Agent-First CLI Runtime, 4-Level Introspection, XDG Config Store, Path Hardening, and 2026 Conformance Auditor.\n\
          ---\n\n\
-         # cli-forge\n\n\
+         # cli-craft\n\n\
          Single-binary Rust Agent-First CLI (`0.1.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.\n\n\
          ## Commands\n\n\
          | Command | Read-Only | Idempotent | Summary |\n\
@@ -169,7 +169,7 @@ fn truncate_to_token_budget(markdown: &str, max_tokens: usize) -> (String, bool)
         return (markdown.to_string(), false);
     }
 
-    const NOTICE: &str = "\n\n<!-- truncated to fit --max-tokens; run `cli-forge schema --json` for full catalog -->\n";
+    const NOTICE: &str = "\n\n<!-- truncated to fit --max-tokens; run `cli-craft schema --json` for full catalog -->\n";
     let notice_chars = NOTICE.chars().count();
     let keep_chars = max_chars.saturating_sub(notice_chars);
 
@@ -224,7 +224,7 @@ mod tests {
         let res = render_skill(None, 4000, false, tmp.path()).expect("inline render ok");
         let md = res["skill_markdown"].as_str().expect("markdown string");
 
-        assert!(md.starts_with("---\nname: cli-forge\n"));
+        assert!(md.starts_with("---\nname: cli-craft\n"));
         assert_eq!(res["command_count"], 23);
         assert_eq!(res["truncated"], false);
         for spec in registry::all_command_specs() {
@@ -253,7 +253,7 @@ mod tests {
         assert_eq!(res["output"], "docs/SKILL.md");
 
         let written = std::fs::read_to_string(tmp.path().join("docs/SKILL.md")).expect("readable");
-        assert!(written.starts_with("---\nname: cli-forge\n"));
+        assert!(written.starts_with("---\nname: cli-craft\n"));
         assert_eq!(res["bytes"].as_u64(), u64::try_from(written.len()).ok());
     }
 }

@@ -29,7 +29,7 @@ pub struct OutputOptions {
 /// Resolve output format with strict 2026 precedence:
 /// 1. Explicit `--json` (highest priority, infallible switch)
 /// 2. Explicit `--format`
-/// 3. `CLI_FORGE_OUTPUT_FORMAT` / `OUTPUT_FORMAT` env vars
+/// 3. `CLI_CRAFT_OUTPUT_FORMAT` / `OUTPUT_FORMAT` env vars
 /// 4. `!isatty(stdout)` -> compact `Json`; interactive TTY -> `Plain`
 #[must_use]
 pub fn resolve_format(force_json: bool, explicit: Option<OutputFormat>) -> OutputFormat {
@@ -39,7 +39,7 @@ pub fn resolve_format(force_json: bool, explicit: Option<OutputFormat>) -> Outpu
     if let Some(fmt) = explicit {
         return fmt;
     }
-    for var in ["CLI_FORGE_OUTPUT_FORMAT", "OUTPUT_FORMAT"] {
+    for var in ["CLI_CRAFT_OUTPUT_FORMAT", "OUTPUT_FORMAT"] {
         if let Ok(val) = env::var(var) {
             match val.trim().to_ascii_lowercase().as_str() {
                 "json" => return OutputFormat::Json,

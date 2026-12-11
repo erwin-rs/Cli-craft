@@ -1,6 +1,6 @@
 {
   "protocol": "preview-bundle/v1",
-  "app": "cli-forge",
+  "app": "cli-craft",
   "recipe": "sample-text",
   "created_at": "2026-12-11T16:00:00Z",
   "artifacts": [

@@ -112,7 +112,7 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// Return `$XDG_RUNTIME_DIR/cli-forge/mcp`.
+/// Return `$XDG_RUNTIME_DIR/cli-craft/mcp`.
 #[must_use]
 pub fn runtime_mcp_dir(paths: &XdgPaths) -> PathBuf {
     paths.runtime_dir.join(DAEMON_SUBDIR)
@@ -352,8 +352,8 @@ pub fn ensure_daemon_running(paths: &XdgPaths, profile: &McpServerProfile) -> Re
         let exe = env::current_exe().map_err(|e| {
             AppError::operational(
                 "CURRENT_EXE_FAILED",
-                format!("Failed to locate cli-forge binary for daemon spawn: {e}"),
-                "Verify the cli-forge executable path and retry.",
+                format!("Failed to locate cli-craft binary for daemon spawn: {e}"),
+                "Verify the cli-craft executable path and retry.",
             )
         })?;
 
@@ -386,7 +386,7 @@ pub fn ensure_daemon_running(paths: &XdgPaths, profile: &McpServerProfile) -> Re
                     "Failed to spawn persistent MCP daemon for '{}': {e}",
                     profile.name
                 ),
-                "Verify cli-forge permissions and XDG_RUNTIME_DIR.",
+                "Verify cli-craft permissions and XDG_RUNTIME_DIR.",
             )
         })?;
 
@@ -405,7 +405,7 @@ pub fn ensure_daemon_running(paths: &XdgPaths, profile: &McpServerProfile) -> Re
                         "Persistent MCP daemon for '{}' exited early (status {}) before binding socket",
                         profile.name, status
                     ),
-                    "Check the registered MCP command and arguments with 'cli-forge mcp list --json'.",
+                    "Check the registered MCP command and arguments with 'cli-craft mcp list --json'.",
                 )
                 .with_details(json!({ "server": profile.name })));
             }
@@ -418,7 +418,7 @@ pub fn ensure_daemon_running(paths: &XdgPaths, profile: &McpServerProfile) -> Re
                 "Timed out after {}ms waiting for MCP daemon '{}' to become ready",
                 DAEMON_START_TIMEOUT_MS, profile.name
             ),
-            "Retry the command or inspect daemon state with 'cli-forge mcp daemon status --json'.",
+            "Retry the command or inspect daemon state with 'cli-craft mcp daemon status --json'.",
         )
         .with_retry_after_ms(500)
         .with_details(json!({ "server": profile.name })))
@@ -449,7 +449,7 @@ pub fn request_tools_list(
         AppError::operational(
             "DAEMON_PROTOCOL_ERROR",
             "MCP daemon returned non-array payload for tools_list",
-            "Restart the daemon with 'cli-forge mcp daemon stop' and retry.",
+            "Restart the daemon with 'cli-craft mcp daemon stop' and retry.",
         )
     })?;
     Ok(DaemonToolsResponse {
@@ -744,7 +744,7 @@ fn handle_connection(
                 "DAEMON_BAD_REQUEST",
                 ExitCode::Validation,
                 format!("Malformed daemon request: {e}"),
-                "Use cli-forge mcp subcommands to communicate with the daemon.",
+                "Use cli-craft mcp subcommands to communicate with the daemon.",
             );
             write_daemon_response(&mut stream, &resp);
             return false;
@@ -756,7 +756,7 @@ fn handle_connection(
             "DAEMON_UNAUTHORIZED",
             ExitCode::Auth,
             "Invalid daemon session token".to_string(),
-            "Verify XDG_RUNTIME_DIR token permissions or restart the daemon with 'cli-forge mcp daemon stop'.",
+            "Verify XDG_RUNTIME_DIR token permissions or restart the daemon with 'cli-craft mcp daemon stop'.",
         );
         write_daemon_response(&mut stream, &resp);
         return false;
@@ -939,7 +939,7 @@ fn send_authenticated_request_at_paths(
                     "Failed to read MCP daemon session token '{}': {e}",
                     token_path.display()
                 ),
-                "Restart the daemon with 'cli-forge mcp daemon stop' and retry.",
+                "Restart the daemon with 'cli-craft mcp daemon stop' and retry.",
             )
         })?
         .trim()
@@ -980,7 +980,7 @@ fn send_raw_request(
                 "Failed to connect to MCP daemon socket '{}': {e}",
                 sock_path.display()
             ),
-            "Retry the command or run 'cli-forge mcp daemon status --json'.",
+            "Retry the command or run 'cli-craft mcp daemon status --json'.",
         )
         .with_retry_after_ms(250)
     })?;
@@ -1030,14 +1030,14 @@ fn send_raw_request(
                 AppError::transient(
                     "DAEMON_TIMEOUT",
                     format!("Timed out waiting for MCP daemon response to '{op}'"),
-                    "Retry the command or inspect daemon health with 'cli-forge mcp daemon status --json'.",
+                    "Retry the command or inspect daemon health with 'cli-craft mcp daemon status --json'.",
                 )
                 .with_retry_after_ms(500)
             } else {
                 AppError::operational(
                     "DAEMON_READ_FAILED",
                     format!("Failed reading MCP daemon response: {e}"),
-                    "Restart the daemon with 'cli-forge mcp daemon stop' and retry.",
+                    "Restart the daemon with 'cli-craft mcp daemon stop' and retry.",
                 )
             }
         })?
@@ -1045,7 +1045,7 @@ fn send_raw_request(
             AppError::operational(
                 "DAEMON_EOF",
                 "MCP daemon closed connection before sending a response",
-                "Restart the daemon with 'cli-forge mcp daemon stop' and retry.",
+                "Restart the daemon with 'cli-craft mcp daemon stop' and retry.",
             )
         })?;
 
@@ -1053,7 +1053,7 @@ fn send_raw_request(
         AppError::operational(
             "DAEMON_INVALID_RESPONSE",
             format!("MCP daemon returned malformed JSON response: {e}"),
-            "Restart the daemon with 'cli-forge mcp daemon stop' and retry.",
+            "Restart the daemon with 'cli-craft mcp daemon stop' and retry.",
         )
     })
 }
@@ -1207,7 +1207,7 @@ fn daemon_error_to_app_error(resp: &DaemonResponse, server: &str) -> AppError {
         .clone()
         .unwrap_or_else(|| format!("MCP daemon for '{server}' returned an error"));
     let hint = resp.recovery_hint.clone().unwrap_or_else(|| {
-        "Inspect daemon status with 'cli-forge mcp daemon status --json'.".to_string()
+        "Inspect daemon status with 'cli-craft mcp daemon status --json'.".to_string()
     });
     let mut err = AppError::new(exit_code, code, message, hint);
     if !resp.data.is_null() {
@@ -1325,11 +1325,11 @@ for line in sys.stdin:
         .expect("write mock python server");
 
         let paths = XdgPaths {
-            config_dir: base.join("cfg").join("cli-forge"),
-            data_dir: base.join("data").join("cli-forge"),
-            state_dir: base.join("state").join("cli-forge"),
-            cache_dir: base.join("cache").join("cli-forge"),
-            runtime_dir: base.join("run").join("cli-forge"),
+            config_dir: base.join("cfg").join("cli-craft"),
+            data_dir: base.join("data").join("cli-craft"),
+            state_dir: base.join("state").join("cli-craft"),
+            cache_dir: base.join("cache").join("cli-craft"),
+            runtime_dir: base.join("run").join("cli-craft"),
         };
 
         let profile = McpServerProfile {

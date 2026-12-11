@@ -17,7 +17,7 @@ pub fn cmd_path() -> Value {
     path_value(&paths)
 }
 
-/// Read `$XDG_CONFIG_HOME/cli-forge/config.json`, sort keys deterministically,
+/// Read `$XDG_CONFIG_HOME/cli-craft/config.json`, sort keys deterministically,
 /// redact secret-named keys, and optionally filter by case-insensitive substring on `key`.
 pub fn cmd_list(search: Option<&str>) -> Result<Vec<Value>, AppError> {
     let paths = XdgPaths::resolve();
@@ -96,10 +96,10 @@ fn get_with_paths(paths: &XdgPaths, key: &str) -> Result<Value, AppError> {
         return Err(AppError::not_found(
             "CONFIG_KEY_NOT_FOUND",
             format!("Config key '{key}' not found"),
-            "Run 'cli-forge config list --json' to inspect configured keys.",
+            "Run 'cli-craft config list --json' to inspect configured keys.",
         )
         .with_details(json!({ "key": key }))
-        .with_next_actions(vec!["cli-forge config list --json".to_string()]));
+        .with_next_actions(vec!["cli-craft config list --json".to_string()]));
     };
 
     let raw_str = json_value_to_string(raw_val);
@@ -127,7 +127,7 @@ fn set_with_paths(
             "Pass JSON parameters via either --stdin or --json-input, not both.",
         )
         .with_details(json!({ "sources": ["stdin", "json_input"] }))
-        .with_next_actions(vec!["cli-forge schema config.set --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema config.set --json".to_string()]));
     }
 
     let (json_source, json_raw) = match (stdin_json, inline_json) {
@@ -164,7 +164,7 @@ fn set_with_paths(
                 "Pass --key <KEY> --value <VALUE> or supply {\"key\":\"...\",\"value\":\"...\"} via --stdin or --json-input.",
             )
             .with_details(json!({ "missing": "key" }))
-            .with_next_actions(vec!["cli-forge schema config.set --json".to_string()])
+            .with_next_actions(vec!["cli-craft schema config.set --json".to_string()])
         })?;
 
     let value = flag_value
@@ -177,7 +177,7 @@ fn set_with_paths(
                 "Pass --key <KEY> --value <VALUE> or supply {\"key\":\"...\",\"value\":\"...\"} via --stdin or --json-input.",
             )
             .with_details(json!({ "missing": "value" }))
-            .with_next_actions(vec!["cli-forge schema config.set --json".to_string()])
+            .with_next_actions(vec!["cli-craft schema config.set --json".to_string()])
         })?;
 
     validate_identifier(&key, "config key")?;
@@ -253,7 +253,7 @@ fn parse_config_json_payload(
             "Pass a valid JSON object of the form {\"key\":\"...\",\"value\":\"...\"}.",
         )
         .with_details(json!({ "source": source_label }))
-        .with_next_actions(vec!["cli-forge schema config.set --json".to_string()])
+        .with_next_actions(vec!["cli-craft schema config.set --json".to_string()])
     })?;
 
     let Value::Object(obj) = parsed else {
@@ -263,7 +263,7 @@ fn parse_config_json_payload(
             "Pass a valid JSON object of the form {\"key\":\"...\",\"value\":\"...\"}.",
         )
         .with_details(json!({ "source": source_label }))
-        .with_next_actions(vec!["cli-forge schema config.set --json".to_string()]));
+        .with_next_actions(vec!["cli-craft schema config.set --json".to_string()]));
     };
 
     let key = match obj.get("key") {
@@ -275,7 +275,7 @@ fn parse_config_json_payload(
                 "Provide \"key\" as a JSON string.",
             )
             .with_details(json!({ "field": "key", "source": source_label }))
-            .with_next_actions(vec!["cli-forge schema config.set --json".to_string()]));
+            .with_next_actions(vec!["cli-craft schema config.set --json".to_string()]));
         }
         None => None,
     };
@@ -289,7 +289,7 @@ fn parse_config_json_payload(
                 "Provide \"value\" as a JSON string.",
             )
             .with_details(json!({ "field": "value", "source": source_label }))
-            .with_next_actions(vec!["cli-forge schema config.set --json".to_string()]));
+            .with_next_actions(vec!["cli-craft schema config.set --json".to_string()]));
         }
         None => None,
     };
@@ -306,7 +306,7 @@ fn input_conflict_error(field: &str, source_label: &str) -> AppError {
         ),
     )
     .with_details(json!({ "field": field }))
-    .with_next_actions(vec!["cli-forge schema config.set --json".to_string()])
+    .with_next_actions(vec!["cli-craft schema config.set --json".to_string()])
 }
 
 fn json_value_to_string(v: &Value) -> String {
@@ -323,11 +323,11 @@ mod tests {
 
     fn test_paths(base: &std::path::Path) -> XdgPaths {
         XdgPaths {
-            config_dir: base.join("config").join("cli-forge"),
-            data_dir: base.join("data").join("cli-forge"),
-            state_dir: base.join("state").join("cli-forge"),
-            cache_dir: base.join("cache").join("cli-forge"),
-            runtime_dir: base.join("runtime").join("cli-forge"),
+            config_dir: base.join("config").join("cli-craft"),
+            data_dir: base.join("data").join("cli-craft"),
+            state_dir: base.join("state").join("cli-craft"),
+            cache_dir: base.join("cache").join("cli-craft"),
+            runtime_dir: base.join("runtime").join("cli-craft"),
         }
     }
 
@@ -351,7 +351,7 @@ mod tests {
         let tmp = tempfile::tempdir().expect("tempdir");
         let paths = test_paths(tmp.path());
         let stdin = r#"{"key":"theme","value":"light"}"#;
-        let expected = r#"{"ok":false,"error":{"type":"urn:cli-forge:error:usage","code":"INPUT_CONFLICT","category":"usage","message":"Conflicting values for 'value' supplied via both CLI flag and --stdin JSON","retryable":false,"retry_after_ms":null,"details":{"field":"value"},"recovery_hint":"Pass parameters via either CLI flags or --stdin JSON without conflicting values.","next_actions":["cli-forge schema config.set --json"]}}"#;
+        let expected = r#"{"ok":false,"error":{"type":"urn:cli-craft:error:usage","code":"INPUT_CONFLICT","category":"usage","message":"Conflicting values for 'value' supplied via both CLI flag and --stdin JSON","retryable":false,"retry_after_ms":null,"details":{"field":"value"},"recovery_hint":"Pass parameters via either CLI flags or --stdin JSON without conflicting values.","next_actions":["cli-craft schema config.set --json"]}}"#;
 
         let err = set_with_paths(
             &paths,
