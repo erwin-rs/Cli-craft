@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" role="img" aria-label="Cli-craft emblem">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#0B0E14"/>
+      <stop offset="100%" stop-color="#040507"/>
+    </linearGradient>
+    <radialGradient id="crimsonFlare" cx="30%" cy="22%" r="70%">
+      <stop offset="0%" stop-color="#FF1E3C" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#FF1E3C" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="chevron" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FF1E3C"/>
+      <stop offset="100%" stop-color="#FF5468"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="10" fill="url(#bg)" stroke="#FF1E3C" stroke-opacity="0.45" stroke-width="1.5"/>
+  <rect x="2" y="2" width="60" height="60" rx="10" fill="url(#crimsonFlare)"/>
+  <line x1="8" y1="12" x2="56" y2="12" stroke="#FFFFFF" stroke-opacity="0.08" stroke-width="1"/>
+  <path d="M16 22 L31 32 L16 42" fill="none" stroke="url(#chevron)" stroke-width="4.5" stroke-linecap="square" stroke-linejoin="miter"/>
+  <line x1="34" y1="42" x2="48" y2="42" stroke="#00E5FF" stroke-width="4.2" stroke-linecap="square"/>
+  <circle cx="48" cy="22" r="3" fill="#00E5FF"/>
+</svg>
