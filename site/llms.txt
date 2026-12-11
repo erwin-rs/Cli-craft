@@ -1,27 +1,17 @@
 # Cli-craft
 
-> Agent-First CLI Runtime, 4-Level Introspection, 2026 Conformance Auditor (`100/100 Gold`, `8/8` Hard Gates PASS), Dynamic MCP/OpenAPI/App Bridge in Rust (`3.9 MB`, `3.3 ms` cold-start, `#![forbid(unsafe_code)]`), plus a decoupled 0-dependency Go `preview-bundle/v1` web viewer (`cli-craft-viewer`).
+> Cli-craft is an open-source Rust CLI for AI agents and scripts. It calls Model Context Protocol (MCP) tools, reads OpenAPI 3.x JSON specs, runs local programs from manifests and audits command-line tools.
 
-- **Live Website:** https://fedeclavero.github.io/Cli-craft/
-- **GitHub Repository:** https://github.com/fedeclavero/Cli-craft
-- **License:** Apache-2.0
-- **Version:** `0.1.0` (`agent-first-cli/2026`)
+## Documentation
 
-## Key Verified Metrics
-- **Conformance Score:** `100/100 Gold` (`8/8` Hard Gates PASS: `G1`–`G8`)
-- **Cold-Start Latency:** `3.3 ms` min (`4.23 ms` median over 5 sandbox runs)
-- **Token Reduction:** `6.7×` fewer tokens per structured query (up to `96%–99%` vs eager MCP tool schema dumps) using progressive discovery, `--fields`, `--limit`, `NDJSON`, and `TOON`
-- **Primary Binary:** `cli-craft` — Rust edition 2024, `#![forbid(unsafe_code)]`, 6 direct crates, `3.9 MB` stripped LTO binary, `78/78` Rust tests, `32/32` `rust-anything` approved spec cases
-- **Decoupled Go Viewer:** `cli-craft-viewer` (`viewer-go/`) — Go `1.23.6`, `0` external dependencies, `5/5` byte-identical parity cases (`go-anything gate` `ready: true`)
-- **Empirical Contrast vs `HKUDS/CLI-Anything`:** `100/100` vs `15.5/100`; `8/8` vs `1/8` Hard Gates; `3.3 ms` vs `99–1,144 ms`; `5.8 KB` `SKILL.md` vs `86 KB` dumps; `0 unsafe` & `0 shell=True`
+- [Install from source](https://fedeclavero.github.io/Cli-craft/#install) with Git and Cargo on Linux.
+- [Command examples](https://fedeclavero.github.io/Cli-craft/#examples) with recorded JSON, NDJSON and TOON output.
+- [Plain-text reference](https://fedeclavero.github.io/Cli-craft/llms-full.txt) for commands, exit codes and sample workflows.
+- [README](https://github.com/fedeclavero/Cli-craft/blob/main/README.md) with the Petstore walkthrough and the optional Go viewer.
+- [Command registry](https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md) with read-only and idempotency flags.
 
-## Core Documentation
-- [Full LLM Reference](https://fedeclavero.github.io/Cli-craft/llms-full.txt): Complete command catalog, exit codes, architecture, and verified CLI outputs
-- [Agent SKILL.md](https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md): Compact 5.8 KB Level-0 manual covering all 23 commands and global flags
-- [README (Spanish, ultra-accessible)](https://github.com/fedeclavero/Cli-craft/blob/main/README.md): Plain-Spanish overview, analogies, copy-paste quickstart, and empirical benchmarks
-- [Guide 01 — Empezar desde cero](https://github.com/fedeclavero/Cli-craft/blob/main/guides/01-empezar-desde-cero.md)
-- [Guide 02 — Conectar MCP, OpenAPI y Apps locales](https://github.com/fedeclavero/Cli-craft/blob/main/guides/02-conectar-mcp-y-apis.md)
-- [Guide 03 — Auditar y certificar CLIs (G1–G8)](https://github.com/fedeclavero/Cli-craft/blob/main/guides/03-auditar-y-certificar-clis.md)
-- [Guide 04 — Previews SHA-256 y Visor Go](https://github.com/fedeclavero/Cli-craft/blob/main/guides/04-previews-y-visor-go.md)
-- [Guide 05 — Diccionario Fácil y FAQ](https://github.com/fedeclavero/Cli-craft/blob/main/guides/05-glosario-y-faq.md)
-- [Security Policy](https://github.com/fedeclavero/Cli-craft/blob/main/SECURITY.md)
+## Source and verification
+
+- [Source code](https://github.com/fedeclavero/Cli-craft) under the [Apache 2.0 license](https://github.com/fedeclavero/Cli-craft/blob/main/LICENSE).
+- [Input and output fixtures](https://github.com/fedeclavero/Cli-craft/tree/main/spec/cases) for CLI behavior.
+- [Audit implementation](https://github.com/fedeclavero/Cli-craft/blob/main/src/audit/runner.rs) for the project's checks and scoring rules.

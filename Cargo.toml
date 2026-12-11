@@ -2,8 +2,10 @@
 name = "cli-craft"
 version = "0.1.0"
 edition = "2024"
-description = "Agent-First CLI Runtime, 4-Level Introspection, Conformance Auditor, and Dynamic MCP/OpenAPI Bridge"
+description = "Rust CLI for calling MCP tools, inspecting OpenAPI specs, running local programs and auditing CLIs for AI agents."
 license = "Apache-2.0"
+homepage = "https://fedeclavero.github.io/Cli-craft/"
+repository = "https://github.com/fedeclavero/Cli-craft"
 
 [dependencies]
 clap = { version = "4.5", features = ["derive", "string"] }

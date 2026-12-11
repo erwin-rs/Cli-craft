@@ -1,42 +1,36 @@
-<!DOCTYPE html>
-<html lang="es">
+<!doctype html>
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cli-craft — El control remoto de 3,3 ms en Rust para agentes IA | Estándar CLI 2026</title>
-  <meta name="description" content="Cli-craft es un motor Agent-First CLI en Rust (3,9 MB, 3,3 ms, 0 unsafe) con visor Go sin dependencias. Reemplaza esquemas MCP pesados con 6,7× menos tokens y 100/100 Gold.">
+  <title>Cli-craft | Rust CLI for MCP, OpenAPI and local tools</title>
+  <meta name="description" content="Use Cli-craft to call MCP tools, inspect OpenAPI specs and run local programs from the terminal. Try example commands and compare JSON, NDJSON and TOON output.">
   <meta name="author" content="Federico Clavero">
-  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1">
-  <meta name="theme-color" content="#040507">
+  <meta name="robots" content="max-image-preview:large">
+  <meta name="theme-color" content="#060819">
   <link rel="canonical" href="https://fedeclavero.github.io/Cli-craft/">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
-
-  <!-- Open Graph -->
+  <link rel="alternate" type="text/plain" href="./llms-full.txt" title="Cli-craft command reference">
+  <link rel="sitemap" type="application/xml" href="./sitemap.xml">
   <meta property="og:type" content="website">
-  <meta property="og:locale" content="es_AR">
+  <meta property="og:locale" content="en_US">
   <meta property="og:site_name" content="Cli-craft">
-  <meta property="og:title" content="Cli-craft — El control remoto de 3,3 ms para agentes IA (100/100 Gold)">
-  <meta property="og:description" content="Conecta tu IA a servidores MCP, APIs OpenAPI y apps locales gastando 6,7× menos tokens, con 8/8 Hard Gates PASS, 0 unsafe en Rust y visor web en Go.">
+  <meta property="og:title" content="Cli-craft | Rust CLI for MCP, OpenAPI and local tools">
+  <meta property="og:description" content="Call MCP tools from your terminal, preview API requests and audit a CLI before giving it to an AI agent.">
   <meta property="og:url" content="https://fedeclavero.github.io/Cli-craft/">
   <meta property="og:image" content="https://fedeclavero.github.io/Cli-craft/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Cli-craft: motor Agent-First CLI en Rust con calificación 100/100 Gold, 3,3 ms de arranque y 8/8 Hard Gates PASS">
-
-  <!-- Twitter / X -->
+  <meta property="og:image:alt" content="Cli-craft, a Rust CLI for MCP, OpenAPI and local tools. A radio telescope overlooks a mountain valley at sunset.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Cli-craft — Agent-First CLI en Rust (3,3 ms · 100/100 Gold)">
-  <meta name="twitter:description" content="Reemplaza esquemas MCP inflados con CLIs deterministas en 3,3 ms, 6,7× menos tokens y cero fugas de seguridad.">
+  <meta name="twitter:title" content="Cli-craft | Rust CLI for MCP, OpenAPI and local tools">
+  <meta name="twitter:description" content="Call MCP tools from your terminal, preview API requests and audit a CLI before giving it to an AI agent.">
   <meta name="twitter:image" content="https://fedeclavero.github.io/Cli-craft/og-image.png">
-
-  <!-- Typography: Editorial display + crisp technical monospace -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-
+  <meta name="twitter:image:alt" content="Cli-craft, a Rust CLI for MCP, OpenAPI and local tools. A radio telescope overlooks a mountain valley at sunset.">
+  <link rel="preload" href="./fonts/jersey-10.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="./fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./styles.css">
-
-  <!-- Structured Data (SEO & GEO): WebSite, SoftwareApplication, HowTo, FAQPage -->
+  <script defer src="./app.js"></script>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -46,886 +40,211 @@
         "@id": "https://fedeclavero.github.io/Cli-craft/#website",
         "url": "https://fedeclavero.github.io/Cli-craft/",
         "name": "Cli-craft",
-        "inLanguage": "es",
-        "description": "Sitio oficial de Cli-craft, motor Agent-First CLI en Rust con calificación 100/100 Gold, puente MCP/OpenAPI/Apps y visor web en Go."
+        "inLanguage": "en",
+        "about": {"@id": "https://fedeclavero.github.io/Cli-craft/#software"}
       },
       {
-        "@type": "SoftwareApplication",
+        "@type": ["SoftwareApplication", "SoftwareSourceCode"],
         "@id": "https://fedeclavero.github.io/Cli-craft/#software",
         "name": "Cli-craft",
-        "alternateName": "cli-craft",
-        "applicationCategory": "DeveloperApplication",
-        "operatingSystem": "Linux, macOS, Windows",
-        "softwareVersion": "0.1.0",
-        "license": "https://www.apache.org/licenses/LICENSE-2.0",
+        "description": "Cli-craft is a Rust command-line tool for calling MCP tools, inspecting OpenAPI specs, running local programs and auditing CLIs for use by AI agents.",
         "url": "https://fedeclavero.github.io/Cli-craft/",
-        "codeRepository": "https://github.com/fedeclavero/Cli-craft",
-        "downloadUrl": "https://github.com/fedeclavero/Cli-craft/releases/tag/v0.1.0",
+        "image": "https://fedeclavero.github.io/Cli-craft/og-image.png",
+        "author": {"@type": "Person", "name": "Federico Clavero", "url": "https://github.com/fedeclavero"},
+        "softwareVersion": "0.1.0",
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Linux",
         "programmingLanguage": ["Rust", "Go"],
-        "fileSize": "3.9MB",
-        "description": "Binario único en Rust (#![forbid(unsafe_code)], edición 2024) que cumple 100/100 Gold y 8/8 Hard Gates del Estándar Agent-First CLI 2026, arranca en 3,3 ms, ahorra 6,7× tokens y suma un visor HTTP desacoplado en Go con 0 dependencias externas.",
-        "offers": {
-          "@type": "Offer",
-          "price": "0",
-          "priceCurrency": "USD"
-        },
-        "featureList": [
-          "Auditor automático 100/100 Gold con 8 Hard Gates (G1-G8) en sandbox aislado",
-          "Puente dinámico MCP con daemon persistente Unix socket 0700",
-          "Proyector OpenAPI 3.x al vuelo con validación y --dry-run",
-          "Manifiestos de apps locales sin shell=True y verificación magic bytes",
-          "Protocolo preview-bundle/v1 con SHA-256 y visor web cli-craft-viewer en Go",
-          "Matriz de capacidades matrix can y matrix preflight"
-        ]
-      },
-      {
-        "@type": "HowTo",
-        "@id": "https://fedeclavero.github.io/Cli-craft/#howto",
-        "name": "Cómo instalar y probar Cli-craft en 60 segundos",
-        "description": "Tres pasos simples de copiar y pegar para descargar, compilar y verificar Cli-craft en tu terminal.",
-        "totalTime": "PT1M",
-        "step": [
-          {
-            "@type": "HowToStep",
-            "position": 1,
-            "name": "Descargar el repositorio",
-            "text": "Ejecutá git clone https://github.com/fedeclavero/Cli-craft.git && cd Cli-craft en tu terminal."
-          },
-          {
-            "@type": "HowToStep",
-            "position": 2,
-            "name": "Compilar el binario optimizado en Rust",
-            "text": "Ejecutá cargo build --release para generar el archivo único de 3,9 MB en ./target/release/cli-craft."
-          },
-          {
-            "@type": "HowToStep",
-            "position": 3,
-            "name": "Verificar versión y auto-auditoría Gold",
-            "text": "Ejecutá ./target/release/cli-craft audit run --bin ./target/release/cli-craft --runs 5 --json para comprobar 100/100 Gold y 8/8 Hard Gates PASS."
-          }
-        ]
-      },
-      {
-        "@type": "FAQPage",
-        "@id": "https://fedeclavero.github.io/Cli-craft/#faq",
-        "mainEntity": [
-          {
-            "@type": "Question",
-            "name": "¿Qué es Cli-craft explicado en palabras simples?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Cli-craft es como un control remoto con botones claros para tu inteligencia artificial. En lugar de obligar a la IA a leer cientos de páginas de esquemas MCP en cada turno, le da comandos deterministas en Rust que responden en 3,3 ms y gastan 6,7 veces menos tokens."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "¿Necesito saber programar en Rust o Go para usar Cli-craft?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "No. Solo compilás una vez con cargo build --release y después copiás comandos cortos o le entregás el archivo SKILL.md (5,8 KB) a tu agente de IA."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "¿Qué diferencia empírica tiene Cli-craft frente a HKUDS/CLI-Anything?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "En la auditoría del Estándar Agent-First CLI 2026, Cli-craft obtiene 100/100 Gold y 8/8 Hard Gates PASS con arranque de 3,3 ms en un binario Rust de 3,9 MB y 0 unsafe; HKUDS/CLI-Anything obtuvo 15,5/100, 1/8 Hard Gates PASS y arranques de 99 a 1.144 ms sobre 69 copias separadas en Python."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "¿Cli-craft envía telemetría o guarda mis contraseñas en texto plano?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Nunca. Cli-craft tiene cero telemetría, respeta DO_NOT_TRACK=1, sigue carpetas estándar XDG v0.8 y la Regla G4 garantiza que los secretos se leen por variables de entorno y se ocultan de toda salida."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "¿Cómo evita Cli-craft que una IA borre o lea archivos fuera de mi proyecto?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "Aplica la Regla G7: rechaza rutas con .. o escapes fuera de la raíz (código 3), prohíbe shell=True en manifiestos locales, exige listas cerradas argv[] con timeout y permite simular acciones con --dry-run antes de ejecutar nada."
-            }
-          },
-          {
-            "@type": "Question",
-            "name": "¿Para qué sirve el visor opcional en Go (cli-craft-viewer)?",
-            "acceptedAnswer": {
-              "@type": "Answer",
-              "text": "cli-craft-viewer es un servidor web local (127.0.0.1) hecho en Go 1.23.6 con 0 dependencias externas que abre paquetes preview-bundle/v1 verificados con SHA-256 y magic bytes para inspeccionar capturas e historial visual en el navegador."
-            }
-          }
-        ]
+        "license": "https://github.com/fedeclavero/Cli-craft/blob/main/LICENSE",
+        "codeRepository": "https://github.com/fedeclavero/Cli-craft",
+        "softwareHelp": {"@type": "CreativeWork", "url": "https://github.com/fedeclavero/Cli-craft/blob/main/README.md"},
+        "offers": {"@type": "Offer", "price": 0, "priceCurrency": "USD"}
       }
     ]
   }
   </script>
 </head>
-<body>
-  <a class="skip-link" href="#contenido-principal">Saltar al contenido principal</a>
-
-  <!-- Scroll Progress Neon Hairline (CSS scroll-driven with JS fallback) -->
-  <div class="scroll-progress" id="scroll-progress" aria-hidden="true"></div>
-
-  <!-- Subtle 35mm Cinema Grain Overlay -->
-  <div class="film-grain" aria-hidden="true"></div>
-
-  <!-- Top Tactical Navigation -->
-  <header class="site-header" id="top">
-    <div class="wrap header-inner">
-      <a class="brand-lockup" href="#top" aria-label="Cli-craft inicio">
-        <span class="brand-mark" aria-hidden="true">&gt;_</span>
-        <span class="brand-word">Cli<span class="brand-hyphen">-</span>craft</span>
-        <span class="brand-tag">v0.1.0 · GOLD</span>
-      </a>
-
-      <nav class="primary-nav" aria-label="Principal">
-        <a href="#facil">Explicado fácil</a>
-        <a href="#terminal">Terminal real</a>
-        <a href="#simulador">Ahorro</a>
-        <a href="#gates">8 Reglas</a>
-        <a href="#arquitectura">Rust + Go</a>
-        <a href="#instalar">Instalar</a>
+<body id="top">
+  <a class="skip" href="#main">Skip to content</a>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+    <symbol id="copy" viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/></symbol>
+    <symbol id="prompt" viewBox="0 0 24 24"><path d="m3 5 7 7-7 7m10 0h8"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="#top"><img src="./favicon.svg" width="32" height="32" alt="">Cli-craft</a>
+      <nav aria-label="Main">
+        <a href="#examples">Examples</a>
+        <a href="#install">Installation</a>
+        <a href="#faq">FAQ</a>
       </nav>
-
-      <div class="header-actions">
-        <button type="button" class="btn-ghost motion-toggle" id="motion-toggle" aria-label="Pausar animación de fondo">
-          <span class="dot-live" aria-hidden="true"></span>
-          <span class="motion-toggle-label">Pausar lluvia</span>
-        </button>
-        <a class="btn-nav-cta" href="https://github.com/fedeclavero/Cli-craft" target="_blank" rel="noopener noreferrer">
-          GitHub
-          <span aria-hidden="true">↗</span>
-        </a>
-      </div>
+      <a class="github" href="https://github.com/fedeclavero/Cli-craft">
+        <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor" stroke="none"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-.95-2.7-.95-.36-.92-.89-1.17-.89-1.17-.72-.5.06-.49.06-.49.8.06 1.22.83 1.22.83.72 1.23 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.88.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82A7.7 7.7 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.52-1.04 2.19-.82 2.19-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.74-3.65 3.94.29.25.54.74.54 1.49v2.2c0 .21.14.46.55.38A8 8 0 0 0 8 0Z"/></svg>
+        GitHub <svg aria-hidden="true"><use href="#arrow"/></svg>
+      </a>
     </div>
   </header>
-
-  <main id="contenido-principal">
-    <!-- ==================== HERO ==================== -->
-    <section class="hero" aria-labelledby="hero-title">
-      <canvas class="nocturne-canvas" id="nocturne-canvas" aria-hidden="true"></canvas>
-      <div class="spotlight-cone" id="spotlight-cone" aria-hidden="true"></div>
-      <div class="horizon-flare" aria-hidden="true"></div>
-
-      <div class="wrap hero-grid">
-        <div class="hero-copy">
-          <p class="eyebrow">
-            <span class="eyebrow-pulse" aria-hidden="true"></span>
-            ESTÁNDAR AGENT-FIRST CLI 2026 · 100/100 GOLD
-          </p>
-
-          <h1 id="hero-title" tabindex="-1">
-            El control remoto de <span class="accent-crimson">3,3 ms</span> para tu inteligencia artificial.
-          </h1>
-
-          <p class="hero-lead">
-            <strong>Cli-craft</strong> conecta tu IA con servidores MCP, APIs OpenAPI y apps locales sin gastar de más ni colgarse. Un único archivo en Rust de <strong>3,9 MB</strong> que ahorra hasta <strong>6,7× en tokens</strong> y bloquea cada riesgo de seguridad.
-          </p>
-
-          <div class="hero-cta-row">
-            <a href="#instalar" class="btn-primary magnetic">
-              <span>Probar en 60 segundos</span>
-              <span class="btn-arrow" aria-hidden="true">→</span>
-            </a>
-            <a href="#terminal" class="btn-secondary magnetic">
-              <span>Ver terminal en vivo</span>
-            </a>
-          </div>
-
-          <p class="hero-micro">
-            Licencia Apache-2.0 · <code>#![forbid(unsafe_code)]</code> · 0 telemetría · Visor web opcional en Go
-          </p>
-        </div>
-
-        <aside class="hero-dossier" aria-label="Resumen de verificación real de Cli-craft">
-          <div class="dossier-bar">
-            <span class="dossier-title">AUDIT SANDBOX · REAL OUTPUT</span>
-            <span class="dossier-pill">EXIT 0 · PASS</span>
-          </div>
-          <div class="dossier-cmd">
-            <span class="prompt" aria-hidden="true">$</span>
-            <code>cli-craft audit run --runs 5 --json</code>
-          </div>
-          <pre class="dossier-code"><code>{
-  <span class="tk-key">"target"</span>: <span class="tk-str">"./target/release/cli-craft"</span>,
-  <span class="tk-key">"band"</span>: <span class="tk-cyan">"Gold"</span>,
-  <span class="tk-key">"score"</span>: <span class="tk-num">100</span>,
-  <span class="tk-key">"gates_passed"</span>: <span class="tk-cyan">8</span>,
-  <span class="tk-key">"cold_start_ms"</span>: { <span class="tk-key">"min_ms"</span>: <span class="tk-crimson">3.3</span>, <span class="tk-key">"median_ms"</span>: <span class="tk-num">4.23</span> },
-  <span class="tk-key">"home_pollution"</span>: { <span class="tk-key">"clean"</span>: <span class="tk-cyan">true</span> },
-  <span class="tk-key">"canary_leaks"</span>: <span class="tk-num">0</span>,
-  <span class="tk-key">"unsafe_blocks"</span>: <span class="tk-num">0</span>
-}</code></pre>
-          <div class="dossier-foot">
-            <span>78/78 tests Rust</span>
-            <span>32/32 spec cases</span>
-            <span>5/5 paridad Go</span>
-          </div>
-        </aside>
-      </div>
-
-      <!-- Verified Telemetry Strip -->
-      <div class="wrap telemetry-strip" aria-label="Métricas verificadas de Cli-craft">
-        <div class="stat-item">
-          <div class="stat-value cyan" data-count="100" data-suffix="/100">100/100</div>
-          <div class="stat-label">Calificación Gold</div>
-        </div>
-        <div class="stat-item">
-          <div class="stat-value crimson" data-count="3.3" data-decimals="1" data-suffix=" ms">3.3 ms</div>
-          <div class="stat-label">Arranque mínimo</div>
-        </div>
-        <div class="stat-item">
-          <div class="stat-value cyan" data-count="6.7" data-decimals="1" data-suffix="×">6.7×</div>
-          <div class="stat-label">Menos tokens</div>
-        </div>
-        <div class="stat-item">
-          <div class="stat-value" data-count="8" data-suffix="/8">8/8</div>
-          <div class="stat-label">Hard Gates PASS</div>
-        </div>
-        <div class="stat-item">
-          <div class="stat-value" data-count="3.9" data-decimals="1" data-suffix=" MB">3.9 MB</div>
-          <div class="stat-label">Binario Rust LTO</div>
-        </div>
-        <div class="stat-item">
-          <div class="stat-value" data-count="0" data-suffix=" unsafe">0 unsafe</div>
-          <div class="stat-label">Cero shell=True</div>
+  <main id="main">
+    <section class="hero" aria-labelledby="title">
+      <img class="landscape" src="./images/relay.webp" width="1983" height="793" fetchpriority="high" alt="A radio telescope above a mountain valley at sunset, in pixel art.">
+      <div class="wrap">
+        <h1 id="title">Cli-craft<span aria-hidden="true">_</span></h1>
+        <p>A Rust CLI for AI agents and scripts. Call MCP tools, inspect OpenAPI specs, and run local programs from your terminal.</p>
+        <div class="actions">
+          <a class="primary" href="#install"><svg aria-hidden="true"><use href="#prompt"/></svg>Get started</a>
+          <a class="secondary" href="https://github.com/fedeclavero/Cli-craft#readme">Read the docs<svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </div>
       </div>
     </section>
 
-    <!-- ==================== SECTION 1: EXPLICADO SÚPER FÁCIL ==================== -->
-    <section class="band band-surface" id="facil" aria-labelledby="facil-title">
-      <div class="wrap">
-        <div class="section-head">
-          <span class="section-kicker">01 · EXPLICADO SÚPER FÁCIL</span>
-          <h2 id="facil-title">Qué problema resuelve, sin palabras difíciles</h2>
-          <p class="section-sub">
-            Imaginá que querés que tu asistente de IA abra una puerta o revise un archivo. La diferencia entre la forma vieja y Cli-craft es así de simple:
-          </p>
-        </div>
-
-        <div class="analogy-grid">
-          <article class="analogy-card analogy-old">
-            <div class="analogy-tag amber">FORMA TRADICIONAL (MCP CRUDO)</div>
-            <h3>Un libro de 500 páginas en cada mensaje</h3>
-            <p>
-              Cada vez que le hablás a la IA, le entregás un manual gigante con decenas de herramientas que ni siquiera va a usar hoy.
-            </p>
-            <ul class="clean-list">
-              <li>Quema entre <strong>55.000 y 134.000 tokens</strong> antes de empezar.</li>
-              <li>Muchos wrappers reabren Python o Node en cada clic (<strong>99–1.144 ms</strong>).</li>
-              <li>Si algo sale mal, suele congelarse o escupir texto mezclado con colores.</li>
-            </ul>
-          </article>
-
-          <article class="analogy-card analogy-new">
-            <div class="analogy-tag cyan">FORMA CLI-CRAFT (AGENT-FIRST)</div>
-            <h3>Un control remoto con botones exactos</h3>
-            <p>
-              Tu IA recibe una hoja corta (<code>SKILL.md</code> de <strong>5,8 KB</strong>) y aprieta el botón que necesita. El programa responde al instante y en orden.
-            </p>
-            <ul class="clean-list">
-              <li>Ahorra <strong>6,7× en consultas</strong> y hasta <strong>96%–99%</strong> frente a esquemas inflados.</li>
-              <li>Arranca en <strong>3,3 ms</strong> y mantiene MCP vivo en un asistente silencioso (<code>0700</code>).</li>
-              <li>Nunca se cuelga, nunca filtra claves y deja ensayar antes con <code>--dry-run</code>.</li>
-            </ul>
-          </article>
-        </div>
-
-        <div class="sub-head">
-          <h3>Los 6 superpoderes en un solo binario</h3>
-          <p>23 comandos organizados en seis bloques listos para usar desde tu terminal o cualquier agente IA.</p>
-        </div>
-
-        <div class="powers-grid">
-          <article class="power-card">
-            <div class="power-top">
-              <span class="power-num">01</span>
-              <svg class="power-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2L4 5v6c0 5.5 3.4 10.6 8 12 4.6-1.4 8-6.5 8-12V5l-8-3zm-1 13l-3-3 1.4-1.4L11 12.2l4.6-4.6L17 9l-6 6z" fill="currentColor"/></svg>
-            </div>
-            <h3>Auditor Automático 100/100</h3>
-            <p>Evalúa cualquier CLI en una caja aislada contra las 8 reglas críticas (<code>G1</code>–<code>G8</code>) y 25 criterios del estándar 2026.</p>
-            <span class="power-cmd">cli-craft audit run</span>
-          </article>
-
-          <article class="power-card">
-            <div class="power-top">
-              <span class="power-num">02</span>
-              <svg class="power-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v4H4V6zm0 8h16v4H4v-4zm3-6v0m0 8v0" stroke="currentColor" stroke-width="2" fill="none"/></svg>
-            </div>
-            <h3>Puente MCP + Daemon 0700</h3>
-            <p>Conecta servidores MCP por <code>stdio</code> o HTTP y mantiene la sesión despierta en un socket privado para responder en milisegundos.</p>
-            <span class="power-cmd">cli-craft mcp call</span>
-          </article>
-
-          <article class="power-card">
-            <div class="power-top">
-              <span class="power-num">03</span>
-              <svg class="power-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M14 6l6 6-6 6M6 8l-2 4 2 4" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="square"/></svg>
-            </div>
-            <h3>OpenAPI 3.x al vuelo</h3>
-            <p>Lee el archivo JSON de cualquier API web, valida los parámetros y muestra el pedido completo en <code>--dry-run</code> antes de enviarlo.</p>
-            <span class="power-cmd">cli-craft openapi call</span>
-          </article>
-
-          <article class="power-card">
-            <div class="power-top">
-              <span class="power-num">04</span>
-              <svg class="power-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h14v16H5V4zm3 5l3 3-3 3m5 0h3" stroke="currentColor" stroke-width="2" fill="none" stroke-linecap="square"/></svg>
-            </div>
-            <h3>Apps locales sin shell=True</h3>
-            <p>Ejecuta herramientas locales con listas cerradas <code>argv[]</code>, límite de tiempo obligatorio y comprobación real de <em>magic bytes</em>.</p>
-            <span class="power-cmd">cli-craft app validate</span>
-          </article>
-
-          <article class="power-card">
-            <div class="power-top">
-              <span class="power-num">05</span>
-              <svg class="power-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3V5zm3 10l4-4 3 3 3-4 2 5H6z" stroke="currentColor" stroke-width="2" fill="none"/></svg>
-            </div>
-            <h3>Previews SHA-256 + Visor Go</h3>
-            <p>Sella capturas en carpetas <code>preview-bundle/v1</code> con huella SHA-256 y las muestra en el navegador con <code>cli-craft-viewer</code>.</p>
-            <span class="power-cmd">cli-craft preview capture</span>
-          </article>
-
-          <article class="power-card">
-            <div class="power-top">
-              <span class="power-num">06</span>
-              <svg class="power-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v7H4V4zm9 0h7v7h-7V4zM4 13h7v7H4v-7zm9 0h7v7h-7v-7z" stroke="currentColor" stroke-width="2" fill="none"/></svg>
-            </div>
-            <h3>Matriz de Capacidades</h3>
-            <p>Encuentra qué programa resuelve tu intención (<code>matrix can</code>) y detecta antes de empezar si falta instalar algo (<code>preflight</code>).</p>
-            <span class="power-cmd">cli-craft matrix preflight</span>
-          </article>
+    <section class="wrap section examples" id="examples" aria-labelledby="example-title">
+      <div>
+        <h2 id="example-title">Command examples</h2>
+        <div class="choices" hidden role="group" aria-label="Select an example">
+          <button aria-pressed="true" aria-controls="schema"><svg aria-hidden="true"><use href="#prompt"/></svg><span class="long">List commands</span><span class="short">Commands</span></button>
+          <button aria-pressed="false" aria-controls="openapi"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span class="long">Inspect an API</span><span class="short">OpenAPI</span></button>
+          <button aria-pressed="false" aria-controls="mcp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 13 4-4m-2-2 3-3a4.24 4.24 0 0 1 6 6l-4 4m-3 2-5 5a4.24 4.24 0 0 1-6-6l5-5"/></svg><span class="long">Register an MCP server</span><span class="short">MCP</span></button>
+          <button aria-pressed="false" aria-controls="apps"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span class="long">Preview a local command</span><span class="short">Local apps</span></button>
+          <button aria-pressed="false" aria-controls="rules"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6"/></svg><span class="long">Check audit rules</span><span class="short">Audit rules</span></button>
         </div>
       </div>
-    </section>
-
-    <!-- ==================== SECTION 2: INTERACTIVE REAL CLI TERMINAL ==================== -->
-    <section class="band" id="terminal" aria-labelledby="terminal-title">
-      <div class="wrap">
-        <div class="section-head">
-          <span class="section-kicker">02 · SALIDAS 100% REALES DEL BINARIO</span>
-          <h2 id="terminal-title">Probá Cli-craft desde el navegador</h2>
-          <p class="section-sub">
-            Tocá cualquier comando para ver la salida real capturada del binario <code>cli-craft</code>. Cambiá entre <strong>TOON</strong>, <strong>JSON</strong> y <strong>NDJSON</strong> para comprobar cómo caen los bytes y tokens.
-          </p>
+      <div class="console" aria-label="Example commands and recorded output" role="region">
+        <div class="toolbar">
+          <span class="lights" aria-hidden="true"></span>
+          <span>Sample output</span>
+          <button class="copy" hidden><svg aria-hidden="true"><use href="#copy"/></svg>Copy command</button>
         </div>
-
-        <div class="terminal-workbench">
-          <div class="cmd-rail" role="tablist" aria-label="Comandos reales de Cli-craft">
-            <button type="button" class="cmd-btn is-active" role="tab" aria-selected="true" data-cmd="audit-rules">
-              <span class="cmd-badge cyan">TOON / JSON</span>
-              <strong>audit list-rules</strong>
-              <small>3 reglas filtradas con --fields</small>
-            </button>
-            <button type="button" class="cmd-btn" role="tab" aria-selected="false" data-cmd="audit-run">
-              <span class="cmd-badge cyan">100/100 GOLD</span>
-              <strong>audit run</strong>
-              <small>Auto-auditoría completa en sandbox</small>
-            </button>
-            <button type="button" class="cmd-btn" role="tab" aria-selected="false" data-cmd="version">
-              <span class="cmd-badge cyan">EXIT 0</span>
-              <strong>--version --json</strong>
-              <small>Contrato Agent-First CLI 2026</small>
-            </button>
-            <button type="button" class="cmd-btn" role="tab" aria-selected="false" data-cmd="schema">
-              <span class="cmd-badge cyan">SCHEMA 2020-12</span>
-              <strong>schema mcp.call</strong>
-              <small>Introspección exacta bajo demanda</small>
-            </button>
-            <button type="button" class="cmd-btn" role="tab" aria-selected="false" data-cmd="validate-path">
-              <span class="cmd-badge crimson">EXIT 3 · BLOCK</span>
-              <strong>validate-path ../../</strong>
-              <small>Escudo anti path traversal</small>
-            </button>
-            <button type="button" class="cmd-btn" role="tab" aria-selected="false" data-cmd="openapi">
-              <span class="cmd-badge cyan">DRY-RUN</span>
-              <strong>openapi call</strong>
-              <small>Plan HTTP validado sin enviar red</small>
-            </button>
-            <button type="button" class="cmd-btn" role="tab" aria-selected="false" data-cmd="matrix">
-              <span class="cmd-badge crimson">EXIT 3 · GAP</span>
-              <strong>matrix preflight</strong>
-              <small>Detecta binarios faltantes al instante</small>
-            </button>
-            <button type="button" class="cmd-btn" role="tab" aria-selected="false" data-cmd="app-shell">
-              <span class="cmd-badge crimson">EXIT 3 · G7</span>
-              <strong>app validate (shell)</strong>
-              <small>Bloqueo duro de shell=True</small>
-            </button>
-          </div>
-
-          <div class="terminal-screen" role="tabpanel" aria-live="polite">
-            <div class="term-chrome">
-              <div class="term-meta">
-                <span class="term-dots" aria-hidden="true"><i></i><i></i><i></i></span>
-                <span class="term-session">cli-craft 0.1.0 · release</span>
-              </div>
-
-              <div class="format-switcher" id="format-switcher" aria-label="Formato de salida">
-                <button type="button" class="fmt-btn is-active" data-fmt="toon" aria-pressed="true">TOON</button>
-                <button type="button" class="fmt-btn" data-fmt="json" aria-pressed="false">JSON</button>
-                <button type="button" class="fmt-btn" data-fmt="ndjson" aria-pressed="false">NDJSON</button>
-              </div>
-            </div>
-
-            <div class="term-command-bar">
-              <div class="term-cmd-text">
-                <span class="prompt" aria-hidden="true">$</span>
-                <code id="term-command">./target/release/cli-craft audit list-rules --limit 3 --fields id,code,title --format toon</code>
-              </div>
-              <button type="button" class="btn-copy-inline" id="term-copy-btn" aria-label="Copiar comando actual">
-                Copiar
-              </button>
-            </div>
-
-            <pre class="term-output" id="term-output"></pre>
-
-            <div class="term-telemetry">
-              <div class="term-pills">
-                <span class="pill-exit" id="term-exit">EXIT 0 · OK</span>
-                <span class="pill-metric"><strong id="term-bytes">225</strong> bytes</span>
-                <span class="pill-metric">~<strong id="term-tokens">56</strong> tokens</span>
-                <span class="pill-saving" id="term-saving">Ahorro TOON vs JSON: -27% bytes</span>
-              </div>
-              <p class="term-explain" id="term-explain">
-                <strong>Qué pasó:</strong> En vez de volcar las 33 reglas enteras, Cli-craft entrega solo 3 filas y 3 campos en formato tabular compacto TOON.
-              </p>
-            </div>
+        <div aria-live="polite" id="samples">
+          <article id="schema" aria-label="List commands">
+            <p class="command"><code>cli-craft schema --fields command,read_only --limit 4 --format <span>ndjson</span></code></p>
+            <pre data-format="ndjson"><code>{"command":"version","read_only":true}
+{"command":"schema","read_only":true}
+{"command":"skill.render","read_only":false}
+{"command":"config.path","read_only":true}</code></pre>
+            <pre data-format="json" hidden><code>{"items":[{"command":"version","read_only":true},{"command":"schema","read_only":true},{"command":"skill.render","read_only":false},{"command":"config.path","read_only":true}],"total":23,"has_more":true,"next_cursor":"offset:4"}</code></pre>
+            <pre data-format="toon" hidden><code>items[4]{command,read_only}:
+  version,true
+  schema,true
+  skill.render,false
+  config.path,true
+total: 23
+has_more: true
+next_cursor: offset:4</code></pre>
+            <p class="note">The <code>read_only</code> field tells your script which commands can change state. Here, only <code>skill.render</code> writes a file.</p>
+          </article>
+          <article id="openapi" aria-label="Inspect an API">
+            <p class="command"><code>cli-craft openapi inspect --spec spec/cases/24-openapi-inspect-fields.in/petstore.json --fields method,path,id --format <span>toon</span></code></p>
+            <pre data-format="toon"><code>items[3]{method,path,id}:
+  GET,/pets,listPets
+  POST,/pets,createPet
+  DELETE,/pets/{id},deletePet
+total: 3
+has_more: false
+next_cursor: null</code></pre>
+            <pre data-format="json" hidden><code>{"items":[{"method":"GET","path":"/pets","id":"listPets"},{"method":"POST","path":"/pets","id":"createPet"},{"method":"DELETE","path":"/pets/{id}","id":"deletePet"}],"total":3,"has_more":false,"next_cursor":null}</code></pre>
+            <pre data-format="ndjson" hidden><code>{"method":"GET","path":"/pets","id":"listPets"}
+{"method":"POST","path":"/pets","id":"createPet"}
+{"method":"DELETE","path":"/pets/{id}","id":"deletePet"}</code></pre>
+            <p class="note">Run this from the repository root. Cli-craft reads the Petstore file locally. It doesn't send any requests.</p>
+          </article>
+          <article id="mcp" aria-label="Register an MCP server">
+            <p class="command"><code>cli-craft mcp register --name docs --transport stdio --command docs-server --dry-run --format <span>json</span></code></p>
+            <pre data-format="json"><code>{"dry_run":true,"changed":true,"planned_actions":[{"op":"mcp.register","name":"docs","transport":"stdio","command":"docs-server","args":[],"url":null,"header_env":{},"idle_secs":300}]}</code></pre>
+            <p class="note">This previews the configuration for a fictional <code>docs-server</code> program. With <code>--dry-run</code>, Cli-craft leaves your profiles untouched.</p>
+          </article>
+          <article id="apps" aria-label="Preview a local command">
+            <p class="command"><code>cli-craft app run --manifest spec/cases/28-app-run-dry-run.in/convert_manifest.json --command export --params '{"input":"doc.svg","format":"png","output":"out.png"}' --dry-run --fields binary,argv,no_shell --format <span>json</span></code></p>
+            <pre data-format="json"><code>{"binary":"inkscape","argv":["doc.svg","--export-type=png","--export-filename=out.png"],"no_shell":true}</code></pre>
+            <p class="note">From the repository root, check the arguments the sample manifest would pass to Inkscape. The dry run doesn't launch it.</p>
+          </article>
+          <article id="rules" aria-label="Check audit rules">
+            <p class="command"><code>cli-craft audit list-rules --kind gate --fields id,code --format <span>toon</span></code></p>
+            <pre data-format="toon"><code>items[8]{id,code}:
+  G1,ZERO_BLOCK_HEADLESS
+  G2,STDOUT_JSON_PURITY
+  G3,EXIT_CODE_TRUTHFULNESS
+  G4,SECRET_HYGIENE
+  G5,EXECUTION_INTEGRITY
+  G6,FAIL_LOUD_UNKNOWN_FLAGS
+  G7,BASIC_INPUT_SECURITY
+  G8,REPRODUCIBLE_HEADLESS_RUN
+total: 8
+has_more: false
+next_cursor: null</code></pre>
+            <pre data-format="json" hidden><code>{"items":[{"id":"G1","code":"ZERO_BLOCK_HEADLESS"},{"id":"G2","code":"STDOUT_JSON_PURITY"},{"id":"G3","code":"EXIT_CODE_TRUTHFULNESS"},{"id":"G4","code":"SECRET_HYGIENE"},{"id":"G5","code":"EXECUTION_INTEGRITY"},{"id":"G6","code":"FAIL_LOUD_UNKNOWN_FLAGS"},{"id":"G7","code":"BASIC_INPUT_SECURITY"},{"id":"G8","code":"REPRODUCIBLE_HEADLESS_RUN"}],"total":8,"has_more":false,"next_cursor":null}</code></pre>
+            <pre data-format="ndjson" hidden><code>{"id":"G1","code":"ZERO_BLOCK_HEADLESS"}
+{"id":"G2","code":"STDOUT_JSON_PURITY"}
+{"id":"G3","code":"EXIT_CODE_TRUTHFULNESS"}
+{"id":"G4","code":"SECRET_HYGIENE"}
+{"id":"G5","code":"EXECUTION_INTEGRITY"}
+{"id":"G6","code":"FAIL_LOUD_UNKNOWN_FLAGS"}
+{"id":"G7","code":"BASIC_INPUT_SECURITY"}
+{"id":"G8","code":"REPRODUCIBLE_HEADLESS_RUN"}</code></pre>
+            <p class="note">These eight checks are mandatory in Cli-craft's own audit. Run <code>cli-craft audit run --bin "$(command -v cli-craft)" --json</code> to see how the binary performs.</p>
+          </article>
+        </div>
+        <div class="format" hidden>
+          <span id="bytes"></span>
+          <div role="group" aria-label="Output format">
+            <button>JSON</button>
+            <button>NDJSON</button>
+            <button>TOON</button>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== SECTION 3: TOKEN-BURN & SPEED SIMULATOR + TABLE ==================== -->
-    <section class="band band-surface" id="simulador" aria-labelledby="sim-title">
-      <div class="wrap">
-        <div class="section-head">
-          <span class="section-kicker">03 · ECONOMÍA DE TOKENS Y BENCHMARK REAL</span>
-          <h2 id="sim-title">Cuánto contexto y tiempo ahorrás en cada sesión</h2>
-          <p class="section-sub">
-            Mové los controles para ver la diferencia entre cargar esquemas MCP completos, usar wrappers Python/Click o correr <strong>Cli-craft</strong> en Rust.
-          </p>
+    <section id="install" class="wrap section installation" aria-labelledby="install-title">
+      <div>
+        <h2 id="install-title">Install Cli-craft</h2>
+        <p>Start with Git and a recent stable <a href="https://rustup.rs/">Rust toolchain</a>. In a Linux shell, clone the repository and install the binary with Cargo.</p>
+        <div class="snippet">
+          <button class="copy" hidden aria-label="Copy installation commands"><svg aria-hidden="true"><use href="#copy"/></svg></button>
+          <pre><code>git clone https://github.com/fedeclavero/Cli-craft.git
+cd Cli-craft
+cargo install --path . --locked
+cli-craft --version</code></pre>
         </div>
-
-        <div class="sim-layout">
-          <div class="sim-controls">
-            <div class="slider-group">
-              <div class="slider-head">
-                <label for="slider-tools">Herramientas conectadas (MCP / APIs)</label>
-                <output id="out-tools" for="slider-tools">40 herramientas</output>
-              </div>
-              <input id="slider-tools" type="range" min="5" max="120" step="5" value="40">
-              <span class="slider-hint">Un ecosistema promedio de 3 a 5 servidores MCP expone entre 40 y 100 herramientas.</span>
-            </div>
-
-            <div class="slider-group">
-              <div class="slider-head">
-                <label for="slider-turns">Turnos de conversación con tu IA</label>
-                <output id="out-turns" for="slider-turns">15 turnos</output>
-              </div>
-              <input id="slider-turns" type="range" min="1" max="50" step="1" value="15">
-              <span class="slider-hint">En MCP crudo, las definiciones viajan en la ventana de contexto turno tras turno.</span>
-            </div>
-
-            <div class="sim-callout">
-              <div class="callout-stat">
-                <span class="callout-label">Ahorro estimado frente a MCP crudo</span>
-                <strong class="callout-big cyan" id="sim-multiplier">19.4× menos tokens</strong>
-              </div>
-              <p id="sim-summary">
-                Liberás <strong>392.400 tokens</strong> de contexto y reducís el tiempo muerto de arranque a <strong>0,06 segundos</strong> en toda la sesión.
-              </p>
-            </div>
-          </div>
-
-          <div class="sim-bars" aria-live="polite">
-            <div class="bar-card">
-              <div class="bar-head">
-                <span class="bar-name">MCP Tradicional (esquema completo por turno)</span>
-                <span class="bar-val crimson" id="bar-mcp-val">414.000 tokens</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill fill-crimson" id="bar-mcp-fill"></div></div>
-              <div class="bar-meta" id="bar-mcp-meta">~690 tokens × 40 tools × 15 turnos</div>
-            </div>
-
-            <div class="bar-card">
-              <div class="bar-head">
-                <span class="bar-name">HKUDS/CLI-Anything (Python+Click + volcados sin filtro)</span>
-                <span class="bar-val amber" id="bar-anything-val">98.500 tokens · 9,2 s arranque</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill fill-amber" id="bar-anything-fill"></div></div>
-              <div class="bar-meta" id="bar-anything-meta">Cold-start 99–1.144 ms + listados sin --fields ni TOON</div>
-            </div>
-
-            <div class="bar-card is-winner">
-              <div class="bar-head">
-                <span class="bar-name">Cli-craft (SKILL 5,8 KB + --fields + TOON + 3,3 ms)</span>
-                <span class="bar-val cyan" id="bar-craft-val">21.600 tokens · 0,06 s arranque</span>
-              </div>
-              <div class="bar-track"><div class="bar-fill fill-cyan" id="bar-craft-fill"></div></div>
-              <div class="bar-meta" id="bar-craft-meta">Nivel 0 compacto + introspección bajo demanda + daemon Unix 0700</div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Verified Empirical Comparison Table -->
-        <div class="table-wrap">
-          <table class="compare-table">
-            <caption>Comparativa empírica verificada: Cli-craft frente a HKUDS/CLI-Anything (Estándar Agent-First CLI 2026)</caption>
-            <thead>
-              <tr>
-                <th scope="col">Criterio auditado</th>
-                <th scope="col">Cli-craft (Este proyecto)</th>
-                <th scope="col">HKUDS/CLI-Anything</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr>
-                <th scope="row">Puntaje Estándar CLI 2026</th>
-                <td class="cell-win"><strong>100 / 100 · Gold</strong></td>
-                <td class="cell-warn">15,5 / 100 · Non-Compliant</td>
-              </tr>
-              <tr>
-                <th scope="row">Hard Pass/Fail Gates (G1–G8)</th>
-                <td class="cell-win"><strong>8 / 8 PASS</strong></td>
-                <td class="cell-warn">1 / 8 PASS (7 bloqueadores FAIL)</td>
-              </tr>
-              <tr>
-                <th scope="row">Velocidad de arranque (cold-start)</th>
-                <td class="cell-win"><strong>3,3 ms</strong> min (4,23 ms mediana)</td>
-                <td class="cell-warn">99 – 1.144 ms (Python+Click / npx)</td>
-              </tr>
-              <tr>
-                <th scope="row">Tamaño de descubrimiento (SKILL / listado)</th>
-                <td class="cell-win"><strong>5,8 KB</strong> (88 líneas · 23 comandos)</td>
-                <td class="cell-warn">Hasta 86 KB (~21.497 tokens en list)</td>
-              </tr>
-              <tr>
-                <th scope="row">Seguridad de código y ejecución</th>
-                <td class="cell-win"><strong>0 unsafe</strong> · <strong>0 shell=True</strong></td>
-                <td class="cell-warn">Riesgos de inyección y shell=True</td>
-              </tr>
-              <tr>
-                <th scope="row">Privacidad y carpetas</th>
-                <td class="cell-win"><strong>XDG v0.8 limpio</strong> · <strong>0 telemetría</strong></td>
-                <td class="cell-warn">Polución en $HOME + PostHog activo</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        <p>You should see <code>cli-craft 0.1.0</code>. If your shell can't find the command, check that <code>~/.cargo/bin</code> is on your <code>PATH</code>.</p>
+        <a class="text-link" href="https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md">Browse all 23 commands <svg aria-hidden="true"><use href="#arrow"/></svg></a>
       </div>
+      <img src="./images/terminal.webp" width="1080" height="720" loading="lazy" alt="A computer at the radio station displays a terminal prompt.">
     </section>
 
-    <!-- ==================== SECTION 4: 8 HARD GATES INSPECTOR ==================== -->
-    <section class="band" id="gates" aria-labelledby="gates-title">
-      <div class="wrap">
-        <div class="section-head">
-          <span class="section-kicker">04 · INSPECTOR TÁCTICO DE SEGURIDAD</span>
-          <h2 id="gates-title">Las 8 Reglas Obligatorias (Hard Gates G1–G8)</h2>
-          <p class="section-sub">
-            Funcionan como la revisión técnica de un auto: si falla una sola regla, la herramienta queda bloqueada. Tocá cada módulo para inspeccionar qué exige y qué pasa sin ella.
-          </p>
-        </div>
-
-        <div class="gates-grid" role="tablist" aria-label="Las 8 reglas críticas G1 a G8">
-          <button type="button" class="gate-card is-active" role="tab" aria-selected="true" data-gate="G1">
-            <span class="gate-id">G1</span>
-            <strong class="gate-short">Cero cuelgues</strong>
-            <span class="gate-status pass">PASS</span>
-          </button>
-          <button type="button" class="gate-card" role="tab" aria-selected="false" data-gate="G2">
-            <span class="gate-id">G2</span>
-            <strong class="gate-short">JSON puro</strong>
-            <span class="gate-status pass">PASS</span>
-          </button>
-          <button type="button" class="gate-card" role="tab" aria-selected="false" data-gate="G3">
-            <span class="gate-id">G3</span>
-            <strong class="gate-short">Códigos honestos</strong>
-            <span class="gate-status pass">PASS</span>
-          </button>
-          <button type="button" class="gate-card" role="tab" aria-selected="false" data-gate="G4">
-            <span class="gate-id">G4</span>
-            <strong class="gate-short">Cero secretos</strong>
-            <span class="gate-status pass">PASS</span>
-          </button>
-          <button type="button" class="gate-card" role="tab" aria-selected="false" data-gate="G5">
-            <span class="gate-id">G5</span>
-            <strong class="gate-short">Cero mentiras</strong>
-            <span class="gate-status pass">PASS</span>
-          </button>
-          <button type="button" class="gate-card" role="tab" aria-selected="false" data-gate="G6">
-            <span class="gate-id">G6</span>
-            <strong class="gate-short">Error claro</strong>
-            <span class="gate-status pass">PASS</span>
-          </button>
-          <button type="button" class="gate-card" role="tab" aria-selected="false" data-gate="G7">
-            <span class="gate-id">G7</span>
-            <strong class="gate-short">Escudo de rutas</strong>
-            <span class="gate-status pass">PASS</span>
-          </button>
-          <button type="button" class="gate-card" role="tab" aria-selected="false" data-gate="G8">
-            <span class="gate-id">G8</span>
-            <strong class="gate-short">Corre en todo lado</strong>
-            <span class="gate-status pass">PASS</span>
-          </button>
-        </div>
-
-        <div class="gate-inspector" id="gate-inspector" role="tabpanel" aria-live="polite">
-          <div class="gate-inspector-head">
-            <div>
-              <span class="gate-code" id="gi-code">G1 · ZERO_BLOCK_HEADLESS</span>
-              <h3 id="gi-title">Nunca se queda esperando teclado</h3>
-            </div>
-            <div class="gate-versus">
-              <span class="vs-pill cyan" id="gi-craft">Cli-craft: PASS</span>
-              <span class="vs-pill amber" id="gi-other">CLI-Anything: FAIL</span>
-            </div>
-          </div>
-
-          <div class="gate-inspector-cols">
-            <div class="gi-box">
-              <span class="gi-label">Explicado fácil</span>
-              <p id="gi-simple">Si corre una IA sin persona delante, el comando jamás abre un menú interactivo ni espera que aprietes Enter.</p>
-            </div>
-            <div class="gi-box">
-              <span class="gi-label">Qué se rompe si falta</span>
-              <p id="gi-risk">El agente se congela hasta agotar el tiempo límite (timeout) y desperdicia la sesión entera.</p>
-            </div>
-            <div class="gi-box">
-              <span class="gi-label">Evidencia real medida</span>
-              <p id="gi-proof">Invocación vacía de cli-craft completada en 9,69 ms (exit 0), 0 prompts interactivos.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== SECTION 5: RUST + GO ARCHITECTURE ==================== -->
-    <section class="band band-surface" id="arquitectura" aria-labelledby="arch-title">
-      <div class="wrap">
-        <div class="section-head">
-          <span class="section-kicker">05 · ARQUITECTURA DE DOS PIEZAS LIMPIAS</span>
-          <h2 id="arch-title">Núcleo en Rust + Visor desacoplado en Go</h2>
-          <p class="section-sub">
-            Cada lenguaje hace exactamente aquello en lo que es imbatible, sin mezclarse ni duplicar código.
-          </p>
-        </div>
-
-        <div class="arch-grid">
-          <article class="arch-panel arch-rust">
-            <div class="arch-header">
-              <span class="arch-badge crimson">BINARIO PRINCIPAL · RUST 2024</span>
-              <h3>cli-craft</h3>
-              <p>Motor único de <strong>3,9 MB</strong>, <strong>6 crates</strong> y <code>#![forbid(unsafe_code)]</code>. Corre los 23 comandos en milisegundos.</p>
-            </div>
-
-            <div class="module-grid">
-              <div class="mod-chip">
-                <strong>core/</strong>
-                <span>JSON, TOON, NDJSON, RFC 9457, XDG v0.8, SafePath</span>
-              </div>
-              <div class="mod-chip">
-                <strong>introspect/</strong>
-                <span>SKILL.md, --help, JSON Schema 2020-12 SSoT</span>
-              </div>
-              <div class="mod-chip">
-                <strong>audit/</strong>
-                <span>Sandbox G1–G8 + 25 criterios + cold-start</span>
-              </div>
-              <div class="mod-chip">
-                <strong>mcp/</strong>
-                <span>stdio &amp; HTTP + daemon Unix socket 0700</span>
-              </div>
-              <div class="mod-chip">
-                <strong>openapi/ + app/</strong>
-                <span>OpenAPI 3.x + argv[] directo sin shell=True</span>
-              </div>
-              <div class="mod-chip">
-                <strong>preview/ + matrix/</strong>
-                <span>preview-bundle/v1 SHA-256 + can / preflight</span>
-              </div>
-            </div>
-
-            <div class="arch-facts">
-              <span><strong>78/78</strong> tests Rust</span>
-              <span><strong>32/32</strong> casos spec</span>
-              <span><strong>0</strong> unsafe</span>
-            </div>
-          </article>
-
-          <div class="arch-bridge" aria-hidden="true">
-            <div class="bridge-line"></div>
-            <span class="bridge-label">preview-bundle/v1<br>SHA-256 + Magic Bytes</span>
-            <div class="bridge-line"></div>
-          </div>
-
-          <article class="arch-panel arch-go">
-            <div class="arch-header">
-              <span class="arch-badge cyan">VISOR OPCIONAL · GO 1.23.6</span>
-              <h3>cli-craft-viewer</h3>
-              <p>Servidor HTTP local (<code>127.0.0.1</code>) con <strong>0 dependencias externas</strong>. Muestra tus capturas e historial visual en el navegador.</p>
-            </div>
-
-            <ul class="route-list">
-              <li><code>GET /</code> <span>Interfaz web embebida en el binario</span></li>
-              <li><code>GET /healthz</code> <span>Chequeo de salud JSON instantáneo</span></li>
-              <li><code>GET /api/manifest</code> <span>Metadatos sellados del paquete</span></li>
-              <li><code>GET /api/trajectory</code> <span>Línea de tiempo de cada paso</span></li>
-              <li><code>GET /artifacts/*</code> <span>Escudo anti-traversal antes del mux</span></li>
-            </ul>
-
-            <div class="arch-facts">
-              <span><strong>0</strong> deps externas</span>
-              <span><strong>5/5</strong> paridad Go</span>
-              <span><strong>127.0.0.1</strong> local</span>
-            </div>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- ==================== SECTION 6: 3-STEP QUICKSTART + FAQ ==================== -->
-    <section class="band" id="instalar" aria-labelledby="install-title">
-      <div class="wrap">
-        <div class="section-head">
-          <span class="section-kicker">06 · LISTO EN 60 SEGUNDOS</span>
-          <h2 id="install-title">Instalalo en 3 pasos de copiar y pegar</h2>
-          <p class="section-sub">
-            No hace falta saber programar. Copiá cada línea en tu terminal y comprobá el resultado al instante.
-          </p>
-        </div>
-
-        <ol class="steps-grid">
-          <li class="step-card">
-            <div class="step-head">
-              <span class="step-num">PASO 01</span>
-              <button type="button" class="btn-copy-step" data-copy="git clone https://github.com/fedeclavero/Cli-craft.git && cd Cli-craft">Copiar</button>
-            </div>
-            <h3>Descargá el proyecto</h3>
-            <pre><code>git clone https://github.com/fedeclavero/Cli-craft.git &amp;&amp; cd Cli-craft</code></pre>
-            <p class="step-result"><strong>Qué pasa:</strong> baja la carpeta <code>Cli-craft</code> a tu equipo y entra dentro de ella.</p>
-          </li>
-
-          <li class="step-card">
-            <div class="step-head">
-              <span class="step-num">PASO 02</span>
-              <button type="button" class="btn-copy-step" data-copy="cargo build --release">Copiar</button>
-            </div>
-            <h3>Compilá el binario único</h3>
-            <pre><code>cargo build --release</code></pre>
-            <p class="step-result"><strong>Qué pasa:</strong> crea <code>./target/release/cli-craft</code> optimizado (solo 3,9 MB).</p>
-          </li>
-
-          <li class="step-card">
-            <div class="step-head">
-              <span class="step-num">PASO 03</span>
-              <button type="button" class="btn-copy-step" data-copy="./target/release/cli-craft audit run --bin ./target/release/cli-craft --runs 5 --json">Copiar</button>
-            </div>
-            <h3>Comprobá el 100/100 Gold</h3>
-            <pre><code>./target/release/cli-craft audit run --bin ./target/release/cli-craft --runs 5 --json</code></pre>
-            <p class="step-result"><strong>Qué pasa:</strong> ves <code>"band":"Gold"</code>, <code>"score":100</code> y <code>"gates_passed":8</code> en pantalla.</p>
-          </li>
-        </ol>
-
-        <div class="guides-strip">
-          <div class="guides-text">
-            <h3>Guías detalladas en español fácil</h3>
-            <p>Cinco guías paso a paso con analogías claras, diccionario y soluciones rápidas.</p>
-          </div>
-          <div class="guides-links">
-            <a href="https://github.com/fedeclavero/Cli-craft/blob/main/guides/01-empezar-desde-cero.md" target="_blank" rel="noopener noreferrer">01 · Desde cero ↗</a>
-            <a href="https://github.com/fedeclavero/Cli-craft/blob/main/guides/02-conectar-mcp-y-apis.md" target="_blank" rel="noopener noreferrer">02 · MCP y OpenAPI ↗</a>
-            <a href="https://github.com/fedeclavero/Cli-craft/blob/main/guides/03-auditar-y-certificar-clis.md" target="_blank" rel="noopener noreferrer">03 · Auditar CLIs ↗</a>
-            <a href="https://github.com/fedeclavero/Cli-craft/blob/main/guides/04-previews-y-visor-go.md" target="_blank" rel="noopener noreferrer">04 · Previews y Go ↗</a>
-            <a href="https://github.com/fedeclavero/Cli-craft/blob/main/guides/05-glosario-y-faq.md" target="_blank" rel="noopener noreferrer">05 · Diccionario ↗</a>
-            <a href="https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md" target="_blank" rel="noopener noreferrer">SKILL.md (5,8 KB) ↗</a>
-          </div>
-        </div>
-
-        <!-- Accessible Native <details> FAQ Accordion (Zero headings inside <summary>) -->
-        <div class="faq-block" id="faq">
-          <div class="section-head faq-head">
-            <span class="section-kicker">PREGUNTAS FRECUENTES</span>
-            <h2>Dudas comunes, respuestas directas</h2>
-          </div>
-
-          <div class="accordion">
-            <details open>
-              <summary><span class="faq-q">¿Necesito saber programar en Rust o Go para usar Cli-craft?</span></summary>
-              <div class="faq-a">
-                <p>No. Solo compilás una vez copiando <code>cargo build --release</code> y después usás comandos cortos o le pasás el archivo <code>SKILL.md</code> (5,8 KB) a tu agente de IA para que lo opere solo.</p>
-              </div>
-            </details>
-
-            <details>
-              <summary><span class="faq-q">¿Cli-craft reemplaza a mis servidores MCP o trabaja con ellos?</span></summary>
-              <div class="faq-a">
-                <p>Trabaja con tus servidores MCP existentes (<code>stdio</code> o Streamable HTTP) y los acelera. Los registrás con <code>cli-craft mcp register</code>, el daemon Unix <code>0700</code> mantiene la sesión viva y tu IA deja de pagar miles de tokens por turno en esquemas repetidos.</p>
-              </div>
-            </details>
-
-            <details>
-              <summary><span class="faq-q">¿Por qué está en Rust y el visor en Go?</span></summary>
-              <div class="faq-a">
-                <p>Rust entrega arranque de 3,3 ms, 0 bloques <code>unsafe</code> y esquemas sin drift en un único archivo de 3,9 MB. Go ofrece un servidor HTTP embebido para <code>preview-bundle/v1</code> con 0 dependencias externas y compilación instantánea, completamente separado del núcleo CLI.</p>
-              </div>
-            </details>
-
-            <details>
-              <summary><span class="faq-q">¿Cómo evita que una IA borre o lea archivos fuera de mi proyecto?</span></summary>
-              <div class="faq-a">
-                <p>Cli-craft aplica la Regla G7: bloquea rutas con <code>..</code> y escapes de carpeta (<code>exit 3</code>), prohíbe <code>shell=True</code> en apps locales, valida tipos estrictos y ofrece <code>--dry-run</code> para revisar el plan JSON antes de tocar nada.</p>
-              </div>
-            </details>
-
-            <details>
-              <summary><span class="faq-q">¿Envía telemetría o datos míos a algún servidor?</span></summary>
-              <div class="faq-a">
-                <p>Jamás. Cli-craft tiene <strong>0 telemetría</strong>, respeta <code>DO_NOT_TRACK=1</code>, guarda su estado únicamente en carpetas XDG v0.8 (<code>~/.config/cli-craft</code>) y nunca escribe contraseñas en texto plano.</p>
-              </div>
-            </details>
-
-            <details>
-              <summary><span class="faq-q">¿Sirve para auditar mis propios programas CLI?</span></summary>
-              <div class="faq-a">
-                <p>Sí. Corré <code>cli-craft audit run --bin tu-programa --runs 5 --json</code> y Cli-craft lo evalúa en un sandbox aislado contra las 8 Hard Gates y los 25 criterios del Estándar Agent-First CLI 2026.</p>
-              </div>
-            </details>
-          </div>
-        </div>
+    <section class="wrap section faq" id="faq" aria-labelledby="faq-title">
+      <h2 id="faq-title">Common questions</h2>
+      <div>
+        <details>
+          <summary>How do I call an MCP tool?</summary>
+          <p>Register a Model Context Protocol (MCP) server with <code>cli-craft mcp register</code>. Cli-craft supports stdio and Streamable HTTP. For a server named <code>docs</code>, run <code>cli-craft mcp tools --server docs --json</code> to find a tool and its parameters. Use <code>cli-craft mcp call</code> to invoke it. The session daemon uses Unix sockets.</p>
+        </details>
+        <details>
+          <summary>Can I preview an API request before sending it?</summary>
+          <p>Yes. Use <code>cli-craft openapi inspect</code> to find an operation ID in an OpenAPI 3.x JSON file. Then run <code>cli-craft openapi call</code> with <code>--dry-run</code> to see the method, URL and parameters without contacting the API.</p>
+        </details>
+        <details>
+          <summary>How can I limit what an agent reads?</summary>
+          <p>Pick the fields you need with <code>--fields</code> and set a page size with <code>--limit</code>. For example, <code>cli-craft schema --fields command --limit 5 --json</code> returns five command names and a cursor for the next page. NDJSON gives you one record per line and omits the pagination metadata.</p>
+        </details>
+        <details>
+          <summary>What does the CLI audit test?</summary>
+          <p>Cli-craft runs the target program with temporary home and configuration directories. It checks for prompts, malformed JSON, incorrect exit codes and other problems that can break a script. The <a href="https://github.com/fedeclavero/Cli-craft/blob/main/src/audit/runner.rs">audit code</a> defines the checks and the score. Only audit binaries you trust.</p>
+        </details>
+        <details>
+          <summary>Do I need Go to use Cli-craft?</summary>
+          <p>No. The CLI runs on its own. The optional <a href="https://github.com/fedeclavero/Cli-craft/tree/main/viewer-go">Go viewer</a> opens preview bundles in a browser on your machine. Use <code>cli-craft preview inspect</code> if you only need the metadata.</p>
+        </details>
       </div>
     </section>
   </main>
-
-  <footer class="site-footer">
-    <div class="wrap footer-inner">
-      <div class="footer-brand">
-        <a class="brand-lockup" href="#top" aria-label="Volver arriba">
-          <span class="brand-mark" aria-hidden="true">&gt;_</span>
-          <span class="brand-word">Cli<span class="brand-hyphen">-</span>craft</span>
-        </a>
-        <p>Motor Agent-First CLI 2026 · Rust (0 unsafe) + Go Viewer (0 deps) · Licencia Apache-2.0.</p>
-      </div>
-
-      <nav class="footer-links" aria-label="Enlaces del proyecto">
-        <a href="https://github.com/fedeclavero/Cli-craft" target="_blank" rel="noopener noreferrer">Repositorio GitHub</a>
-        <a href="https://github.com/fedeclavero/Cli-craft/blob/main/README.md" target="_blank" rel="noopener noreferrer">Documentación</a>
-        <a href="https://github.com/fedeclavero/Cli-craft/blob/main/SECURITY.md" target="_blank" rel="noopener noreferrer">Seguridad</a>
-        <a href="./llms.txt">llms.txt</a>
-        <a href="./llms-full.txt">llms-full.txt</a>
-        <a href="./sitemap.xml">Sitemap</a>
-      </nav>
-    </div>
+  <footer class="wrap">
+    <a class="brand" href="#top"><img src="./favicon.svg" width="26" height="26" alt="">Cli-craft</a>
+    <a href="https://github.com/fedeclavero/Cli-craft/blob/main/LICENSE">Apache 2.0</a>
+    <a href="./llms.txt">llms.txt</a>
+    <a href="https://github.com/fedeclavero/Cli-craft/issues">Issues</a>
+    <a href="https://github.com/fedeclavero">Federico Clavero</a>
   </footer>
-
-  <!-- Accessible Live Region Toast for Clipboard Feedback -->
-  <div class="toast" id="toast" role="status" aria-live="polite" aria-atomic="true"></div>
-
-  <script src="./app.js" defer></script>
+  <div id="status" role="status"></div>
 </body>
 </html>

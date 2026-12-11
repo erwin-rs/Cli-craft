@@ -1,29 +1,4 @@
-# Cli-craft robots.txt — Search engines and AI answer engines welcomed
 User-agent: *
-Allow: /
-
-User-agent: Googlebot
-Allow: /
-
-User-agent: Bingbot
-Allow: /
-
-User-agent: GPTBot
-Allow: /
-
-User-agent: ChatGPT-User
-Allow: /
-
-User-agent: OAI-SearchBot
-Allow: /
-
-User-agent: ClaudeBot
-Allow: /
-
-User-agent: anthropic-ai
-Allow: /
-
-User-agent: PerplexityBot
-Allow: /
+Allow: /Cli-craft/
 
 Sitemap: https://fedeclavero.github.io/Cli-craft/sitemap.xml

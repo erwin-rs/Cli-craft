@@ -1,103 +1,88 @@
-# Cli-craft — Complete Machine & LLM Reference (`llms-full.txt`)
+# Cli-craft 0.1.0
 
-- **Project:** `Cli-craft`
-- **Primary Binary:** `cli-craft` (`0.1.0`, `agent-first-cli/2026`, Rust edition 2024, `#![forbid(unsafe_code)]`, `3.9 MB` LTO release binary)
-- **Companion Binary:** `cli-craft-viewer` (`viewer-go/`, Go `1.23.6`, `0` external dependencies, loopback-only `127.0.0.1` HTTP viewer for `preview-bundle/v1`)
-- **Repository:** https://github.com/fedeclavero/Cli-craft
-- **Website:** https://fedeclavero.github.io/Cli-craft/
-- **License:** Apache-2.0
+Cli-craft is a Rust command-line tool for AI agents and scripts. It connects to MCP servers, reads OpenAPI 3.x JSON specifications and runs local programs from manifests. It can also check how a CLI behaves when run without an interactive terminal.
 
----
+Project: https://fedeclavero.github.io/Cli-craft/
+Source: https://github.com/fedeclavero/Cli-craft
+License: Apache-2.0
 
-## 1. Executive Summary
+## Installation
 
-Cli-craft is a deterministic, single-binary Agent-First CLI runtime built in Rust to solve four structural problems when connecting LLMs and autonomous coding agents to tools:
-1. **Context-Window Token Bloat:** Replaces massive eager MCP schema dumps (55K–134K+ tokens across multiple servers) with 4-level progressive disclosure (`5.8 KB` `SKILL.md` → compact `--help` → on-demand Draft 2020-12 `schema <cmd>` → `input_examples`), `--fields` projection, `--limit`/`--cursor` pagination, `NDJSON` streaming, and `TOON` tabular encoding (`6.7×` average token reduction per structured query).
-2. **Cold-Start Latency:** Starts in `3.3 ms` min (`4.23 ms` median) instead of `99–1,144 ms` Python/Node wrappers, and keeps MCP servers warm via a private `0700` Unix domain socket session daemon.
-3. **Hostile Headless Failures:** Enforces strict `Zero-Block` headless operation (`G1`), pure ANSI-free JSON on `stdout` (`G2`), RFC 9457 error envelopes on `stderr` with `retryable` and `recovery_hint`, and semantic exit codes (`0`, `1`, `2`, `3`, `4`, `5`, `6`, `130`).
-4. **Adversarial Input & Security Risks:** Enforces `#![forbid(unsafe_code)]`, rejects path traversal (`..`, `< 0x20`, `?`, `#`, `%`, root escapes), forbids `shell=True` in local App Manifests (`argv[]` direct execution + timeout + magic-byte artifact checks), redacts secrets (`G4`), supports `--dry-run` plans, respects XDG Base Directory v0.8, `NO_COLOR`, and `DO_NOT_TRACK=1` with `0` telemetry.
+The project tests on Linux. Start with Git and a current stable Rust toolchain with Cargo. Stay in the repository root for the file examples.
 
----
+    git clone https://github.com/fedeclavero/Cli-craft.git
+    cd Cli-craft
+    cargo install --path . --locked
+    cli-craft --version
 
-## 2. Verified Empirical Comparison (`Cli-craft` vs `HKUDS/CLI-Anything`)
+## Command reference
 
-| Metric | Cli-craft | HKUDS/CLI-Anything |
-|---|---|---|
-| Agent-First CLI 2026 Score | `100 / 100` (`Gold`) | `15.5 / 100` (`Non-Compliant`) |
-| Hard Pass/Fail Gates (`G1`–`G8`) | `8 / 8 PASS` | `1 / 8 PASS` (`7 FAIL`) |
-| Cold-Start Latency | `3.3 ms` min (`4.23 ms` median) | `99 – 1,144 ms` |
-| Level-0 Discovery Size | `5.8 KB` (`SKILL.md`, 88 lines) | Up to `86 KB` (`~21,497` tokens on `cli-hub list --json`) |
-| Binary / Code Structure | Single `3.9 MB` Rust binary + decoupled 0-dep Go viewer | 69 separate Python+Click copies (`0` shared core SDK) |
-| Unsafe / Shell Safety | `0` `unsafe` blocks · `0` `shell=True` | `shell=True` installers & script-template injection risks |
-| Verified Automated Suites | `78/78` Rust tests · `32/32` `rust-anything` spec cases · `5/5` Go parity cases | No automated 2026 conformance gate |
-| Home Directory & Telemetry | Clean XDG v0.8 · `0` telemetry | Pollutes `$HOME` + PostHog enabled by default |
+Run cli-craft schema --json for the registry of 23 commands. To inspect a specific command, use its dotted name, for example cli-craft schema mcp.call --json.
 
----
+- version prints the installed version and optional contract metadata.
+- schema lists commands or describes one command.
+- skill render writes a SKILL.md file from the registry.
+- config path, list, get and set manage XDG configuration.
+- validate-path checks a path against the workspace rules.
+- audit list-rules displays the rubric. audit run executes checks against a target program.
+- mcp register and mcp list manage Model Context Protocol server profiles. mcp tools discovers tools, mcp call invokes one and mcp daemon manages sessions. The daemon uses Unix sockets. Supported transports are stdio and Streamable HTTP.
+- openapi inspect lists operations from an OpenAPI 3.x JSON file. openapi call prepares or sends an HTTP request.
+- app validate checks a local manifest. app run invokes a declared executable with an argument list.
+- preview capture saves an artifact in a preview-bundle/v1 directory. preview inspect reads bundle or session metadata.
+- matrix can finds providers for a task. matrix preflight checks for capability gaps.
 
-## 3. All 23 Commands of `cli-craft`
+The optional Go viewer serves previews on the local loopback interface. It runs separately from the CLI.
 
-| Command | Read-Only | Idempotent | Summary |
-|---|---|---|---|
-| `version` | true | true | Emit version and 2026 Agent-First CLI contract metadata. |
-| `schema` | true | true | List commands or emit Draft 2020-12 JSON Schema for one command. |
-| `skill.render` | false | true | Render compact Level-0 `SKILL.md` directly from compiled runtime registry. |
-| `config.path` | true | true | Resolve XDG Base Directory v0.8 paths without writing to disk. |
-| `config.list` | true | true | List deterministic XDG configuration keys with automatic secret redaction. |
-| `config.get` | true | true | Read one config key with automatic secret redaction. |
-| `config.set` | false | true | Atomically persist a config key with `--dry-run` and `--idempotency-key`. |
-| `validate-path` | true | true | Validate path against traversal (`..`), control chars, query smuggling, double encoding, and root escape. |
-| `audit.list-rules` | true | true | List the 8 Hard Gates (`G1`–`G8`) and 25 rubric criteria (`D1.1`–`D7.2`). |
-| `audit.run` | true | true | Run black-box conformance gates (`G1`–`G8`) and cold-start benchmark in isolated sandbox. |
-| `mcp.register` | false | true | Register stdio or Streamable HTTP MCP server profile under XDG without storing raw secrets. |
-| `mcp.list` | true | true | List registered MCP servers and live `0700` Unix socket daemon status. |
-| `mcp.tools` | true | true | Discover or read cached MCP tools via persistent daemon with token-savings telemetry. |
-| `mcp.call` | false | false | Invoke an MCP tool through the persistent `0700` Unix socket daemon. |
-| `mcp.daemon` | false | true | Inspect (`status`) or stop persistent MCP Unix socket daemons. |
-| `openapi.inspect` | true | true | Project OpenAPI 3.x JSON spec into paginated Agent-First operation descriptors. |
-| `openapi.call` | false | false | Validate parameters and execute or `--dry-run` plan an OpenAPI 3.x operation with redacted env auth. |
-| `app.validate` | true | true | Validate local App Manifest enforcing `no_shell` (zero `shell=True`) and parameter allowlists. |
-| `app.run` | false | false | Execute local app command via direct `argv[]` with timeout and magic-byte output verification. |
-| `preview.capture` | false | false | Publish immutable `preview-bundle/v1` checkpoint with magic-byte and SHA-256 verification. |
-| `preview.inspect` | true | true | Inspect `preview-bundle/v1` directory or live session returning compact `trajectory_summary`. |
-| `matrix.can` | true | true | Route natural-language intent to available local, MCP, or OpenAPI providers. |
-| `matrix.preflight` | true | true | Audit capability coverage across a matrix registry, exiting `3` when gaps exist. |
+## Inspect an API locally
 
----
+    cli-craft openapi inspect --spec spec/cases/24-openapi-inspect-fields.in/petstore.json --fields method,path,id --format toon
 
-## 4. Global Position-Independent Flags & Semantic Exit Codes
+Output:
 
-- **Flags:** `--json`, `--format <json|ndjson|toon|plain>`, `--fields <f1,f2,...>`, `--limit <1..=200>`, `--cursor <offset:N>`, `--max-bytes <N>`, `--full`, `--dry-run`, `--idempotency-key <KEY>`, `--no-input`, `-q`/`--quiet`, `-v`/`--verbose`, `--describe`, `-h`/`--help`, `-V`/`--version`.
-- **Exit Codes:** `0` ok · `1` operational/IO · `2` usage/unknown flag · `3` validation/non-compliant audit/preflight gap · `4` auth/secret policy · `5` transient/timeout (`retryable: true`) · `6` not found · `130` interrupted (`SIGINT`).
+    items[3]{method,path,id}:
+      GET,/pets,listPets
+      POST,/pets,createPet
+      DELETE,/pets/{id},deletePet
+    total: 3
+    has_more: false
+    next_cursor: null
 
----
+Preview the listPets request without sending it:
 
-## 5. The 8 Hard Gates (`G1`–`G8`)
+    cli-craft openapi call --spec spec/cases/24-openapi-inspect-fields.in/petstore.json --operation listPets --params '{"limit":3}' --dry-run --json
 
-1. `G1` (`ZERO_BLOCK_HEADLESS`): Never prompts interactively or blocks when `stdin` is non-TTY.
-2. `G2` (`STDOUT_JSON_PURITY`): Zero ANSI escapes or prose mixed into structured `stdout` JSON.
-3. `G3` (`EXIT_CODE_TRUTHFULNESS`): Accurate semantic exit codes (`0`, `2`, `3`, `6`, etc.); never returns `0` on failure.
-4. `G4` (`SECRET_HYGIENE`): Canary secrets never leak into `stdout`, `stderr`, config files, or `argv`.
-5. `G5` (`EXECUTION_INTEGRITY`): Zero silent mock fallbacks; fails truthfully when targets/backends are missing.
-6. `G6` (`FAIL_LOUD_UNKNOWN_FLAGS`): Unknown flags fail loudly with exit `2` and RFC 9457 `recovery_hint`.
-7. `G7` (`BASIC_INPUT_SECURITY`): Rejects traversal (`../`), root escape, control chars, and `shell=True`.
-8. `G8` (`REPRODUCIBLE_HEADLESS_RUN`): Installs and executes reproducibly headlessly (`--help` and `--version` exit `0`).
+## Choose the output
 
----
+    cli-craft schema --fields command,read_only --limit 4 --format ndjson
 
-## 6. Decoupled Go Companion (`cli-craft-viewer`)
+Output:
 
-- Source: `viewer-go/` (Go `1.23.6`, `0` external dependencies, standard `net/http` + `embed`).
-- Invocation: `./viewer-go/cli-craft-viewer --root <bundle-dir> --port 0 --verbose`
-- Security: Binds exclusively to `127.0.0.1`, prints bound numeric port on stdout line 1, sets `X-Content-Type-Options: nosniff` and `Cache-Control: no-store`, validates raw paths before ServeMux normalization (`\`, `%2e`, `%2f`, `%5c`, `%25`, `%00` blocked), resolves symlinks via `filepath.EvalSymlinks`.
-- Routes: `GET /`, `GET /healthz`, `GET /api/manifest`, `GET /api/summary`, `GET /api/trajectory`, `GET /artifacts/{file...}`.
+    {"command":"version","read_only":true}
+    {"command":"schema","read_only":true}
+    {"command":"skill.render","read_only":false}
+    {"command":"config.path","read_only":true}
 
----
+Use --json for compact JSON including pagination metadata, --format ndjson for one item per line or --format toon for compact tabular output. List commands accept --fields, --limit and --cursor. Use the next_cursor value from JSON for the next page.
 
-## 7. Quickstart Installation (Copy-Paste)
+## Audit and exit codes
 
-```bash
-git clone https://github.com/fedeclavero/Cli-craft.git
-cd Cli-craft
-cargo build --release
-./target/release/cli-craft audit run --bin ./target/release/cli-craft --runs 5 --json
-```
+    cli-craft audit list-rules --kind gate --fields id,code --format toon
+    cli-craft audit run --bin "$(command -v cli-craft)" --runs 5 --json
+
+The auditor executes the target binary. Only run it on programs you trust. Its eight mandatory checks and its scoring rubric belong to this project. The cold_start_ms values describe the machine and run that produced the report.
+
+0 success
+1 operational or I/O error
+2 usage error
+3 validation failure or failed audit
+4 authentication or secret policy error
+5 transient failure or timeout
+6 resource or command not found
+130 interrupted
+
+## Primary sources
+
+- [Registry and flags](https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md)
+- [Test fixtures](https://github.com/fedeclavero/Cli-craft/tree/main/spec/cases)
+- [Audit code](https://github.com/fedeclavero/Cli-craft/blob/main/src/audit/runner.rs)
+- [Preview viewer](https://github.com/fedeclavero/Cli-craft/tree/main/viewer-go)

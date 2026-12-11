@@ -8,7 +8,7 @@
 2. **Cero `shell=True` y cero fugas de secretos:** todo cambio debe seguir pasando las 8 reglas críticas (`G1`–`G8`) y lograr `100/100 Gold` en la auto-auditoría.
 3. **Cero dependencias externas en Go:** `viewer-go/` usa únicamente la librería estándar de Go (`go 1.23.6`).
 4. **Aprobación humana de especificaciones:** si cambiás `spec/SPEC.md` o `spec/cases/*.toml`, solo una persona humana debe ejecutar `rust-anything spec approve`. Nunca automatices esa aprobación.
-5. **Documentación en español simple:** si agregás un comando o cambiás una salida, explicá con ejemplos reales de copiar y pegar en `README.md` y `guides/`.
+5. Si agregás un comando o cambiás una salida, actualizá los ejemplos en inglés en `README.md` y `site/`, y en español en `guides/`.
 
 ---
 
