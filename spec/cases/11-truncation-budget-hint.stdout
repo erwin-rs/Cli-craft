@@ -1,0 +1,1 @@
+{"items":[{"id":"G1","code":"ZERO_BLOCK_HEADLESS"},{"id":"G2","code":"STDOUT_JSON_PURITY"}],"total":8,"shown_items":2,"truncated":true,"size_hint":{"max_bytes":320,"full_bytes":393},"has_more":true,"next_cursor":"offset:2","recovery_hint":"Pass --full to bypass truncation or narrow with --fields / --limit."}

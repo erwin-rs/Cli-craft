@@ -1,0 +1,19 @@
+cli-forge 0.1.0 — Agent-First CLI Runtime, Introspection & Conformance Auditor
+
+Usage: cli-forge [OPTIONS] <COMMAND>
+
+Examples:
+  cli-forge schema --json
+  cli-forge audit list-rules --kind gate --fields id,code --json
+  cli-forge audit run --bin ./my-cli --json
+
+Commands:
+  version        Show version and contract metadata
+  schema         Inspect JSON Schema Draft 2020-12 descriptors (Level 2)
+  skill          Render Level-0 SKILL.md from compiled registry
+  config         Manage XDG v0.8 config with atomic writes and secret redaction
+  validate-path  Validate paths against traversal, control chars, and smuggling
+  audit          List 2026 conformance rules or audit any CLI binary in a sandbox
+
+Exit codes: 0 ok | 1 op | 2 usage | 3 validation/fail | 4 auth | 5 transient | 6 not_found | 130 sigint
+Run 'cli-forge <command> --help' or 'cli-forge schema <command>' for details.

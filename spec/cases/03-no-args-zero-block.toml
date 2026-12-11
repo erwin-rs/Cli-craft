@@ -1,0 +1,8 @@
+bin.name = "cli-forge"
+args = []
+status.code = 0
+fs.sandbox = true
+
+[env.add]
+CI = "1"
+NO_COLOR = "1"

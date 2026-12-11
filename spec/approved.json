@@ -1,0 +1,85 @@
+{
+  "schema": "rust-anything/spec-approved@1",
+  "cases": {
+    "01-version-plain": {
+      "hash": "5d85767818d660d19b0962267f3f66dc8cf55a07ae468130e9e903ea0d999e8a",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "02-version-json": {
+      "hash": "0ae3862196e5e3037d64a4677e478cc3a680911ade991eae34ef46680eb577f3",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "03-no-args-zero-block": {
+      "hash": "f16fb4f8e5afb915497517ab5be8c882c05a5472ab3a58a1fc1a31ad2b292951",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "04-unknown-flag-fail-loud": {
+      "hash": "9b5cd65971ce70b88e0f10384c32f16c5a4c824bdaac8916090d935e70230a20",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "05-audit-rules-fields-limit": {
+      "hash": "4e6653d1985a4b85c89073f2a2b2fe4410606d61c0130caa6e3bb8c7663d339e",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "06-audit-rules-cursor-final": {
+      "hash": "7716b48a6497dd6d148063f32157b5ed8eb17506d1ff72e79852e7be8b8a6c3e",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "07-audit-rules-empty-state": {
+      "hash": "13eb3a86959535995baac8eb074bd7a648dcb5a2eaec7b7e26b5289d26c06870",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "08-audit-rules-ndjson": {
+      "hash": "0bfa5950afeb4778e2a30e9670d6c00ec3da71de2c9d841f49a6887999ecf126",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "09-audit-rules-toon": {
+      "hash": "26d62d359296f1f2b1c0ca9b9b276c75b7494a8753ee94d63d0ef35788a20970",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "10-invalid-field-mask": {
+      "hash": "187c728742eeaa0f597573fed0787a45ecf2b1a3e45a046d49ce7978fbd27d20",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "11-truncation-budget-hint": {
+      "hash": "e17fb1be3b6637daca2070c788f1796ffff5a2a401f306a5a9be7b51bfa958c8",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "12-schema-introspection": {
+      "hash": "074bad046eaa203fca2fed25dd0124c1896819da2fda285d5d27d05d114094b7",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "13-schema-not-found": {
+      "hash": "f3766fd8776016167fc8130de1bd9a16c33ade7f8346348f00dc4b7b7dda0e72",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "14-validate-path-traversal": {
+      "hash": "1dbb71c3e8e95ea064193c089e9fb586d83ce63deb8fba1924e7c8d1dad1cfaa",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "15-validate-path-smuggling": {
+      "hash": "acf17f7141c122cd6aa34c667e170d07cf602cbf523dcc554cd1cafa140fc8a2",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "16-validate-path-unicode": {
+      "hash": "e90aa76b1c10c106cac4961c944f8b292db7c671e6f5fdf904daf4284f05a51d",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "17-config-dry-run-secret": {
+      "hash": "f441066a653a8cf8fe67d79b2b534b53c426e9c22ef1bdd6e1684f182a0fa28c",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "18-config-input-conflict": {
+      "hash": "cae9fb9e3772c7ab3489bd94c4357f301357673d874568940982ce896d08aadd",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "19-skill-render-dry-run": {
+      "hash": "4e57dc85fecbadc6d9e683cddec4cd397c9a0d096dab808362e0f747b05412d5",
+      "at": "2026-12-11T15:56:38Z"
+    },
+    "20-audit-run-dry-run": {
+      "hash": "a4ec90df2f5c64bb09f1948420eff3425253f5671465960b1ad485cba1df483d",
+      "at": "2026-12-11T15:56:38Z"
+    }
+  }
+}

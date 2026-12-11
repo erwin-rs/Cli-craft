@@ -1,0 +1,830 @@
+use serde_json::{Value, json};
+
+use crate::core::error::AppError;
+
+const JSON_SCHEMA_DRAFT_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
+const COMMAND_COUNT: usize = 10;
+
+pub const SCHEMA_LIST_ALLOWED_FIELDS: &[&str] = &[
+    "command",
+    "summary",
+    "read_only",
+    "destructive",
+    "idempotent",
+    "requires_network",
+];
+
+/// Return the compiled Single Source of Truth count of all M1 commands.
+#[must_use]
+pub const fn command_count() -> usize {
+    COMMAND_COUNT
+}
+
+/// Return full JSON Schema Draft 2020-12 descriptors for all M1 commands.
+#[must_use]
+pub fn all_command_specs() -> Vec<Value> {
+    vec![
+        spec_version(),
+        spec_schema(),
+        spec_skill_render(),
+        spec_config_path(),
+        spec_config_list(),
+        spec_config_get(),
+        spec_config_set(),
+        spec_validate_path(),
+        spec_audit_list_rules(),
+        spec_audit_run(),
+    ]
+}
+
+/// Return summary catalog items for `cli-forge schema`, optionally filtered by
+/// case-insensitive substring across `command` and `summary`.
+#[must_use]
+pub fn list_command_summaries(search: Option<&str>) -> Vec<Value> {
+    let needle = search.map(str::to_ascii_lowercase);
+
+    all_command_specs()
+        .into_iter()
+        .filter_map(|spec| {
+            let command = spec.get("command").and_then(Value::as_str)?;
+            let summary = spec.get("summary").and_then(Value::as_str)?;
+
+            if let Some(ref q) = needle {
+                let matches_cmd = command.to_ascii_lowercase().contains(q);
+                let matches_summary = summary.to_ascii_lowercase().contains(q);
+                if !matches_cmd && !matches_summary {
+                    return None;
+                }
+            }
+
+            let annotations = spec.get("annotations");
+            let read_only = annotations
+                .and_then(|a| a.get("read_only"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let destructive = annotations
+                .and_then(|a| a.get("destructive"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let idempotent = annotations
+                .and_then(|a| a.get("idempotent"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let requires_network = annotations
+                .and_then(|a| a.get("requires_network"))
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+
+            Some(json!({
+                "command": command,
+                "summary": summary,
+                "read_only": read_only,
+                "destructive": destructive,
+                "idempotent": idempotent,
+                "requires_network": requires_network,
+            }))
+        })
+        .collect()
+}
+
+/// Find an exact command descriptor by name (normalizes spaces to dots, e.g. `"audit run"` -> `"audit.run"`).
+pub fn find_command_spec(query: &str) -> Result<Value, AppError> {
+    let normalized = query.split_whitespace().collect::<Vec<_>>().join(".");
+
+    all_command_specs()
+        .into_iter()
+        .find(|spec| {
+            spec.get("command")
+                .and_then(Value::as_str)
+                .is_some_and(|cmd| cmd == normalized)
+        })
+        .ok_or_else(|| {
+            AppError::not_found(
+                "COMMAND_NOT_FOUND",
+                format!("Unknown command '{query}'"),
+                "Run 'cli-forge schema --json' to list available commands.",
+            )
+            .with_details(json!({ "command": query }))
+            .with_next_actions(vec!["cli-forge schema --json".to_string()])
+        })
+}
+
+fn spec_version() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "version",
+        "summary": "Emit version and 2026 Agent-First CLI contract metadata.",
+        "annotations": {
+            "read_only": true,
+            "destructive": false,
+            "idempotent": true,
+            "requires_network": false
+        },
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+        },
+        "output_schema": {
+            "type": "object",
+            "required": ["name", "version", "schema_version", "standard", "milestones"],
+            "properties": {
+                "name": { "type": "string" },
+                "version": { "type": "string" },
+                "schema_version": { "type": "string" },
+                "standard": { "type": "string" },
+                "milestones": {
+                    "type": "array",
+                    "items": { "type": "string" }
+                }
+            }
+        },
+        "exit_codes": {
+            "0": "ok",
+            "2": "usage"
+        },
+        "input_examples": [
+            "cli-forge version --json",
+            "cli-forge --version"
+        ],
+        "next_actions": [
+            "cli-forge schema --json"
+        ]
+    })
+}
+
+fn spec_schema() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "schema",
+        "summary": "List available commands or inspect a Draft 2020-12 JSON Schema descriptor for one command.",
+        "annotations": {
+            "read_only": true,
+            "destructive": false,
+            "idempotent": true,
+            "requires_network": false
+        },
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "command": {
+                    "type": "string",
+                    "description": "Optional command name in dot or space notation (e.g. audit.run)"
+                },
+                "search": {
+                    "type": "string",
+                    "description": "Case-insensitive substring filter across command name and summary"
+                },
+                "fields": {
+                    "type": "string",
+                    "description": "Comma-separated list of fields to project"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "default": 25,
+                    "description": "Maximum items per page"
+                },
+                "cursor": {
+                    "type": "string",
+                    "description": "Opaque pagination cursor (offset:<N>)"
+                }
+            }
+        },
+        "output_schema": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": [
+                            "command",
+                            "summary",
+                            "read_only",
+                            "destructive",
+                            "idempotent",
+                            "requires_network"
+                        ],
+                        "properties": {
+                            "command": { "type": "string" },
+                            "summary": { "type": "string" },
+                            "read_only": { "type": "boolean" },
+                            "destructive": { "type": "boolean" },
+                            "idempotent": { "type": "boolean" },
+                            "requires_network": { "type": "boolean" }
+                        }
+                    }
+                },
+                "total": { "type": "integer" },
+                "has_more": { "type": "boolean" },
+                "next_cursor": { "type": ["string", "null"] }
+            }
+        },
+        "exit_codes": {
+            "0": "ok",
+            "2": "usage",
+            "3": "validation",
+            "6": "not_found"
+        },
+        "input_examples": [
+            "cli-forge schema --json",
+            "cli-forge schema validate-path --json",
+            "cli-forge schema --search config --fields command,summary --json"
+        ],
+        "next_actions": [
+            "cli-forge skill render --dry-run --json"
+        ]
+    })
+}
+
+fn spec_skill_render() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "skill.render",
+        "summary": "Generate a compact Level-0 SKILL.md directly from the compiled runtime command registry.",
+        "annotations": {
+            "read_only": false,
+            "destructive": false,
+            "idempotent": true,
+            "requires_network": false
+        },
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "output": {
+                    "type": "string",
+                    "description": "Optional workspace-relative output path for atomic write"
+                },
+                "max_tokens": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "default": 1200,
+                    "description": "Approximate token budget (chars/4) for generated SKILL.md"
+                },
+                "dry_run": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Return planned atomic write actions without mutating disk"
+                }
+            }
+        },
+        "output_schema": {
+            "type": "object",
+            "properties": {
+                "skill_markdown": { "type": "string" },
+                "written": { "type": "boolean" },
+                "dry_run": { "type": "boolean" },
+                "output": { "type": "string" },
+                "bytes": { "type": "integer" },
+                "token_estimate": { "type": "integer" },
+                "command_count": { "type": "integer" },
+                "truncated": { "type": "boolean" },
+                "planned_actions": {
+                    "type": "array",
+                    "items": { "type": "object" }
+                }
+            }
+        },
+        "exit_codes": {
+            "0": "ok",
+            "1": "operational",
+            "2": "usage",
+            "3": "validation"
+        },
+        "input_examples": [
+            "cli-forge skill render --json",
+            "cli-forge skill render --output out/SKILL.md --dry-run --json"
+        ],
+        "next_actions": [
+            "cli-forge schema --json"
+        ]
+    })
+}
+
+fn spec_config_path() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "config.path",
+        "summary": "Resolve XDG Base Directory v0.8 config, data, state, cache, and runtime directories without writing to disk.",
+        "annotations": {
+            "read_only": true,
+            "destructive": false,
+            "idempotent": true,
+            "requires_network": false
+        },
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {}
+        },
+        "output_schema": {
+            "type": "object",
+            "required": ["config_dir", "data_dir", "state_dir", "cache_dir", "runtime_dir"],
+            "properties": {
+                "config_dir": { "type": "string" },
+                "data_dir": { "type": "string" },
+                "state_dir": { "type": "string" },
+                "cache_dir": { "type": "string" },
+                "runtime_dir": { "type": "string" }
+            }
+        },
+        "exit_codes": {
+            "0": "ok",
+            "2": "usage"
+        },
+        "input_examples": [
+            "cli-forge config path --json"
+        ],
+        "next_actions": [
+            "cli-forge config list --json"
+        ]
+    })
+}
+
+fn spec_config_list() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "config.list",
+        "summary": "List XDG configuration entries sorted deterministically with automatic secret redaction.",
+        "annotations": {
+            "read_only": true,
+            "destructive": false,
+            "idempotent": true,
+            "requires_network": false
+        },
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "search": {
+                    "type": "string",
+                    "description": "Case-insensitive substring filter on configuration key"
+                },
+                "fields": {
+                    "type": "string",
+                    "description": "Comma-separated list of fields to project (key,value,redacted)"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "default": 25,
+                    "description": "Maximum items per page"
+                },
+                "cursor": {
+                    "type": "string",
+                    "description": "Opaque pagination cursor (offset:<N>)"
+                }
+            }
+        },
+        "output_schema": {
+            "type": "object",
+            "required": ["items", "total", "has_more", "next_cursor"],
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["key", "value", "redacted"],
+                        "properties": {
+                            "key": { "type": "string" },
+                            "value": { "type": "string" },
+                            "redacted": { "type": "boolean" }
+                        }
+                    }
+                },
+                "total": { "type": "integer" },
+                "has_more": { "type": "boolean" },
+                "next_cursor": { "type": ["string", "null"] }
+            }
+        },
+        "exit_codes": {
+            "0": "ok",
+            "1": "operational",
+            "2": "usage",
+            "3": "validation"
+        },
+        "input_examples": [
+            "cli-forge config list --json",
+            "cli-forge config list --fields key,redacted --json"
+        ],
+        "next_actions": [
+            "cli-forge config path --json",
+            "cli-forge schema config.set --json"
+        ]
+    })
+}
+
+fn spec_config_get() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "config.get",
+        "summary": "Read a single configuration key from the XDG store with automatic secret redaction.",
+        "annotations": {
+            "read_only": true,
+            "destructive": false,
+            "idempotent": true,
+            "requires_network": false
+        },
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["key"],
+            "properties": {
+                "key": {
+                    "type": "string",
+                    "description": "Configuration key identifier"
+                }
+            }
+        },
+        "output_schema": {
+            "type": "object",
+            "required": ["key", "value", "redacted"],
+            "properties": {
+                "key": { "type": "string" },
+                "value": { "type": "string" },
+                "redacted": { "type": "boolean" }
+            }
+        },
+        "exit_codes": {
+            "0": "ok",
+            "1": "operational",
+            "2": "usage",
+            "3": "validation",
+            "6": "not_found"
+        },
+        "input_examples": [
+            "cli-forge config get theme --json"
+        ],
+        "next_actions": [
+            "cli-forge config list --json"
+        ]
+    })
+}
+
+fn spec_config_set() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "config.set",
+        "summary": "Atomically persist a configuration key via CLI flags or JSON payload with secret redaction, dry-run, and idempotency support.",
+        "annotations": {
+            "read_only": false,
+            "destructive": false,
+            "idempotent": true,
+            "requires_network": false
+        },
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "key": {
+                    "type": "string",
+                    "description": "Configuration key identifier"
+                },
+                "value": {
+                    "type": "string",
+                    "description": "Configuration value"
+                },
+                "stdin": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Read JSON object {\"key\":\"...\",\"value\":\"...\"} from stdin"
+                },
+                "json_input": {
+                    "type": "string",
+                    "description": "Inline JSON object {\"key\":\"...\",\"value\":\"...\"}"
+                },
+                "dry_run": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Return planned mutation with secret redaction without touching disk"
+                },
+                "idempotency_key": {
+                    "type": "string",
+                    "description": "Deduplication key stored under $XDG_STATE_HOME/cli-forge/idempotency.json"
+                }
+            }
+        },
+        "output_schema": {
+            "type": "object",
+            "properties": {
+                "ok": { "type": "boolean" },
+                "key": { "type": "string" },
+                "value": { "type": "string" },
+                "redacted": { "type": "boolean" },
+                "replayed": { "type": "boolean" },
+                "dry_run": { "type": "boolean" },
+                "changed": { "type": "boolean" },
+                "planned_actions": {
+                    "type": "array",
+                    "items": { "type": "object" }
+                }
+            }
+        },
+        "exit_codes": {
+            "0": "ok",
+            "1": "operational",
+            "2": "usage",
+            "3": "validation",
+            "5": "transient"
+        },
+        "input_examples": [
+            "cli-forge config set --key theme --value dark --json",
+            "printf '{\"key\":\"api_token\",\"value\":\"secret\"}' | cli-forge config set --stdin --dry-run --json"
+        ],
+        "next_actions": [
+            "cli-forge config list --json"
+        ]
+    })
+}
+
+fn spec_validate_path() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "validate-path",
+        "summary": "Validate a path against traversal, control characters, query smuggling, double encoding, and root escape.",
+        "annotations": {
+            "read_only": true,
+            "destructive": false,
+            "idempotent": true,
+            "requires_network": false
+        },
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path"],
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Path to validate"
+                },
+                "root": {
+                    "type": "string",
+                    "default": ".",
+                    "description": "Workspace boundary directory"
+                }
+            }
+        },
+        "output_schema": {
+            "type": "object",
+            "required": ["input", "normalized", "valid", "within_root"],
+            "properties": {
+                "input": { "type": "string" },
+                "normalized": { "type": "string" },
+                "valid": { "type": "boolean" },
+                "within_root": { "type": "boolean" }
+            }
+        },
+        "exit_codes": {
+            "0": "ok",
+            "2": "usage",
+            "3": "validation"
+        },
+        "input_examples": [
+            "cli-forge validate-path notes/report.json --json",
+            "cli-forge validate-path ../secret.txt --json"
+        ],
+        "next_actions": [
+            "cli-forge schema --json"
+        ]
+    })
+}
+
+fn spec_audit_list_rules() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "audit.list-rules",
+        "summary": "List the 2026 Agent-First CLI Standard Hard Gates (G1-G8) and Rubric Criteria (D1.1-D7.2).",
+        "annotations": {
+            "read_only": true,
+            "destructive": false,
+            "idempotent": true,
+            "requires_network": false
+        },
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "kind": {
+                    "type": "string",
+                    "enum": ["all", "gate", "criterion"],
+                    "default": "all",
+                    "description": "Filter rule catalog by kind"
+                },
+                "search": {
+                    "type": "string",
+                    "description": "Case-insensitive substring filter across rule fields"
+                },
+                "fields": {
+                    "type": "string",
+                    "description": "Comma-separated list of fields to project"
+                },
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 200,
+                    "default": 25,
+                    "description": "Maximum items per page"
+                },
+                "cursor": {
+                    "type": "string",
+                    "description": "Opaque pagination cursor (offset:<N>)"
+                }
+            }
+        },
+        "output_schema": {
+            "type": "object",
+            "required": ["items", "total", "has_more", "next_cursor"],
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "type": "object",
+                        "required": ["id", "kind", "code", "dimension", "title", "weight", "blocking"],
+                        "properties": {
+                            "id": { "type": "string" },
+                            "kind": { "type": "string" },
+                            "code": { "type": "string" },
+                            "dimension": { "type": "string" },
+                            "title": { "type": "string" },
+                            "weight": { "type": "number" },
+                            "blocking": { "type": "boolean" }
+                        }
+                    }
+                },
+                "total": { "type": "integer" },
+                "has_more": { "type": "boolean" },
+                "next_cursor": { "type": ["string", "null"] }
+            }
+        },
+        "exit_codes": {
+            "0": "ok",
+            "2": "usage",
+            "3": "validation"
+        },
+        "input_examples": [
+            "cli-forge audit list-rules --kind gate --fields id,code,blocking --limit 3 --json",
+            "cli-forge audit list-rules --format toon --limit 5"
+        ],
+        "next_actions": [
+            "cli-forge schema audit.run --json"
+        ]
+    })
+}
+
+fn spec_audit_run() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "audit.run",
+        "summary": "Execute black-box 2026 Agent-First CLI conformance gates (G1-G8) and cold-start benchmark in an isolated sandbox.",
+        "annotations": {
+            "read_only": true,
+            "destructive": false,
+            "idempotent": true,
+            "requires_network": false
+        },
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["bin"],
+            "properties": {
+                "bin": {
+                    "type": "string",
+                    "description": "Path or name of target CLI binary to audit"
+                },
+                "runs": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 20,
+                    "default": 3,
+                    "description": "Number of cold-start benchmark iterations"
+                },
+                "timeout_ms": {
+                    "type": "integer",
+                    "minimum": 100,
+                    "maximum": 60000,
+                    "default": 5000,
+                    "description": "Per-probe timeout in milliseconds"
+                },
+                "report_only": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Exit 0 even when target fails conformance gates"
+                },
+                "dry_run": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Return planned sandbox and gate actions without executing the target binary"
+                }
+            }
+        },
+        "output_schema": {
+            "type": "object",
+            "properties": {
+                "target": { "type": "string" },
+                "compliant": { "type": "boolean" },
+                "score": { "type": "number" },
+                "tier": { "type": "string" },
+                "gates": {
+                    "type": "array",
+                    "items": { "type": "object" }
+                },
+                "cold_start_ms": { "type": "object" },
+                "dry_run": { "type": "boolean" },
+                "planned_actions": {
+                    "type": "array",
+                    "items": { "type": "object" }
+                }
+            }
+        },
+        "exit_codes": {
+            "0": "ok",
+            "1": "operational",
+            "2": "usage",
+            "3": "validation",
+            "5": "transient",
+            "6": "not_found"
+        },
+        "input_examples": [
+            "cli-forge audit run --bin cli-forge --dry-run --json",
+            "cli-forge audit run --bin ./target/release/cli-forge --runs 3 --json"
+        ],
+        "next_actions": [
+            "cli-forge audit list-rules --json"
+        ]
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::error::ExitCode;
+
+    #[test]
+    fn registry_contains_exact_ten_commands() {
+        let specs = all_command_specs();
+        assert_eq!(command_count(), 10);
+        assert_eq!(specs.len(), command_count());
+
+        let names: Vec<&str> = specs
+            .iter()
+            .filter_map(|s| s.get("command").and_then(Value::as_str))
+            .collect();
+        assert_eq!(
+            names,
+            vec![
+                "version",
+                "schema",
+                "skill.render",
+                "config.path",
+                "config.list",
+                "config.get",
+                "config.set",
+                "validate-path",
+                "audit.list-rules",
+                "audit.run",
+            ]
+        );
+    }
+
+    #[test]
+    fn validate_path_schema_matches_approved_case_12_byte_for_byte() {
+        let expected = r#"{"$schema":"https://json-schema.org/draft/2020-12/schema","command":"validate-path","summary":"Validate a path against traversal, control characters, query smuggling, double encoding, and root escape.","annotations":{"read_only":true,"destructive":false,"idempotent":true,"requires_network":false},"input_schema":{"type":"object","additionalProperties":false,"required":["path"],"properties":{"path":{"type":"string","description":"Path to validate"},"root":{"type":"string","default":".","description":"Workspace boundary directory"}}},"output_schema":{"type":"object","required":["input","normalized","valid","within_root"],"properties":{"input":{"type":"string"},"normalized":{"type":"string"},"valid":{"type":"boolean"},"within_root":{"type":"boolean"}}},"exit_codes":{"0":"ok","2":"usage","3":"validation"},"input_examples":["cli-forge validate-path notes/report.json --json","cli-forge validate-path ../secret.txt --json"],"next_actions":["cli-forge schema --json"]}"#;
+        let spec = find_command_spec("validate-path").expect("validate-path spec exists");
+        let rendered = serde_json::to_string(&spec).expect("valid compact json");
+        assert_eq!(rendered, expected);
+    }
+
+    #[test]
+    fn missing_command_matches_approved_case_13_byte_for_byte() {
+        let expected = r#"{"ok":false,"error":{"type":"urn:cli-forge:error:not_found","code":"COMMAND_NOT_FOUND","category":"not_found","message":"Unknown command 'nonexistent.cmd'","retryable":false,"retry_after_ms":null,"details":{"command":"nonexistent.cmd"},"recovery_hint":"Run 'cli-forge schema --json' to list available commands.","next_actions":["cli-forge schema --json"]}}"#;
+        let err = find_command_spec("nonexistent.cmd").expect_err("must fail with not_found");
+        assert_eq!(err.exit_code, ExitCode::NotFound);
+        assert_eq!(err.render_json(), expected);
+    }
+
+    #[test]
+    fn find_command_normalizes_spaces_to_dots() {
+        let by_space = find_command_spec("audit run").expect("audit run resolves");
+        let by_dot = find_command_spec("audit.run").expect("audit.run resolves");
+        assert_eq!(by_space, by_dot);
+        assert_eq!(by_space["command"], "audit.run");
+    }
+
+    #[test]
+    fn list_command_summaries_filters_case_insensitively() {
+        let all = list_command_summaries(None);
+        assert_eq!(all.len(), 10);
+
+        let config_only = list_command_summaries(Some("CONFIG"));
+        assert_eq!(config_only.len(), 4);
+
+        let sandbox_matches = list_command_summaries(Some("SANDBOX"));
+        assert_eq!(sandbox_matches.len(), 1);
+        assert_eq!(sandbox_matches[0]["command"], "audit.run");
+    }
+}

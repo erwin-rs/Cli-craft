@@ -1,0 +1,4 @@
+bin.name = "cli-forge"
+args = ["validate-path", "../../etc/passwd", "--json"]
+status.code = 3
+fs.sandbox = true

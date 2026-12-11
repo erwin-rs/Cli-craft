@@ -1,0 +1,4 @@
+bin.name = "cli-forge"
+args = ["schema", "validate-path", "--json"]
+status.code = 0
+fs.sandbox = true

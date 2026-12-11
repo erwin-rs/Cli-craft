@@ -1,0 +1,6 @@
+items[2]{id,code,blocking}:
+  G1,ZERO_BLOCK_HEADLESS,true
+  G2,STDOUT_JSON_PURITY,true
+total: 8
+has_more: true
+next_cursor: offset:2

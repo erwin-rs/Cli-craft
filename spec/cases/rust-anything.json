@@ -1,0 +1,6 @@
+{
+  "schema": "rust-anything/app-cases@1",
+  "name": "cli-forge",
+  "run": [],
+  "timeout_secs": 30
+}

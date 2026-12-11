@@ -1,0 +1,4 @@
+bin.name = "cli-forge"
+args = ["audit", "list-rules", "--kind", "gate", "--fields", "id,code", "--limit", "8", "--max-bytes", "320", "--json"]
+status.code = 0
+fs.sandbox = true

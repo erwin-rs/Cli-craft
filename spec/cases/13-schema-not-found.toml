@@ -1,0 +1,4 @@
+bin.name = "cli-forge"
+args = ["schema", "nonexistent.cmd", "--json"]
+status.code = 6
+fs.sandbox = true

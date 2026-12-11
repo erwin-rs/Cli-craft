@@ -1,0 +1,4 @@
+bin.name = "cli-forge"
+args = ["audit", "list-rules", "--search", "zzzz_no_match_99999", "--json"]
+status.code = 0
+fs.sandbox = true

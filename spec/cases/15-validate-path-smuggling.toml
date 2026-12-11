@@ -1,0 +1,4 @@
+bin.name = "cli-forge"
+args = ["validate-path", "report.json?admin=1", "--json"]
+status.code = 3
+fs.sandbox = true

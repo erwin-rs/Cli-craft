@@ -1,0 +1,4 @@
+bin.name = "cli-forge"
+args = ["validate-path", "İstanbul/straße-🚀.json", "--json"]
+status.code = 0
+fs.sandbox = true

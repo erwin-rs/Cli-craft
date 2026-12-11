@@ -1,0 +1,4 @@
+bin.name = "cli-forge"
+args = ["version", "--json"]
+status.code = 0
+fs.sandbox = true
