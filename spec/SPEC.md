@@ -1,8 +1,8 @@
-# cli-forge (Milestone 1 — Core Runtime, Introspection & Conformance Auditor)
+# cli-forge (v1.0 — Full 4-Milestone Agent-First CLI Engine)
 
-`cli-forge` is a single-binary, Rust-native **Agent-First CLI** framework, conformance auditor, and dynamic bridge engine built to the 2026 Agent-First CLI Standard (Gold Tier: `>=95/100` score and `8/8` Hard Gates PASS, `<15 ms` cold-start, zero `unsafe`, zero telemetry).
+`cli-forge` is a single-binary, Rust-native **Agent-First CLI** runtime, 4-level Single-Source-of-Truth introspection system, automated conformance auditor (`G1`–`G8` + `T01`–`T20`), dynamic MCP/OpenAPI/App bridge with persistent Unix-socket (`0700`) session daemon, `preview-bundle/v1` protocol engine, and multi-CLI Capability Matrix router — engineered to the **2026 Agent-First CLI Standard (Gold Tier: `>=95/100`, `8/8` Hard Gates PASS, `<5 ms` cold-start, zero `unsafe`, zero telemetry)**.
 
-Milestone 1 delivers the foundational runtime contract, 4-level Single-Source-of-Truth introspection (`--help`, `schema`/`--describe`, `skill render`), XDG-compliant crash-safe config/state storage with secret redaction and idempotency, adversarial path/input hardening, and the automated black-box conformance auditor (`audit run` & `audit list-rules`) for evaluating any CLI binary against the 2026 standard (`G1`–`G8` + `T01`–`T20`).
+An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-anything`) may accompany the core Rust binary for human browser inspection of `preview-bundle/v1` directories without touching the core CLI hot path.
 
 ## Inputs
 
@@ -14,7 +14,7 @@ Milestone 1 delivers the foundational runtime contract, 4-level Single-Source-of
 - `--cursor <TOKEN>`: Opaque pagination cursor (`offset:<N>`). Invalid cursor fails with exit `3`.
 - `--max-bytes <N>`: Deterministic response byte budget; oversized payloads truncate cleanly with `"truncated": true`, `"size_hint"`, and `"recovery_hint"`.
 - `--full`: Bypass `--max-bytes` truncation budget.
-- `--dry-run`: Never mutate disk or external state; return structured JSON plan with `"dry_run": true` and `"planned_actions"`.
+- `--dry-run`: Never mutate disk, network, or external state; return structured JSON plan with `"dry_run": true` and `"planned_actions"`.
 - `--idempotency-key <KEY>`: Deduplicate mutating commands via `$XDG_STATE_HOME/cli-forge/idempotency.json`.
 - `--no-input`: Strictly forbid any interactive prompt (also auto-enabled when `!isatty(stdin)` or `CI=1`).
 - `-q`, `--quiet`: Suppress non-essential `stderr` diagnostics.
@@ -23,16 +23,38 @@ Milestone 1 delivers the foundational runtime contract, 4-level Single-Source-of
 - `-V`, `--version`: Print `cli-forge 0.1.0` (or structured JSON when combined with `--json`).
 - `--describe`: Shortcut on any command equivalent to `cli-forge schema <cmd>`.
 
-### Subcommands (Deterministic `noun verb` Grammar)
-1. `cli-forge version` — Emit version and contract metadata (`name`, `version`, `schema_version`, `standard`, `milestones`).
-2. `cli-forge schema [COMMAND]` — Level-2 runtime introspection from compiled Single Source of Truth:
-   - Without `COMMAND`: paginated catalog of all commands (`--search`, `--limit`, `--cursor`, `--fields`, `--format`).
-   - With `COMMAND` (dot or space notation, e.g. `audit.run` or `config.set`): full JSON Schema Draft 2020-12 descriptor (`input_schema`, `output_schema`, `annotations`, `exit_codes`, `input_examples`, `next_actions`).
-3. `cli-forge skill render [--output <PATH>] [--max-tokens <N>]` — Level-0 `SKILL.md` generator directly from runtime registry (zero regex/drift). Validates `--output` with `SafePath`, supports `--dry-run` and atomic write.
-4. `cli-forge config path | list | get <KEY> | set [--key <K> --value <V>] [--stdin] [--json-input <JSON>]` — XDG Base Directory v0.8 config store (`$XDG_CONFIG_HOME/cli-forge/config.json`, never `~/.cli-forge`), crash-safe atomic `tempfile + sync_all + flock + rename`, automatic redaction of secret-named keys (`*token*`, `*secret*`, `*key*`, `*password*`), dual flag + raw JSON input with conflict rejection (`exit 2`), `--dry-run`, and `--idempotency-key`.
-5. `cli-forge validate-path <PATH> [--root <DIR>]` — Adversarial LLM input hardening gate rejecting path traversal (`..`), control characters (`< 0x20`), URL query/fragment smuggling (`?`, `#`), double percent-encoding (`%25` / `%2e`), and symlink escapes outside `--root`.
-6. `cli-forge audit list-rules [--kind <all|gate|criterion>] [--search <QUERY>]` — Paginated, projectable catalog of all 8 Hard Gates (`G1`–`G8`) and 25 Rubric Criteria (`D1.1`–`D7.2`) built into the 2026 standard (`33` deterministic records).
-7. `cli-forge audit run --bin <BINARY> [--runs <N>] [--timeout-ms <N>] [--report-only]` — Isolated black-box conformance runner executing `G1`–`G8` checks, cold-start latency measurement, secret-canary hygiene, unknown-flag rejection, ANSI/stdout purity, introspection probe, and XDG/`$HOME` pollution detection inside a disposable sandbox (`HOME`/`XDG_*`/`CI=1`/`NO_COLOR=1`/`DO_NOT_TRACK=1`/`stdin=/dev/null`).
+### Subcommands (23 Compiled Commands Across 4 Milestones)
+
+#### Milestone 1 — Core Runtime, Introspection & Conformance Auditor (10 commands)
+1. `version` — Emit version and contract metadata (`name`, `version`, `schema_version`, `standard`, `milestones`).
+2. `schema [COMMAND]` — Level-2 runtime introspection from compiled Single Source of Truth (paginated list or JSON Schema Draft 2020-12 descriptor).
+3. `skill render [--output <PATH>] [--max-tokens <N>]` — Level-0 `SKILL.md` generator directly from runtime registry (zero regex/drift).
+4. `config path` — Show resolved XDG Base Directory v0.8 paths (zero writes).
+5. `config list [--search <Q>]` — Paginated config listing with automatic secret redaction.
+6. `config get <KEY>` — Retrieve single key (redacted if secret) or exit `6`.
+7. `config set [--key <K> --value <V>] [--stdin] [--json-input <JSON>]` — Dual-input atomic config write (`0600`), conflict rejection (`exit 2`), `--dry-run`, `--idempotency-key`.
+8. `validate-path <PATH> [--root <DIR>]` — Rejects `..`, control chars `<0x20`, `?`/`#`, `%2e`/`%25`, and symlink root escape (`exit 3`).
+9. `audit list-rules [--kind <all|gate|criterion>] [--search <Q>]` — 33 normative 2026 standard rules (`8` Gates + `25` Criteria = `100` pts).
+10. `audit run --bin <BIN> [--runs <N>] [--timeout-ms <N>] [--report-only]` — Isolated sandbox `G1`–`G8` black-box conformance runner.
+
+#### Milestone 2 — Dynamic MCP-to-CLI Compiler & Persistent Unix Socket Daemon (5 commands)
+11. `mcp register --name <NAME> --transport <stdio|http> [--command <CMD>] [--args <CSV>] [--url <URL>] [--header-env <H=ENV>] [--idle-secs <N>]` — Register an MCP server profile atomically under `$XDG_CONFIG_HOME/cli-forge/mcp_servers.json` (`0600`). Stores env-var names only (never raw secrets).
+12. `mcp list [--search <Q>]` — Paginated list of registered MCP servers and active daemon status.
+13. `mcp tools --server <NAME> [--refresh] [--search <Q>]` — Dynamically discover tools via JSON-RPC 2.0 (`tools/list`) over the persistent Unix socket (`0700`) daemon, cache schemas in `$XDG_CACHE_HOME/cli-forge/mcp/`, and emit token-savings telemetry.
+14. `mcp call --server <NAME> --tool <TOOL> [--params <JSON> | --stdin]` — Invoke an MCP tool via persistent Unix socket daemon (`0700` dir + `0600` session token, automatic idle shutdown) with `--dry-run`, `--fields`, `--max-bytes`, and RFC 9457 error mapping.
+15. `mcp daemon <status|stop> [--server <NAME>]` — Inspect or cleanly shut down persistent MCP session daemons.
+
+#### Milestone 3 — Dynamic OpenAPI 3.x Projector & Local App Manifests (4 commands)
+16. `openapi inspect --spec <FILE> [--search <Q>] [--tag <TAG>]` — Parse any OpenAPI 3.0/3.1 JSON spec (`SafePath`-validated) into paginated Agent-First operation descriptors (`id`, `method`, `path`, `summary`, `read_only`, `destructive`, `tags`).
+17. `openapi call --spec <FILE> --operation <OP_ID> [--params <JSON> | --stdin] [--base-url <URL>] [--auth-env <ENV>]` — Validate path/query/body params against traversal & injection, redact auth headers from `--auth-env`, support zero-network `--dry-run` plans, and execute real HTTP calls via `ureq`.
+18. `app validate --manifest <FILE>` — Validate declarative local App Manifests (enforcing `no_shell: true` / forbidding `shell: true`, parameter allowlists, timeouts, and output verification contracts).
+19. `app run --manifest <FILE> --command <CMD> [--params <JSON> | --stdin]` — Execute local app commands via direct `argv[]` (zero `sh -c`), enforce parameter allowlists & `SafePath`, support `--dry-run`, verify real output artifact magic bytes, and fail truthfully with zero mock fallbacks.
+
+#### Milestone 4 — Preview Protocol (`preview-bundle/v1`) & Multi-CLI Capability Matrix (4 commands)
+20. `preview capture --app <APP> --recipe <RECIPE> --artifact <PATH> [--summary <TEXT>] [--session <DIR>]` — Publish an immutable `preview-bundle/v1` directory (`manifest.json`, `summary.json`, `artifacts/` with SHA-256 + magic-byte format detection) and atomically append to `trajectory.json` / `session.json` when `--session` is provided. Refuses missing/empty artifacts honestly (`exit 6`/`3`).
+21. `preview inspect --target <DIR>` — Read-only, agent-cheap inspection returning compact `trajectory_summary` and verified artifact metadata.
+22. `matrix can --registry <FILE> --query <INTENT> [--offline]` — Semantic intent-to-provider routing checking real local binary/env availability.
+23. `matrix preflight --registry <FILE> [--matrix <NAME>] [--offline] [--report-only]` — Audit environment capability coverage; exits `0` when all capabilities are covered and `3` (`VALIDATION_OR_PARTIAL`) when gaps remain.
 
 ### Environment Variables Honored
 - `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`
@@ -45,18 +67,18 @@ Milestone 1 delivers the foundational runtime contract, 4-level Single-Source-of
 - **Empty Collections:** Always emit explicit structured empty states (`{"items":[],"total":0,"has_more":false,"next_cursor":null}`), never 0-byte ambiguity.
 - **No-Arguments Invocation:** Prints concise Level-1 usage/help and exits `0` immediately (never enters an interactive REPL or blocks `stdin`).
 - **Semantic Exit Codes:**
-  - `0`: Success (including `--dry-run` plans and compliant `audit run`)
-  - `1`: Operational / unexpected I/O error
+  - `0`: Success (including `--dry-run` plans, compliant `audit run`, and 100% covered `matrix preflight`)
+  - `1`: Operational / unexpected I/O / artifact-verification error
   - `2`: Usage error (unknown flag, missing required argument, flag-vs-JSON conflict, unknown subcommand)
-  - `3`: Validation failure (path traversal, control char, double encoding, invalid field mask, malformed JSON stdin) OR non-compliant `audit run` result (unless `--report-only`)
+  - `3`: Validation failure (path traversal, control char, double encoding, `shell: true` manifest, invalid field mask, malformed JSON stdin) OR non-compliant `audit run` / partial gaps in `matrix preflight` (unless `--report-only`)
   - `4`: Auth / secret-policy error
   - `5`: Transient / timeout error (`retryable: true`)
-  - `6`: Resource or command not found (`NOT_FOUND`)
+  - `6`: Resource, binary, artifact, server, or command not found (`NOT_FOUND`)
   - `130`: Interrupted by `SIGINT`
 
 ## Errors
 
-In `--json` or non-TTY mode, every non-zero exit writes a single compact RFC 9457-inspired JSON object to `stderr` (and **0 bytes** to `stdout`):
+In `--json` or non-TTY mode, every non-zero failure (except structured `audit run` / `matrix preflight` exit-3 diagnostic reports printed on `stdout`) writes a single compact RFC 9457-inspired JSON object to `stderr` (and **0 bytes** to `stdout`):
 ```json
 {"ok":false,"error":{"type":"urn:cli-forge:error:<category>","code":"<MACHINE_CODE>","category":"<category>","message":"<concise human message>","retryable":false,"retry_after_ms":null,"details":{},"recovery_hint":"<exact next command>","next_actions":["..."]}}
 ```
@@ -64,14 +86,11 @@ No raw stack traces, panics, or unredacted secrets are ever emitted.
 
 ## Out of scope
 
-Planned for subsequent Milestones (each will add its own spec sections and user-approved cases after M1 passes `rust-anything spec check`):
-- **Milestone 2:** Dynamic MCP-to-CLI compiler (`stdio` + Streamable HTTP) and persistent Unix-socket (`0700`) session daemon.
-- **Milestone 3:** Dynamic OpenAPI 3.x projector and declarative local App Manifests runner.
-- **Milestone 4:** `preview-bundle/v1` producer/inspector, multi-CLI Capability Matrix (`can` / `preflight`), and optional Go HTTP viewer/proxy verified with `go-anything`.
 - Interactive TUI wizards, default REPL mode, pagers (`less`), ASCII banners, and any outbound analytics/telemetry.
+- Multi-tenant cloud SaaS hosting or GUI screen-scraping.
 
 ## Open questions
 
-- [x] Primary language and build harness: 100% Rust Core built spec-first with `rust-anything`; Go with `go-anything` reserved strictly for optional decoupled HTTP viewer/proxy in M4+.
-- [x] Project and binary name: `cli-forge` in standalone repository `/home/fede/Proyectos/cli-forge`.
-- [x] Milestone 1 scope and delivery order: M1 Core Runtime + 4-Level Introspection + Automated Conformance Auditor (`G1`–`G8` / `T01`–`T20`), followed by M2 MCP+Daemon, M3 OpenAPI+Manifests, M4 Preview+Matrix.
+- [x] Primary language and build harness: 100% Rust Core built spec-first with `rust-anything`; optional decoupled Go HTTP preview viewer (`viewer-go/`) verified with `go-anything`.
+- [x] Project and binary name: `cli-forge` in standalone public repository `/home/fede/Proyectos/cli-forge`.
+- [x] Complete v1.0 roadmap: M1 Core + Introspection + Auditor, M2 Dynamic MCP + Unix Socket Daemon, M3 OpenAPI 3.x + App Manifests, M4 Preview Protocol + Capability Matrix, followed by Phase 5 GitHub + Docs + GitHub Pages publication.

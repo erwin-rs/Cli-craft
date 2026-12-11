@@ -1,0 +1,7 @@
+{
+  "schema_version": "1.0",
+  "name": "unsafe-tool",
+  "binary": "sh",
+  "shell": true,
+  "commands": {}
+}

@@ -1,0 +1,4 @@
+bin.name = "cli-forge"
+args = ["openapi", "inspect", "--spec", "petstore.json", "--fields", "id,method,path,read_only,destructive", "--limit", "2", "--json"]
+status.code = 0
+fs.sandbox = true

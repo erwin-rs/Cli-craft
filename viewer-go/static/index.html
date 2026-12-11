@@ -1,0 +1,463 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>cli-forge · preview-bundle/v1</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #090b0f;
+      --surface: #10131a;
+      --surface-alt: #151923;
+      --border: #202634;
+      --border-strong: #2e374a;
+      --ink: #eef1f6;
+      --muted: #8b95a7;
+      --dim: #5e687a;
+      --accent: #34d399;
+      --accent-soft: rgba(52, 211, 153, 0.12);
+      --danger: #f87171;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 14px 24px;
+      background: rgba(9, 11, 15, 0.9);
+      backdrop-filter: blur(8px);
+      border-bottom: 1px solid var(--border);
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .chip {
+      font-family: var(--mono);
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid var(--border-strong);
+      color: var(--muted);
+      background: var(--surface);
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .status {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--dim);
+    }
+    .dot.ok { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+    .dot.err { background: var(--danger); }
+    button {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ink);
+      background: var(--surface);
+      border: 1px solid var(--border-strong);
+      border-radius: 6px;
+      padding: 6px 11px;
+      cursor: pointer;
+    }
+    button:hover { background: var(--surface-alt); }
+    button.active {
+      border-color: var(--accent);
+      background: var(--accent-soft);
+      color: var(--accent);
+    }
+    main {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 24px;
+      display: grid;
+      gap: 18px;
+    }
+    .summary-strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+      gap: 12px;
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .label {
+      font-family: var(--mono);
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--dim);
+      margin-bottom: 6px;
+    }
+    .value {
+      font-size: 15px;
+      font-weight: 500;
+      word-break: break-word;
+    }
+    .value.mono { font-family: var(--mono); font-size: 13px; }
+    .grid {
+      display: grid;
+      grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+      gap: 18px;
+      align-items: start;
+    }
+    @media (max-width: 820px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    h2 {
+      margin: 0 0 12px;
+      font-size: 13px;
+      font-family: var(--mono);
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    .list {
+      display: grid;
+      gap: 8px;
+    }
+    .item {
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: grid;
+      gap: 3px;
+    }
+    .item:hover { border-color: var(--border-strong); background: var(--surface-alt); }
+    .item.selected { border-color: var(--accent); background: var(--accent-soft); }
+    .item-title { font-family: var(--mono); font-size: 13px; color: var(--ink); }
+    .item-meta { font-family: var(--mono); font-size: 11px; color: var(--muted); }
+    .preview-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 12px;
+    }
+    .preview-link {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--accent);
+      text-decoration: none;
+    }
+    .preview-link:hover { text-decoration: underline; }
+    pre {
+      margin: 0;
+      padding: 14px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-family: var(--mono);
+      font-size: 12.5px;
+      line-height: 1.55;
+      overflow: auto;
+      max-height: 460px;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .img-stage {
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: repeating-conic-gradient(#12161f 0% 25%, #0b0e14 0% 50%) 50% / 16px 16px;
+      min-height: 220px;
+    }
+    .img-stage img {
+      max-width: 100%;
+      max-height: 440px;
+      border-radius: 4px;
+    }
+    .empty {
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 12px 0;
+    }
+    details {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 16px;
+    }
+    summary {
+      cursor: pointer;
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+    }
+    .raw-grid {
+      margin-top: 12px;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 12px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span>cli-forge</span>
+      <span class="chip" id="protocol-chip">preview-bundle/v1</span>
+    </div>
+    <div class="controls">
+      <span class="status"><span class="dot" id="health-dot"></span><span id="health-text">connecting</span></span>
+      <button type="button" id="poll-btn">live: off</button>
+      <button type="button" id="refresh-btn">refresh</button>
+    </div>
+  </header>
+  <main>
+    <section class="summary-strip" id="summary-strip"></section>
+    <section class="grid">
+      <div class="card">
+        <h2>Artifacts</h2>
+        <div class="list" id="artifact-list"></div>
+      </div>
+      <div class="card">
+        <div class="preview-head">
+          <h2 id="preview-title" style="margin:0">Preview</h2>
+          <a class="preview-link" id="preview-raw" href="#" target="_blank" rel="noopener" hidden>open raw</a>
+        </div>
+        <div id="preview-body" class="empty">Select an artifact to inspect.</div>
+      </div>
+    </section>
+    <section class="card">
+      <h2>Trajectory</h2>
+      <div class="list" id="trajectory-list"></div>
+    </section>
+    <details>
+      <summary>Raw JSON Payloads</summary>
+      <div class="raw-grid">
+        <div><div class="label">manifest.json</div><pre id="raw-manifest">{}</pre></div>
+        <div><div class="label">summary.json</div><pre id="raw-summary">{}</pre></div>
+        <div><div class="label">trajectory.json</div><pre id="raw-trajectory">{}</pre></div>
+      </div>
+    </details>
+  </main>
+  <script>
+    const state = { selected: null, timer: null };
+    const $ = (id) => document.getElementById(id);
+
+    async function fetchJSON(url) {
+      const res = await fetch(url, { cache: "no-store" });
+      const data = await res.json().catch(() => ({ error: "invalid_json" }));
+      return { ok: res.ok, status: res.status, data };
+    }
+
+    function setHealth(ok, text) {
+      $("health-dot").className = "dot " + (ok ? "ok" : "err");
+      $("health-text").textContent = text;
+    }
+
+    function renderSummary(manifest, summary) {
+      const strip = $("summary-strip");
+      strip.replaceChildren();
+      const fields = [
+        ["App", summary?.app || manifest?.app || "—", true],
+        ["Recipe", summary?.recipe || manifest?.recipe || "—", true],
+        ["Status", summary?.status || "ready", true],
+        ["Summary", summary?.summary || "No summary provided.", false]
+      ];
+      for (const [k, v, mono] of fields) {
+        const card = document.createElement("div");
+        card.className = "card";
+        const lbl = document.createElement("div");
+        lbl.className = "label";
+        lbl.textContent = k;
+        const val = document.createElement("div");
+        val.className = mono ? "value mono" : "value";
+        val.textContent = String(v);
+        card.append(lbl, val);
+        strip.append(card);
+      }
+    }
+
+    function collectArtifacts(manifest) {
+      if (!manifest || typeof manifest !== "object") return [];
+      if (Array.isArray(manifest.artifacts)) return manifest.artifacts;
+      if (manifest.artifact && typeof manifest.artifact === "object") return [manifest.artifact];
+      return [];
+    }
+
+    function isImagePath(p) {
+      return /\.(png|jpe?g|webp|gif|svg)$/i.test(p);
+    }
+
+    async function previewArtifact(relPath) {
+      state.selected = relPath;
+      $("preview-title").textContent = relPath;
+      const url = "/artifacts/" + relPath.split("/").map(encodeURIComponent).join("/");
+      const link = $("preview-raw");
+      link.href = url;
+      link.hidden = false;
+      const body = $("preview-body");
+      body.replaceChildren();
+      if (isImagePath(relPath)) {
+        const stage = document.createElement("div");
+        stage.className = "img-stage";
+        const img = document.createElement("img");
+        img.src = url;
+        img.alt = relPath;
+        stage.append(img);
+        body.append(stage);
+        return;
+      }
+      try {
+        const res = await fetch(url, { cache: "no-store" });
+        const text = await res.text();
+        const pre = document.createElement("pre");
+        pre.textContent = res.ok ? text : ("HTTP " + res.status + "\n" + text);
+        body.append(pre);
+      } catch (err) {
+        const pre = document.createElement("pre");
+        pre.textContent = String(err);
+        body.append(pre);
+      }
+    }
+
+    function renderArtifacts(artifacts) {
+      const list = $("artifact-list");
+      list.replaceChildren();
+      if (!artifacts.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "No artifacts listed in manifest.";
+        list.append(empty);
+        return;
+      }
+      for (const art of artifacts) {
+        const p = art.path || "";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "item" + (state.selected === p ? " selected" : "");
+        const title = document.createElement("div");
+        title.className = "item-title";
+        title.textContent = p || "(unnamed)";
+        const meta = document.createElement("div");
+        meta.className = "item-meta";
+        const parts = [];
+        if (art.magic_format) parts.push(art.magic_format);
+        if (typeof art.bytes === "number") parts.push(art.bytes + " B");
+        if (art.sha256) parts.push("sha256:" + String(art.sha256).slice(0, 12));
+        meta.textContent = parts.join(" · ");
+        btn.append(title, meta);
+        btn.addEventListener("click", () => {
+          previewArtifact(p);
+          for (const el of list.querySelectorAll(".item")) el.classList.remove("selected");
+          btn.classList.add("selected");
+        });
+        list.append(btn);
+      }
+      if (!state.selected && artifacts[0]?.path) {
+        previewArtifact(artifacts[0].path);
+        list.firstElementChild?.classList.add("selected");
+      }
+    }
+
+    function renderTrajectory(traj) {
+      const list = $("trajectory-list");
+      list.replaceChildren();
+      const entries = Array.isArray(traj?.entries) ? traj.entries : [];
+      if (!entries.length) {
+        const empty = document.createElement("div");
+        empty.className = "empty";
+        empty.textContent = "Static bundle — no live trajectory entries.";
+        list.append(empty);
+        return;
+      }
+      for (const entry of entries) {
+        const row = document.createElement("div");
+        row.className = "item";
+        const title = document.createElement("div");
+        title.className = "item-title";
+        title.textContent = "#" + (entry.seq ?? "?") + " " + (entry.recipe || entry.artifact || "step");
+        const meta = document.createElement("div");
+        meta.className = "item-meta";
+        meta.textContent = [entry.timestamp, entry.artifact, entry.summary].filter(Boolean).join(" · ");
+        row.append(title, meta);
+        list.append(row);
+      }
+    }
+
+    async function refresh() {
+      try {
+        const [health, manifest, summary, traj] = await Promise.all([
+          fetchJSON("/healthz"),
+          fetchJSON("/api/manifest"),
+          fetchJSON("/api/summary"),
+          fetchJSON("/api/trajectory")
+        ]);
+        setHealth(health.ok, health.ok ? (health.data.viewer || "ok") : "offline");
+        if (health.data?.protocol) $("protocol-chip").textContent = health.data.protocol;
+        $("raw-manifest").textContent = JSON.stringify(manifest.data, null, 2);
+        $("raw-summary").textContent = JSON.stringify(summary.data, null, 2);
+        $("raw-trajectory").textContent = JSON.stringify(traj.data, null, 2);
+        renderSummary(manifest.ok ? manifest.data : null, summary.ok ? summary.data : null);
+        renderArtifacts(manifest.ok ? collectArtifacts(manifest.data) : []);
+        renderTrajectory(traj.ok ? traj.data : { entries: [] });
+      } catch (err) {
+        setHealth(false, "unreachable");
+      }
+    }
+
+    $("refresh-btn").addEventListener("click", refresh);
+    $("poll-btn").addEventListener("click", () => {
+      const btn = $("poll-btn");
+      if (state.timer) {
+        clearInterval(state.timer);
+        state.timer = null;
+        btn.classList.remove("active");
+        btn.textContent = "live: off";
+      } else {
+        state.timer = setInterval(refresh, 3000);
+        btn.classList.add("active");
+        btn.textContent = "live: 3s";
+      }
+    });
+
+    refresh();
+  </script>
+</body>
+</html>

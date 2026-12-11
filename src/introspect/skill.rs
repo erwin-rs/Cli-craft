@@ -201,7 +201,7 @@ mod tests {
     #[test]
     fn dry_run_matches_approved_case_19_byte_for_byte_without_writing() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let expected = r#"{"dry_run":true,"output":"out/SKILL.md","command_count":10,"planned_actions":[{"op":"file.write_atomic","path":"out/SKILL.md"}]}"#;
+        let expected = r#"{"dry_run":true,"output":"out/SKILL.md","command_count":23,"planned_actions":[{"op":"file.write_atomic","path":"out/SKILL.md"}]}"#;
 
         let res = render_skill(Some("out/SKILL.md"), 1200, true, tmp.path()).expect("dry run ok");
         let rendered = serde_json::to_string(&res).expect("valid json");
@@ -225,7 +225,7 @@ mod tests {
         let md = res["skill_markdown"].as_str().expect("markdown string");
 
         assert!(md.starts_with("---\nname: cli-forge\n"));
-        assert_eq!(res["command_count"], 10);
+        assert_eq!(res["command_count"], 23);
         assert_eq!(res["truncated"], false);
         for spec in registry::all_command_specs() {
             let cmd = spec["command"].as_str().expect("command name");

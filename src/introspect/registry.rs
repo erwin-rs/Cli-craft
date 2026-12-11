@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use crate::core::error::AppError;
 
 const JSON_SCHEMA_DRAFT_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
-const COMMAND_COUNT: usize = 10;
+const COMMAND_COUNT: usize = 23;
 
 pub const SCHEMA_LIST_ALLOWED_FIELDS: &[&str] = &[
     "command",
@@ -20,7 +20,7 @@ pub const fn command_count() -> usize {
     COMMAND_COUNT
 }
 
-/// Return full JSON Schema Draft 2020-12 descriptors for all M1 commands.
+/// Return full JSON Schema Draft 2020-12 descriptors for all v1.0 commands.
 #[must_use]
 pub fn all_command_specs() -> Vec<Value> {
     vec![
@@ -34,6 +34,19 @@ pub fn all_command_specs() -> Vec<Value> {
         spec_validate_path(),
         spec_audit_list_rules(),
         spec_audit_run(),
+        spec_mcp_register(),
+        spec_mcp_list(),
+        spec_mcp_tools(),
+        spec_mcp_call(),
+        spec_mcp_daemon(),
+        spec_openapi_inspect(),
+        spec_openapi_call(),
+        spec_app_validate(),
+        spec_app_run(),
+        spec_preview_capture(),
+        spec_preview_inspect(),
+        spec_matrix_can(),
+        spec_matrix_preflight(),
     ]
 }
 
@@ -759,15 +772,286 @@ fn spec_audit_run() -> Value {
     })
 }
 
+fn spec_mcp_register() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "mcp.register",
+        "summary": "Register an MCP server profile (stdio or Streamable HTTP) under XDG config without storing raw secrets.",
+        "annotations": { "read_only": false, "destructive": false, "idempotent": true, "requires_network": false },
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "transport"],
+            "properties": {
+                "name": { "type": "string" },
+                "transport": { "type": "string", "enum": ["stdio", "http"] },
+                "command": { "type": "string" },
+                "args": { "type": "array", "items": { "type": "string" } },
+                "url": { "type": "string" },
+                "header_env": { "type": "array", "items": { "type": "string" } },
+                "idle_secs": { "type": "integer", "default": 300 }
+            }
+        },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "2": "usage", "3": "validation" },
+        "input_examples": ["cli-forge mcp register --name github --transport stdio --command npx --args -y,@modelcontextprotocol/server-github --dry-run --json"],
+        "next_actions": ["cli-forge mcp list --json"]
+    })
+}
+
+fn spec_mcp_list() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "mcp.list",
+        "summary": "List registered MCP servers and live Unix socket daemon status.",
+        "annotations": { "read_only": true, "destructive": false, "idempotent": true, "requires_network": false },
+        "input_schema": { "type": "object", "properties": { "search": { "type": "string" } } },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "2": "usage", "3": "validation" },
+        "input_examples": ["cli-forge mcp list --json"],
+        "next_actions": ["cli-forge mcp tools --server <name> --json"]
+    })
+}
+
+fn spec_mcp_tools() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "mcp.tools",
+        "summary": "Discover or read cached MCP server tools over the persistent Unix socket daemon with token-savings telemetry.",
+        "annotations": { "read_only": true, "destructive": false, "idempotent": true, "requires_network": true },
+        "input_schema": {
+            "type": "object",
+            "required": ["server"],
+            "properties": {
+                "server": { "type": "string" },
+                "refresh": { "type": "boolean", "default": false },
+                "search": { "type": "string" }
+            }
+        },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "2": "usage", "5": "transient", "6": "not_found" },
+        "input_examples": ["cli-forge mcp tools --server github --fields name,description --json"],
+        "next_actions": ["cli-forge mcp call --server <name> --tool <tool> --dry-run --json"]
+    })
+}
+
+fn spec_mcp_call() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "mcp.call",
+        "summary": "Invoke a remote or local MCP tool through the persistent 0700 Unix socket session daemon.",
+        "annotations": { "read_only": false, "destructive": false, "idempotent": false, "requires_network": true },
+        "input_schema": {
+            "type": "object",
+            "required": ["server", "tool"],
+            "properties": {
+                "server": { "type": "string" },
+                "tool": { "type": "string" },
+                "params": { "type": "object" }
+            }
+        },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "1": "operational", "2": "usage", "3": "validation", "5": "transient", "6": "not_found" },
+        "input_examples": ["cli-forge mcp call --server github --tool list_issues --params '{\"state\":\"open\"}' --dry-run --json"],
+        "next_actions": ["cli-forge mcp daemon status --json"]
+    })
+}
+
+fn spec_mcp_daemon() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "mcp.daemon",
+        "summary": "Inspect or stop persistent MCP Unix socket (0700) session daemons.",
+        "annotations": { "read_only": false, "destructive": false, "idempotent": true, "requires_network": false },
+        "input_schema": {
+            "type": "object",
+            "required": ["action"],
+            "properties": {
+                "action": { "type": "string", "enum": ["status", "stop"] },
+                "server": { "type": "string" }
+            }
+        },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "2": "usage", "6": "not_found" },
+        "input_examples": ["cli-forge mcp daemon status --json", "cli-forge mcp daemon stop --json"],
+        "next_actions": ["cli-forge mcp list --json"]
+    })
+}
+
+fn spec_openapi_inspect() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "openapi.inspect",
+        "summary": "Project an OpenAPI 3.x JSON specification into paginated Agent-First operation descriptors.",
+        "annotations": { "read_only": true, "destructive": false, "idempotent": true, "requires_network": false },
+        "input_schema": {
+            "type": "object",
+            "required": ["spec"],
+            "properties": {
+                "spec": { "type": "string" },
+                "search": { "type": "string" },
+                "tag": { "type": "string" }
+            }
+        },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "2": "usage", "3": "validation", "6": "not_found" },
+        "input_examples": ["cli-forge openapi inspect --spec petstore.json --fields id,method,path --json"],
+        "next_actions": ["cli-forge openapi call --spec <file> --operation <id> --dry-run --json"]
+    })
+}
+
+fn spec_openapi_call() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "openapi.call",
+        "summary": "Validate parameters and execute (or dry-run plan) an OpenAPI 3.x operation with redacted env auth.",
+        "annotations": { "read_only": false, "destructive": false, "idempotent": false, "requires_network": true },
+        "input_schema": {
+            "type": "object",
+            "required": ["spec", "operation"],
+            "properties": {
+                "spec": { "type": "string" },
+                "operation": { "type": "string" },
+                "params": { "type": "object" },
+                "base_url": { "type": "string" },
+                "auth_env": { "type": "string" }
+            }
+        },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "1": "operational", "2": "usage", "3": "validation", "4": "auth", "5": "transient", "6": "not_found" },
+        "input_examples": ["cli-forge openapi call --spec petstore.json --operation listPets --dry-run --json"],
+        "next_actions": ["cli-forge openapi inspect --spec <file> --json"]
+    })
+}
+
+fn spec_app_validate() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "app.validate",
+        "summary": "Validate a declarative local App Manifest enforcing zero shell execution and parameter allowlists.",
+        "annotations": { "read_only": true, "destructive": false, "idempotent": true, "requires_network": false },
+        "input_schema": { "type": "object", "required": ["manifest"], "properties": { "manifest": { "type": "string" } } },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "2": "usage", "3": "validation", "6": "not_found" },
+        "input_examples": ["cli-forge app validate --manifest manifest.json --json"],
+        "next_actions": ["cli-forge app run --manifest <file> --command <cmd> --dry-run --json"]
+    })
+}
+
+fn spec_app_run() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "app.run",
+        "summary": "Execute a declared local app command via direct argv[] with timeout and magic-byte artifact verification.",
+        "annotations": { "read_only": false, "destructive": false, "idempotent": false, "requires_network": false },
+        "input_schema": {
+            "type": "object",
+            "required": ["manifest", "command"],
+            "properties": {
+                "manifest": { "type": "string" },
+                "command": { "type": "string" },
+                "params": { "type": "object" }
+            }
+        },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "1": "operational", "2": "usage", "3": "validation", "5": "transient", "6": "not_found" },
+        "input_examples": ["cli-forge app run --manifest manifest.json --command export --dry-run --json"],
+        "next_actions": ["cli-forge app validate --manifest <file> --json"]
+    })
+}
+
+fn spec_preview_capture() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "preview.capture",
+        "summary": "Publish an immutable preview-bundle/v1 visual checkpoint with magic-byte and SHA-256 verification.",
+        "annotations": { "read_only": false, "destructive": false, "idempotent": false, "requires_network": false },
+        "input_schema": {
+            "type": "object",
+            "required": ["app", "recipe", "artifact"],
+            "properties": {
+                "app": { "type": "string" },
+                "recipe": { "type": "string" },
+                "artifact": { "type": "string" },
+                "summary": { "type": "string" },
+                "session": { "type": "string" }
+            }
+        },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "2": "usage", "3": "validation", "6": "not_found" },
+        "input_examples": ["cli-forge preview capture --app blender --recipe quick --artifact frame.png --dry-run --json"],
+        "next_actions": ["cli-forge preview inspect --target <bundle_dir> --json"]
+    })
+}
+
+fn spec_preview_inspect() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "preview.inspect",
+        "summary": "Inspect a preview-bundle/v1 directory or live session returning compact trajectory_summary metadata.",
+        "annotations": { "read_only": true, "destructive": false, "idempotent": true, "requires_network": false },
+        "input_schema": { "type": "object", "required": ["target"], "properties": { "target": { "type": "string" } } },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "2": "usage", "3": "validation", "6": "not_found" },
+        "input_examples": ["cli-forge preview inspect --target ./bundle --json"],
+        "next_actions": ["cli-forge preview capture --app <app> --recipe <recipe> --artifact <file> --json"]
+    })
+}
+
+fn spec_matrix_can() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "matrix.can",
+        "summary": "Route a natural-language capability intent to available local, MCP, or OpenAPI providers.",
+        "annotations": { "read_only": true, "destructive": false, "idempotent": true, "requires_network": false },
+        "input_schema": {
+            "type": "object",
+            "required": ["registry", "query"],
+            "properties": {
+                "registry": { "type": "string" },
+                "query": { "type": "string" },
+                "offline": { "type": "boolean", "default": false }
+            }
+        },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "2": "usage", "3": "validation", "6": "not_found" },
+        "input_examples": ["cli-forge matrix can --registry matrix.json --query 'audit cli' --json"],
+        "next_actions": ["cli-forge matrix preflight --registry <file> --json"]
+    })
+}
+
+fn spec_matrix_preflight() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "matrix.preflight",
+        "summary": "Audit environment capability coverage across a matrix registry, exiting 3 when gaps exist.",
+        "annotations": { "read_only": true, "destructive": false, "idempotent": true, "requires_network": false },
+        "input_schema": {
+            "type": "object",
+            "required": ["registry"],
+            "properties": {
+                "registry": { "type": "string" },
+                "matrix": { "type": "string" },
+                "offline": { "type": "boolean", "default": false },
+                "report_only": { "type": "boolean", "default": false }
+            }
+        },
+        "output_schema": { "type": "object" },
+        "exit_codes": { "0": "ok", "2": "usage", "3": "validation", "6": "not_found" },
+        "input_examples": ["cli-forge matrix preflight --registry matrix.json --matrix media --json"],
+        "next_actions": ["cli-forge matrix can --registry <file> --query <intent> --json"]
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::core::error::ExitCode;
 
     #[test]
-    fn registry_contains_exact_ten_commands() {
+    fn registry_contains_exact_twenty_three_commands() {
         let specs = all_command_specs();
-        assert_eq!(command_count(), 10);
+        assert_eq!(command_count(), 23);
         assert_eq!(specs.len(), command_count());
 
         let names: Vec<&str> = specs
@@ -787,6 +1071,19 @@ mod tests {
                 "validate-path",
                 "audit.list-rules",
                 "audit.run",
+                "mcp.register",
+                "mcp.list",
+                "mcp.tools",
+                "mcp.call",
+                "mcp.daemon",
+                "openapi.inspect",
+                "openapi.call",
+                "app.validate",
+                "app.run",
+                "preview.capture",
+                "preview.inspect",
+                "matrix.can",
+                "matrix.preflight",
             ]
         );
     }
@@ -818,9 +1115,9 @@ mod tests {
     #[test]
     fn list_command_summaries_filters_case_insensitively() {
         let all = list_command_summaries(None);
-        assert_eq!(all.len(), 10);
+        assert_eq!(all.len(), 23);
 
-        let config_only = list_command_summaries(Some("CONFIG"));
+        let config_only = list_command_summaries(Some("config."));
         assert_eq!(config_only.len(), 4);
 
         let sandbox_matches = list_command_summaries(Some("SANDBOX"));

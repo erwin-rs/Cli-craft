@@ -1,0 +1,1 @@
+{"dry_run":true,"operation":"deletePet","method":"DELETE","url":"https://api.example.com/v1/pets/pet-42","headers":{"Authorization":"Bearer [REDACTED]"},"query":{},"body":null,"destructive":true,"planned_actions":[{"op":"http.request","method":"DELETE","url":"https://api.example.com/v1/pets/pet-42"}]}

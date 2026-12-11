@@ -1,0 +1,7 @@
+bin.name = "cli-forge"
+args = ["openapi", "call", "--spec", "petstore.json", "--operation", "deletePet", "--params", "{\"id\":\"pet-42\"}", "--auth-env", "PET_API_TOKEN", "--dry-run", "--json"]
+status.code = 0
+fs.sandbox = true
+
+[env.add]
+PET_API_TOKEN = "secret-xyz-999"

@@ -1,0 +1,14 @@
+{
+  "protocol": "preview-bundle/v1",
+  "app": "cli-forge",
+  "recipe": "sample-text",
+  "created_at": "2026-12-11T16:00:00Z",
+  "artifacts": [
+    {
+      "path": "hello.txt",
+      "bytes": 40,
+      "magic_format": "text/plain",
+      "sha256": "a76c5a61be655a40a6c3423d146ec0c9ced2d0b3ba87e379de9c9b437b4ffb97"
+    }
+  ]
+}

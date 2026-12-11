@@ -6,12 +6,12 @@
       "at": "2026-12-11T15:56:38Z"
     },
     "02-version-json": {
-      "hash": "0ae3862196e5e3037d64a4677e478cc3a680911ade991eae34ef46680eb577f3",
-      "at": "2026-12-11T15:56:38Z"
+      "hash": "cf982ae70b777f70571b9fb4ff47bdd1cfe6727e964419100ec4a0d78a66891a",
+      "at": "2026-12-11T16:16:12Z"
     },
     "03-no-args-zero-block": {
-      "hash": "f16fb4f8e5afb915497517ab5be8c882c05a5472ab3a58a1fc1a31ad2b292951",
-      "at": "2026-12-11T15:56:38Z"
+      "hash": "39a1bb5131db7aef7463ddd6cf8e564a9b1109c49445b90f96de175a495134c4",
+      "at": "2026-12-11T16:16:12Z"
     },
     "04-unknown-flag-fail-loud": {
       "hash": "9b5cd65971ce70b88e0f10384c32f16c5a4c824bdaac8916090d935e70230a20",
@@ -74,12 +74,60 @@
       "at": "2026-12-11T15:56:38Z"
     },
     "19-skill-render-dry-run": {
-      "hash": "4e57dc85fecbadc6d9e683cddec4cd397c9a0d096dab808362e0f747b05412d5",
-      "at": "2026-12-11T15:56:38Z"
+      "hash": "d0e6ee0fa2e50d5bcc9a54e4d7a4d2caca030e147684e0f4b2833194b99ce8dc",
+      "at": "2026-12-11T16:16:12Z"
     },
     "20-audit-run-dry-run": {
       "hash": "a4ec90df2f5c64bb09f1948420eff3425253f5671465960b1ad485cba1df483d",
       "at": "2026-12-11T15:56:38Z"
+    },
+    "21-mcp-register-dry-run": {
+      "hash": "3fd5dd06b7f34b5ada403fffb9fc0767b4b152a5e217392ac993baafc8745c3a",
+      "at": "2026-12-11T16:16:12Z"
+    },
+    "22-mcp-list-empty": {
+      "hash": "d43aeb64ad17fd130da105cab5f4d84b41c1dbfc07e7253c49ef6b6a1867c326",
+      "at": "2026-12-11T16:16:12Z"
+    },
+    "23-mcp-call-unknown-server": {
+      "hash": "dc1a1016ef4d76807fa5e5ba98fe7381ae31ca5e190cd62f443e3a82ac2bc9c2",
+      "at": "2026-12-11T16:16:12Z"
+    },
+    "24-openapi-inspect-fields": {
+      "hash": "48d9c08f007387e180528fd9af863e42cc4198bc264813489499ae5f104d3fc3",
+      "at": "2026-12-11T16:16:12Z"
+    },
+    "25-openapi-call-dry-run": {
+      "hash": "aae0a6f0ef20f7f64c15330ba88a8c12abd56540f20ec7300ae51e68b6773e6f",
+      "at": "2026-12-11T16:16:12Z"
+    },
+    "26-openapi-path-injection": {
+      "hash": "437f63b35acca0704a5546fb28e21b40c1d7589ddfd98e27cedcd8eb2e07a9f2",
+      "at": "2026-12-11T16:16:12Z"
+    },
+    "27-app-validate-reject-shell": {
+      "hash": "f8db94eadebaed0f343683d8b484e6b7f479eb01233a2e5861bf139a3341e214",
+      "at": "2026-12-11T16:16:12Z"
+    },
+    "28-app-run-dry-run": {
+      "hash": "a53438d03cbad9ebd2ec752d8f3893c0b5d03974e1dd836038cf37f8e56fd2be",
+      "at": "2026-12-11T16:16:12Z"
+    },
+    "29-preview-capture-missing-artifact": {
+      "hash": "c508a9d52cea417dd6051d0a1801af238095b09be5f0f32534e4444e6181f3e2",
+      "at": "2026-12-11T16:16:12Z"
+    },
+    "30-preview-capture-dry-run": {
+      "hash": "2c4701ff929e2ffcd7ba521c43e80e5ccb580a2d25da670a45d456274c1236cc",
+      "at": "2026-12-11T16:16:12Z"
+    },
+    "31-matrix-can-route": {
+      "hash": "a5f914c5fb2570ab5e0db16431202011fbce6f6e767e43813e011569bd9fe154",
+      "at": "2026-12-11T16:16:12Z"
+    },
+    "32-matrix-preflight-gaps": {
+      "hash": "ba49fe5e8752d7a95f8f9878c35de0408187c505dd070a8e885ba06372962601",
+      "at": "2026-12-11T16:16:12Z"
     }
   }
 }

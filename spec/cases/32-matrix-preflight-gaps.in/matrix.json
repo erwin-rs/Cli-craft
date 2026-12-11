@@ -1,0 +1,48 @@
+{
+  "schema_version": "2",
+  "matrices": [
+    {
+      "name": "cli-quality",
+      "display_name": "CLI Quality & Conformance",
+      "capabilities": [
+        {
+          "id": "cli.audit",
+          "intent": "Audit any CLI binary against the 2026 Agent-First Standard",
+          "providers": [
+            {
+              "name": "cli-forge",
+              "kind": "agent-cli",
+              "binary": "sh",
+              "env": [],
+              "cost_tier": "free",
+              "quality_tier": "gold",
+              "offline": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "media",
+      "display_name": "Media Pipeline",
+      "capabilities": [
+        {
+          "id": "video.render",
+          "intent": "Render edited video timeline offline",
+          "providers": [
+            {
+              "name": "missing-renderer",
+              "kind": "local-app",
+              "binary": "nonexistent_tool_xyz_999",
+              "env": [],
+              "cost_tier": "free",
+              "quality_tier": "high",
+              "offline": true,
+              "install_hint": "Install missing-renderer on PATH"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+bin.name = "cli-forge"
+args = ["matrix", "preflight", "--registry", "matrix.json", "--matrix", "media", "--json"]
+status.code = 3
+fs.sandbox = true

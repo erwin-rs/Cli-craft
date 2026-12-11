@@ -1,0 +1,8 @@
+bin.name = "cli-forge"
+args = ["mcp", "list", "--json"]
+status.code = 0
+fs.sandbox = true
+
+[env.add]
+XDG_CONFIG_HOME = "./xdg_cfg"
+XDG_RUNTIME_DIR = "./xdg_run"

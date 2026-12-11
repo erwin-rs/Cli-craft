@@ -1,0 +1,8 @@
+{
+  "protocol": "preview-bundle/v1",
+  "app": "cli-forge",
+  "recipe": "sample-text",
+  "summary": "Sample static preview bundle for cli-forge viewer verification.",
+  "artifact_count": 1,
+  "status": "ready"
+}

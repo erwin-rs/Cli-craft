@@ -1,0 +1,13 @@
+{
+  "protocol": "preview-bundle/v1",
+  "session_id": "sess-001",
+  "entries": [
+    {
+      "seq": 1,
+      "timestamp": "2026-12-11T16:05:00Z",
+      "recipe": "live-walkthrough",
+      "artifact": "nested/step1.txt",
+      "summary": "Captured initial live step."
+    }
+  ]
+}

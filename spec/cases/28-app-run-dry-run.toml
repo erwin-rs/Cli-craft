@@ -1,0 +1,4 @@
+bin.name = "cli-forge"
+args = ["app", "run", "--manifest", "convert_manifest.json", "--command", "export", "--params", "{\"input\":\"doc.svg\",\"format\":\"png\",\"output\":\"out.png\"}", "--dry-run", "--json"]
+status.code = 0
+fs.sandbox = true

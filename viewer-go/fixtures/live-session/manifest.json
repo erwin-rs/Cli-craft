@@ -1,0 +1,14 @@
+{
+  "protocol": "preview-bundle/v1",
+  "app": "cli-forge",
+  "recipe": "live-walkthrough",
+  "created_at": "2026-12-11T16:05:00Z",
+  "artifacts": [
+    {
+      "path": "nested/step1.txt",
+      "bytes": 41,
+      "magic_format": "text/plain",
+      "sha256": "5bc76d60551fbde6f692e44a650027ebbda0243608b4ab5b7ae00f26e530ae42"
+    }
+  ]
+}

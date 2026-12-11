@@ -1,0 +1,1 @@
+{"matrix":"media","covered":0,"total":1,"gaps":1,"capabilities":[{"id":"video.render","covered":false,"available_providers":[],"missing_providers":[{"name":"missing-renderer","missing_binaries":["nonexistent_tool_xyz_999"],"missing_env":[],"install_hint":"Install missing-renderer on PATH"}]}],"next_actions":["Install missing-renderer on PATH"]}

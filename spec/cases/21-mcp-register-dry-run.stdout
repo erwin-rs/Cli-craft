@@ -1,0 +1,1 @@
+{"dry_run":true,"changed":true,"planned_actions":[{"op":"mcp.register","name":"github","transport":"stdio","command":"npx","args":["-y","@modelcontextprotocol/server-github"],"url":null,"header_env":{"Authorization":"GITHUB_TOKEN"},"idle_secs":300}]}

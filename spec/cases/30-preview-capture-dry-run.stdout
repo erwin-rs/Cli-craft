@@ -1,0 +1,1 @@
+{"dry_run":true,"protocol":"preview-bundle/v1","app":"blender","recipe":"quick","summary":"Hero angle","artifact":{"path":"frame.png","bytes":16,"magic_format":"png","sha256":"02a3e298f1533f62558c58e4c70edcab9af5a50d62d925fd5390942020fb0fb8"},"planned_actions":[{"op":"preview.write_bundle","protocol":"preview-bundle/v1","app":"blender","recipe":"quick"}]}

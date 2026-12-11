@@ -1,0 +1,38 @@
+{
+  "schema_version": "1.0",
+  "name": "svg-exporter",
+  "binary": "inkscape",
+  "timeout_ms": 15000,
+  "commands": {
+    "export": {
+      "summary": "Export SVG to PNG or PDF",
+      "argv": [
+        "{input}",
+        "--export-type={format}",
+        "--export-filename={output}"
+      ],
+      "params": {
+        "input": {
+          "type": "path",
+          "required": true
+        },
+        "format": {
+          "type": "enum",
+          "required": true,
+          "allowed": [
+            "png",
+            "pdf"
+          ]
+        },
+        "output": {
+          "type": "path",
+          "required": true
+        }
+      },
+      "verify_output": {
+        "param": "output",
+        "expected_magic": "png"
+      }
+    }
+  }
+}

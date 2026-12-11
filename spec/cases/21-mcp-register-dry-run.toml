@@ -1,0 +1,8 @@
+bin.name = "cli-forge"
+args = ["mcp", "register", "--name", "github", "--transport", "stdio", "--command", "npx", "--args", "-y,@modelcontextprotocol/server-github", "--header-env", "Authorization=GITHUB_TOKEN", "--idle-secs", "300", "--dry-run", "--json"]
+status.code = 0
+fs.sandbox = true
+
+[env.add]
+XDG_CONFIG_HOME = "./xdg_cfg"
+XDG_STATE_HOME = "./xdg_state"

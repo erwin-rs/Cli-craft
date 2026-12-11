@@ -1,0 +1,8 @@
+{
+  "protocol": "preview-bundle/v1",
+  "app": "cli-forge",
+  "recipe": "live-walkthrough",
+  "summary": "Live preview session fixture with trajectory history.",
+  "artifact_count": 1,
+  "status": "active"
+}

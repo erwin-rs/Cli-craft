@@ -1,0 +1,230 @@
+{
+  "version": 1,
+  "unit": "cli-forge-viewer-http",
+  "cases": [
+    {
+      "id": "sample-bundle-api",
+      "stdin": "{\"requests\":[{\"path\":\"/healthz\",\"response_headers\":[\"content-type\",\"x-content-type-options\",\"cache-control\"]},{\"path\":\"/api/manifest\",\"response_headers\":[\"content-type\",\"x-content-type-options\",\"cache-control\"]},{\"path\":\"/api/summary\",\"response_headers\":[\"content-type\"]},{\"path\":\"/api/trajectory\",\"response_headers\":[\"content-type\"]},{\"path\":\"/artifacts/hello.txt\",\"response_headers\":[\"content-type\",\"x-content-type-options\",\"cache-control\"]},{\"path\":\"/artifacts/missing.txt\",\"response_headers\":[\"content-type\"]},{\"path\":\"/unknown\",\"response_headers\":[\"content-type\"]},{\"method\":\"POST\",\"path\":\"/healthz\",\"response_headers\":[\"content-type\",\"allow\"]}]}",
+      "timeout_ms": 10000,
+      "expected_exit_code": 0,
+      "baseline": {
+        "argv": [
+          "go-anything",
+          "probe-http",
+          "--",
+          "python3",
+          "fixtures/baseline_server.py",
+          "--root",
+          "fixtures/sample-bundle",
+          "--port",
+          "0"
+        ],
+        "inputs": [
+          "fixtures/baseline_server.py",
+          "static/index.html",
+          "fixtures/sample-bundle/manifest.json",
+          "fixtures/sample-bundle/summary.json",
+          "fixtures/sample-bundle/artifacts/hello.txt"
+        ]
+      },
+      "candidate": {
+        "argv": [
+          "go-anything",
+          "probe-http",
+          "--",
+          "./cli-forge-viewer",
+          "--root",
+          "fixtures/sample-bundle",
+          "--port",
+          "0"
+        ],
+        "inputs": [
+          "go.mod",
+          "main.go",
+          "server.go",
+          "static/index.html",
+          "cli-forge-viewer",
+          "fixtures/sample-bundle/manifest.json",
+          "fixtures/sample-bundle/summary.json",
+          "fixtures/sample-bundle/artifacts/hello.txt"
+        ]
+      }
+    },
+    {
+      "id": "sample-bundle-index-ui",
+      "stdin": "{\"requests\":[{\"path\":\"/\",\"response_headers\":[\"content-type\",\"x-content-type-options\",\"cache-control\"]}]}",
+      "timeout_ms": 10000,
+      "expected_exit_code": 0,
+      "baseline": {
+        "argv": [
+          "go-anything",
+          "probe-http",
+          "--",
+          "python3",
+          "fixtures/baseline_server.py",
+          "--root",
+          "fixtures/sample-bundle",
+          "--port",
+          "0"
+        ],
+        "inputs": [
+          "fixtures/baseline_server.py",
+          "static/index.html"
+        ]
+      },
+      "candidate": {
+        "argv": [
+          "go-anything",
+          "probe-http",
+          "--",
+          "./cli-forge-viewer",
+          "--root",
+          "fixtures/sample-bundle",
+          "--port",
+          "0"
+        ],
+        "inputs": [
+          "go.mod",
+          "main.go",
+          "server.go",
+          "static/index.html",
+          "cli-forge-viewer"
+        ]
+      }
+    },
+    {
+      "id": "artifact-traversal-rejection",
+      "stdin": "{\"requests\":[{\"path\":\"/artifacts/../manifest.json\",\"response_headers\":[\"content-type\"]},{\"path\":\"/artifacts/%2e%2e/manifest.json\",\"response_headers\":[\"content-type\"]},{\"path\":\"/artifacts/..%2fmanifest.json\",\"response_headers\":[\"content-type\"]},{\"path\":\"/artifacts/%252e%252e/manifest.json\",\"response_headers\":[\"content-type\"]},{\"path\":\"/artifacts/..%5cmanifest.json\",\"response_headers\":[\"content-type\"]},{\"path\":\"/artifacts/hello%00.txt\",\"response_headers\":[\"content-type\"]},{\"path\":\"/artifacts/\",\"response_headers\":[\"content-type\"]},{\"path\":\"/artifacts\",\"response_headers\":[\"content-type\"]}]}",
+      "timeout_ms": 10000,
+      "expected_exit_code": 0,
+      "baseline": {
+        "argv": [
+          "go-anything",
+          "probe-http",
+          "--",
+          "python3",
+          "fixtures/baseline_server.py",
+          "--root",
+          "fixtures/sample-bundle",
+          "--port",
+          "0"
+        ],
+        "inputs": [
+          "fixtures/baseline_server.py",
+          "fixtures/sample-bundle/manifest.json",
+          "fixtures/sample-bundle/artifacts/hello.txt"
+        ]
+      },
+      "candidate": {
+        "argv": [
+          "go-anything",
+          "probe-http",
+          "--",
+          "./cli-forge-viewer",
+          "--root",
+          "fixtures/sample-bundle",
+          "--port",
+          "0"
+        ],
+        "inputs": [
+          "go.mod",
+          "main.go",
+          "server.go",
+          "cli-forge-viewer",
+          "fixtures/sample-bundle/manifest.json",
+          "fixtures/sample-bundle/artifacts/hello.txt"
+        ]
+      }
+    },
+    {
+      "id": "live-session-trajectory",
+      "stdin": "{\"requests\":[{\"path\":\"/api/manifest\",\"response_headers\":[\"content-type\"]},{\"path\":\"/api/summary\",\"response_headers\":[\"content-type\"]},{\"path\":\"/api/trajectory\",\"response_headers\":[\"content-type\"]},{\"path\":\"/artifacts/nested/step1.txt\",\"response_headers\":[\"content-type\"]},{\"path\":\"/artifacts/nested\",\"response_headers\":[\"content-type\"]}]}",
+      "timeout_ms": 10000,
+      "expected_exit_code": 0,
+      "baseline": {
+        "argv": [
+          "go-anything",
+          "probe-http",
+          "--",
+          "python3",
+          "fixtures/baseline_server.py",
+          "--root",
+          "fixtures/live-session",
+          "--port",
+          "0"
+        ],
+        "inputs": [
+          "fixtures/baseline_server.py",
+          "fixtures/live-session/manifest.json",
+          "fixtures/live-session/summary.json",
+          "fixtures/live-session/trajectory.json",
+          "fixtures/live-session/artifacts/nested/step1.txt"
+        ]
+      },
+      "candidate": {
+        "argv": [
+          "go-anything",
+          "probe-http",
+          "--",
+          "./cli-forge-viewer",
+          "--root",
+          "fixtures/live-session",
+          "--port",
+          "0"
+        ],
+        "inputs": [
+          "go.mod",
+          "main.go",
+          "server.go",
+          "cli-forge-viewer",
+          "fixtures/live-session/manifest.json",
+          "fixtures/live-session/summary.json",
+          "fixtures/live-session/trajectory.json",
+          "fixtures/live-session/artifacts/nested/step1.txt"
+        ]
+      }
+    },
+    {
+      "id": "empty-bundle-missing-json",
+      "stdin": "{\"requests\":[{\"path\":\"/healthz\",\"response_headers\":[\"content-type\"]},{\"path\":\"/api/manifest\",\"response_headers\":[\"content-type\"]},{\"path\":\"/api/summary\",\"response_headers\":[\"content-type\"]},{\"path\":\"/api/trajectory\",\"response_headers\":[\"content-type\"]},{\"path\":\"/artifacts/hello.txt\",\"response_headers\":[\"content-type\"]}]}",
+      "timeout_ms": 10000,
+      "expected_exit_code": 0,
+      "baseline": {
+        "argv": [
+          "go-anything",
+          "probe-http",
+          "--",
+          "python3",
+          "fixtures/baseline_server.py",
+          "--root",
+          "fixtures/empty-bundle",
+          "--port",
+          "0"
+        ],
+        "inputs": [
+          "fixtures/baseline_server.py",
+          "fixtures/empty-bundle/.gitkeep"
+        ]
+      },
+      "candidate": {
+        "argv": [
+          "go-anything",
+          "probe-http",
+          "--",
+          "./cli-forge-viewer",
+          "--root",
+          "fixtures/empty-bundle",
+          "--port",
+          "0"
+        ],
+        "inputs": [
+          "go.mod",
+          "main.go",
+          "server.go",
+          "cli-forge-viewer",
+          "fixtures/empty-bundle/.gitkeep"
+        ]
+      }
+    }
+  ]
+}

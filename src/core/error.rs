@@ -303,8 +303,30 @@ fn extract_subcommand_path(raw_args: &[String]) -> Vec<String> {
         "config",
         "validate-path",
         "audit",
+        "mcp",
+        "openapi",
+        "app",
+        "preview",
+        "matrix",
     ];
-    const SUB_COMMANDS: &[&str] = &["render", "path", "list", "get", "set", "list-rules", "run"];
+    const SUB_COMMANDS: &[&str] = &[
+        "render",
+        "path",
+        "list",
+        "get",
+        "set",
+        "list-rules",
+        "run",
+        "register",
+        "tools",
+        "call",
+        "daemon",
+        "inspect",
+        "validate",
+        "capture",
+        "can",
+        "preflight",
+    ];
 
     let mut path = Vec::new();
     let mut skip_next = false;

@@ -1,0 +1,1 @@
+{"dry_run":true,"app":"svg-exporter","command":"export","binary":"inkscape","argv":["doc.svg","--export-type=png","--export-filename=out.png"],"no_shell":true,"timeout_ms":15000,"verify_output":{"param":"output","expected_magic":"png"},"planned_actions":[{"op":"process.exec_direct","binary":"inkscape","argv":["doc.svg","--export-type=png","--export-filename=out.png"]}]}
