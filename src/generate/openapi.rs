@@ -17,12 +17,21 @@ pub(super) fn resolve(root: &Value, node: &Value, depth: u8, left: &mut usize) -
             .pointer(&pointer[1..])
             .context("unresolved local reference")?;
         ensure!(
-            node.as_object().is_some_and(|o| o
-                .keys()
-                .all(|k| matches!(k.as_str(), "$ref" | "description" | "summary"))),
+            node.as_object().is_some_and(|o| o.keys().all(|k| matches!(
+                k.as_str(),
+                "$ref" | "description" | "summary" | "default" | "title"
+            ))),
             "unsupported $ref siblings"
         );
-        return resolve(root, target, depth + 1, left);
+        let mut resolved = resolve(root, target, depth + 1, left)?;
+        if let Some(obj) = resolved.as_object_mut() {
+            for field in ["default", "title", "description"] {
+                if let Some(annotation) = node.get(field) {
+                    obj.insert(field.to_string(), annotation.clone());
+                }
+            }
+        }
+        return Ok(resolved);
     }
     match node {
         Value::Array(a) => Ok(Value::Array(

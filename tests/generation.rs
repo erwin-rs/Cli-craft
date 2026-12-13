@@ -168,3 +168,44 @@ fn manifest_and_help_discovery() {
     let r = run(dir, &["generate", "--cli", "git"], true);
     assert!(r["command_count"].as_u64().unwrap() > 2);
 }
+
+#[test]
+fn app_converts_legacy_scalar_defaults() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let app = json!({"binary":"echo","commands":{"render":{"argv":["--size={size}","--color={color}"],"params":{"size":{"type":"integer","default":"1200"},"color":{"type":"boolean","default":"false"}}}}});
+    fs::write(dir.join("app.json"), app.to_string()).unwrap();
+    run(
+        dir,
+        &["generate", "--app", "app.json", "--name", "render-cli"],
+        true,
+    );
+    let catalog: Value = serde_json::from_slice(
+        &fs::read(dir.join("cli-projects/render-cli/commands.json")).unwrap(),
+    )
+    .unwrap();
+    let cmd = &catalog["commands"][0];
+    assert_eq!(cmd["defaults"], json!({"size":1200,"color":false}));
+    assert_eq!(cmd["input_schema"]["properties"]["color"]["default"], false);
+}
+
+#[test]
+fn discovers_stderr_help_and_bare_subcommands() {
+    use std::os::unix::fs::PermissionsExt;
+    let t = tempfile::tempdir().unwrap();
+    let binary = t.path().join("sample");
+    fs::write(&binary,"#!/bin/sh\nprintf 'CORE COMMANDS\\n  issue:  Work with issues\\n  build\\n  help\\nFLAGS\\n  --json\\n' >&2\n").unwrap();
+    fs::set_permissions(&binary, fs::Permissions::from_mode(0o700)).unwrap();
+    let out = run(
+        t.path(),
+        &[
+            "generate",
+            "--cli",
+            binary.to_str().unwrap(),
+            "--name",
+            "test-client",
+        ],
+        true,
+    );
+    assert_eq!(out["command_count"], 4);
+}

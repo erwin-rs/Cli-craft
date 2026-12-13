@@ -102,6 +102,7 @@ pub(super) fn mcp(source: &str) -> Result<Value> {
     let tools = mcp::client::fetch_tools_list(&profile)
         .map_err(|e| anyhow::anyhow!("MCP discovery failed ({})", e.code))?;
     let mut commands = vec![];
+    let mut names = BTreeSet::new();
     for tool in tools {
         let name = tool["name"].as_str().context("missing tool name")?;
         let input = tool.get("inputSchema").context("missing inputSchema")?;
@@ -110,7 +111,17 @@ pub(super) fn mcp(source: &str) -> Result<Value> {
         if let Some(o) = schema.as_object_mut() {
             o.entry("additionalProperties").or_insert(json!(false));
         }
-        commands.push(json!({"command":name.to_kebab_case(),"id":name,"summary":summary(&tool["description"]),"input_schema":schema,"destructive":tool["annotations"]["destructiveHint"]==true}));
+        let mut base = name.to_kebab_case();
+        if matches!(base.as_str(), "help" | "version" | "schema") {
+            base = format!("tool-{base}");
+        }
+        let mut command = base.clone();
+        let mut suffix = 2;
+        while !names.insert(command.clone()) {
+            command = format!("{base}-{suffix}");
+            suffix += 1;
+        }
+        commands.push(json!({"command":command,"id":name,"summary":summary(&tool["description"]),"input_schema":schema,"destructive":tool["annotations"]["destructiveHint"]==true}));
     }
     Ok(json!({"backend":"mcp","profile":profile,"commands":commands}))
 }
@@ -155,7 +166,21 @@ pub(super) fn app(doc: Value) -> Result<Value> {
                     Some("string" | "boolean" | "integer" | "number" | "array" | "object") => {}
                     _ => bail!("unsupported app parameter type"),
                 }
-                if let Some(default) = props.get("default") {
+                if let Some(default) = props.get_mut("default") {
+                    if matches!(p["type"].as_str(), Some("number" | "integer" | "boolean"))
+                        && let Some(raw) = default.as_str()
+                    {
+                        *default = serde_json::from_str(raw).context("invalid scalar default")?;
+                    }
+                    match p["type"].as_str() {
+                        Some("number") => ensure!(default.is_number(), "invalid number default"),
+                        Some("integer") => ensure!(
+                            default.is_i64() || default.is_u64(),
+                            "invalid integer default"
+                        ),
+                        Some("boolean") => ensure!(default.is_boolean(), "invalid boolean default"),
+                        _ => {}
+                    }
                     defaults[key] = default.clone();
                 }
                 properties[key] = field;
@@ -192,7 +217,7 @@ pub(super) fn cli(source: &str) -> Result<Value> {
     let binary = executable(source)?;
     let dir = tempfile::tempdir()?;
     let result = Command::new("timeout")
-        .args(["-k", "1", "--", "5"])
+        .args(["-k", "1", "--", "20"])
         .arg(&binary)
         .arg("--help")
         .current_dir(dir.path())
@@ -205,7 +230,16 @@ pub(super) fn cli(source: &str) -> Result<Value> {
         result.status.success(),
         "--help probe failed, supply a reviewed --app manifest"
     );
-    let help = String::from_utf8_lossy(&result.stdout);
+    let help = String::from_utf8_lossy(if result.stdout.iter().all(u8::is_ascii_whitespace) {
+        &result.stderr
+    } else {
+        &result.stdout
+    });
+    let basename = Path::new(&binary)
+        .file_name()
+        .and_then(|b| b.to_str())
+        .unwrap_or("");
+    let prefix = format!("{basename} ");
     let mut commands = vec![];
     let mut section = false;
     let mut push = |cmd: &str, description: &str, args: Vec<&str>| {
@@ -216,23 +250,54 @@ pub(super) fn cli(source: &str) -> Result<Value> {
     let mut seen = BTreeSet::new();
     for line in help.lines().take(3000) {
         let text = line.trim();
-        if !line.starts_with(char::is_whitespace) {
-            section = (Path::new(&binary)
-                .file_name()
-                .is_some_and(|name| name == "git")
-                && !text.starts_with("usage:")
-                && !text.starts_with("See "))
-                || matches!(
-                    text.to_lowercase().as_str(),
-                    "commands:"
-                        | "available commands:"
-                        | "subcommands:"
-                        | "common commands:"
-                        | "main commands:"
-                );
-        } else if section
-            && let Some((name, desc)) = text.split_once(char::is_whitespace)
-            && valid_name(name)
+        let heading = text.trim_end_matches(':').to_ascii_lowercase();
+        if line.starts_with('╭') {
+            section = text.contains(" Commands ");
+            continue;
+        }
+        let candidate = if let Some(usage) = line
+            .strip_prefix(&prefix)
+            .or_else(|| line.strip_prefix(&format!("  {prefix}")))
+        {
+            usage.trim_start()
+        } else if section && line.starts_with("│ ") && !line.starts_with("│  ") {
+            text.trim_matches('│').trim()
+        } else if line.starts_with('│') {
+            continue;
+        } else if !line.starts_with(char::is_whitespace) {
+            section =
+                (basename == "git" && !text.starts_with("usage:") && !text.starts_with("See "))
+                    || matches!(
+                        heading.as_str(),
+                        "commands"
+                            | "subcommands"
+                            | "available commands"
+                            | "common commands"
+                            | "main commands"
+                    )
+                    || (text == text.to_ascii_uppercase() && text.ends_with(" COMMANDS"))
+                    || (matches!(basename, "hyperframes" | "vercel")
+                        && text.ends_with(':')
+                        && !matches!(heading.as_str(), "examples" | "global options" | "options"));
+            continue;
+        } else if section && line.starts_with("  ") && !line.starts_with("     ") {
+            text
+        } else {
+            continue;
+        };
+        let (first, desc) = candidate
+            .split_once(char::is_whitespace)
+            .unwrap_or((candidate, ""));
+        let name = first
+            .trim_end_matches(':')
+            .split('|')
+            .next()
+            .unwrap_or_default();
+        if !name.is_empty()
+            && name.starts_with(|c: char| c.is_ascii_lowercase())
+            && name
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
             && !matches!(name, "help" | "version" | "schema" | "run" | "backend-help")
             && seen.insert(name)
         {
