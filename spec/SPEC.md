@@ -1,6 +1,6 @@
-# cli-craft (v1.0 — Full 4-Milestone Agent-First CLI Engine)
+# Cli-craft 0.2.0
 
-`cli-craft` is a single-binary, Rust-native **Agent-First CLI** runtime, 4-level Single-Source-of-Truth introspection system, automated conformance auditor (`G1`–`G8` + `T01`–`T20`), dynamic MCP/OpenAPI/App bridge with persistent Unix-socket (`0700`) session daemon, `preview-bundle/v1` protocol engine, and multi-CLI Capability Matrix router — engineered to the **2026 Agent-First CLI Standard (Gold Tier: `>=95/100`, `8/8` Hard Gates PASS, `<5 ms` cold-start, zero `unsafe`, zero telemetry)**.
+The primary deliverable is an independently buildable Rust CLI in a new source directory and an optional executable outside the generator. The original service, program or SDK remains the backend. The existing bridge, preview, routing and audit commands are retained for compatibility.
 
 An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-anything`) may accompany the core Rust binary for human browser inspection of `preview-bundle/v1` directories without touching the core CLI hot path.
 
@@ -20,10 +20,10 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 - `-q`, `--quiet`: Suppress non-essential `stderr` diagnostics.
 - `-v`, `--verbose`: Emit structured diagnostic events strictly to `stderr` (never `stdout`).
 - `-h`, `--help`: Concise Level-1 help with examples (`exit 0`). Never hijacked by any subcommand.
-- `-V`, `--version`: Print `cli-craft 0.1.0` (or structured JSON when combined with `--json`).
+- `-V`, `--version`: Print `cli-craft 0.2.0` (or structured JSON when combined with `--json`).
 - `--describe`: Shortcut on any command equivalent to `cli-craft schema <cmd>`.
 
-### Subcommands (23 Compiled Commands Across 4 Milestones)
+### Subcommands (25 compiled commands)
 
 #### Milestone 1 — Core Runtime, Introspection & Conformance Auditor (10 commands)
 1. `version` — Emit version and contract metadata (`name`, `version`, `schema_version`, `standard`, `milestones`).
@@ -37,7 +37,7 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 9. `audit list-rules [--kind <all|gate|criterion>] [--search <Q>]` — 33 normative 2026 standard rules (`8` Gates + `25` Criteria = `100` pts).
 10. `audit run --bin <BIN> [--runs <N>] [--timeout-ms <N>] [--report-only]` — Isolated sandbox `G1`–`G8` black-box conformance runner.
 
-#### Milestone 2 — Dynamic MCP-to-CLI Compiler & Persistent Unix Socket Daemon (5 commands)
+#### Milestone 2 — MCP client & Persistent Unix Socket Daemon (5 commands)
 11. `mcp register --name <NAME> --transport <stdio|http> [--command <CMD>] [--args <CSV>] [--url <URL>] [--header-env <H=ENV>] [--idle-secs <N>]` — Register an MCP server profile atomically under `$XDG_CONFIG_HOME/cli-craft/mcp_servers.json` (`0600`). Stores env-var names only (never raw secrets).
 12. `mcp list [--search <Q>]` — Paginated list of registered MCP servers and active daemon status.
 13. `mcp tools --server <NAME> [--refresh] [--search <Q>]` — Dynamically discover tools via JSON-RPC 2.0 (`tools/list`) over the persistent Unix socket (`0700`) daemon, cache schemas in `$XDG_CACHE_HOME/cli-craft/mcp/`, and emit token-savings telemetry.
@@ -55,6 +55,13 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 21. `preview inspect --target <DIR>` — Read-only, agent-cheap inspection returning compact `trajectory_summary` and verified artifact metadata.
 22. `matrix can --registry <FILE> --query <INTENT> [--offline]` — Semantic intent-to-provider routing checking real local binary/env availability.
 23. `matrix preflight --registry <FILE> [--matrix <NAME>] [--offline] [--report-only]` — Audit environment capability coverage; exits `0` when all capabilities are covered and `3` (`VALIDATION_OR_PARTIAL`) when gaps remain.
+
+#### Milestone 5 — Independent generation and evidence
+
+24. `generate` accepts one source, writes a new package under ~/cli-projects/NAME or --output, embeds only the selected integration, its contract and any designated adapter, and emits a per-tool skill and coverage report. --check runs release contract tests and smoke checks. --verify runs inventory checks before installation. --strict requires a passing check per inventory entry. --install creates a new executable in ~/.local/bin or --bin-dir. Existing projects and executables must survive unchanged. --dry-run never probes or writes.
+25. `research` creates a private evidence workspace. Observe actual responses, summarize shapes by route and status, and draft operations from successes before reading --docs. Track unobserved declarations and failed-only requests separately. Optional local REA providers report candidates for agent review. Unknown coverage remains unknown.
+
+See [generation contract](../guides/generation.md) and [acceptance tests](../tests/TEST.md). The original flags below apply to the generator. Generated clients have their own interface and do not require a Cli-craft installation, configuration, daemon or source file at runtime.
 
 ### Environment Variables Honored
 - `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME`, `XDG_RUNTIME_DIR`
@@ -91,6 +98,4 @@ No raw stack traces, panics, or unredacted secrets are ever emitted.
 
 ## Open questions
 
-- [x] Primary language and build harness: 100% Rust Core built spec-first with `rust-anything`; optional decoupled Go HTTP preview viewer (`viewer-go/`) verified with `go-anything`.
-- [x] Project and binary name: `cli-craft` in standalone public repository `/home/fede/Proyectos/cli-craft`.
-- [x] Complete v1.0 roadmap: M1 Core + Introspection + Auditor, M2 Dynamic MCP + Unix Socket Daemon, M3 OpenAPI 3.x + App Manifests, M4 Preview Protocol + Capability Matrix, followed by Phase 5 GitHub + Docs + GitHub Pages publication.
+- [x] Linux, Rust and Cargo are the reference build environment. Coverage applies to the reviewed inventory and named backend version.

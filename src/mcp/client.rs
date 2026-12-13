@@ -567,6 +567,7 @@ impl HttpMcpClient {
         let (headers, secrets) = resolve_header_env(header_env)?;
         let config = Agent::config_builder()
             .timeout_global(Some(timeout))
+            .max_redirects(0)
             .http_status_as_error(false)
             .build();
         let agent: Agent = config.into();
@@ -1203,6 +1204,7 @@ for line in sys.stdin:
         let url = format!("http://{addr}/mcp");
         let config = Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(5)))
+            .max_redirects(0)
             .http_status_as_error(false)
             .build();
         let mut client = HttpMcpClient {

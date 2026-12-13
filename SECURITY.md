@@ -1,40 +1,13 @@
-# Política de Seguridad de Cli-craft
+# Security and trust boundaries
 
-La seguridad es una pieza central de **Cli-craft**. Cuando una inteligencia artificial opera en una computadora, una sola entrada mal armada puede causar daño si el programa no tiene frenos firmes.
+Cli-craft 0.2 targets Linux. It runs with the permissions of the caller. Use a disposable workspace, test accounts and the minimum required permissions. Run untrusted programs only in a separate environment intended for that purpose.
 
----
+- `generate --cli` executes a help probe. MCP discovery starts the configured program or contacts the named service. The audit command also executes its target. A temporary working directory does not isolate a process from the operating system.
+- Inspect descriptors, arguments, schemas, repositories, adapter scripts, build directories and verification cases before use. A manifest can run an interpreter. The absence of shell interpolation does not make a malicious program safe.
+- The research command fetches only explicit GET paths when requested. It can invoke REA on a selected local artifact. Raw REA evidence can contain code, paths, personal records and secrets. Keep the study folder private. Do not commit it. Response field names can also carry identifiers.
+- Never put credentials in command arguments, descriptions, defaults, profile arguments, example responses or inventories. Prefer inherited environment variables and dedicated test accounts. Commands may be visible to other processes. Review all generated files before publishing. Redaction of common structured keys cannot detect arbitrary secrets in free text.
+- Review the server URL and TLS settings before using authentication. Do not send production credentials to test hosts. A generated MCP executable retains the configured server location, command and environment variable names.
+- Only run checks in a permitted environment. Verification executes declared operations with real effects. The --yes guard covers operations marked destructive. Missing or inaccurate annotations and passthrough arguments cannot be classified automatically.
+- Generation uses a staging directory and publishes without overwriting existing destinations. Generated commands may change data through their original backend. Keep backups. The integration cannot guarantee rollback of external actions.
 
-## Cómo te protege Cli-craft por diseño
-
-1. **Memoria segura en Rust (`#![forbid(unsafe_code)]`):** el binario principal prohíbe bloques `unsafe` en tiempo de compilación.
-2. **Escudo contra escape de carpetas (Gate `G7`):** `validate-path` y todos los comandos que leen o escriben archivos rechazan rutas con `..`, caracteres de control (`< 0x20`), escapes fuera de la raíz (`ROOT_ESCAPE`), doble codificación (`%`) y trucos con `?` o `#`.
-3. **Prohibición estricta de `shell=True` (Gate `G7`):** `app validate` y `app run` rechazan cualquier manifiesto que intente abrir un shell (`sh -c`, `shell: true`). Solo permiten listas cerradas de argumentos directos (`argv[]`), con `timeout` obligatorio y verificación real de encabezados binarios (*magic bytes*).
-4. **Higiene absoluta de secretos (Gate `G4`):** las contraseñas y tokens no se guardan en texto plano dentro de perfiles MCP ni se imprimen en `stdout` o `stderr`. La autenticación se lee por variables de entorno y se oculta automáticamente en salidas de diagnóstico.
-5. **Daemon MCP privado (`0700`):** el socket Unix del daemon de sesiones se crea dentro del directorio de runtime con permisos exclusivos del usuario (`0700`), evitando acceso de otros usuarios locales.
-6. **Simulación antes de actuar (`--dry-run`):** los comandos con efectos secundarios permiten ver el plan exacto en JSON antes de tocar archivos o enviar solicitudes HTTP.
-7. **Visor Go confinado a `127.0.0.1`:** `cli-craft-viewer` escucha solo en loopback local (`127.0.0.1`), aplica `X-Content-Type-Options: nosniff` y `Cache-Control: no-store`, valida symlinks con `EvalSymlinks` y bloquea intentos de traversal en la ruta cruda antes de normalizar el pedido HTTP.
-8. **Cero telemetría:** Cli-craft no llama a servidores externos por su cuenta y respeta `DO_NOT_TRACK=1`.
-
----
-
-## Versiones soportadas
-
-| Versión | Estado de soporte de seguridad |
-|---|---|
-| `0.1.x` (`main`) | Soportada activamente |
-
----
-
-## Cómo reportar una vulnerabilidad
-
-Si encontrás un fallo de seguridad:
-
-1. **No abras un Issue público** con los detalles para explotarlo.
-2. Usá la función **Security Advisories (Report a vulnerability)** del repositorio en GitHub:  
-   `https://github.com/fedeclavero/Cli-craft/security/advisories/new`
-3. Incluí en tu reporte:
-   - Qué comando y versión usaste (`cli-craft --version --json`).
-   - Los pasos mínimos para reproducir el problema.
-   - Qué esperabas que pasara y qué pasó realmente.
-
-Responderemos lo antes posible para confirmar el problema, publicar un parche verificado con tests y dar crédito si así lo deseás.
+Report sensitive findings privately via [GitHub Security Advisories](https://github.com/fedeclavero/Cli-craft/security/advisories/new). Include the affected version, a sanitized reproduction and the expected outcome. Do not post secrets or private evidence in public issues.

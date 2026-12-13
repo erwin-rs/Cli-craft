@@ -1,20 +1,9 @@
 const choices = document.querySelector('.choices');
 const examples = [...choices.querySelectorAll('button')];
 const formats = document.querySelector('.format');
-const options = formats.querySelectorAll('button');
+
 const bytes = document.querySelector('#bytes');
 let active;
-
-function showFormat(format) {
-  const output = active.querySelector(`[data-format="${format}"]`);
-  active.querySelectorAll('pre').forEach(pre => pre.hidden = pre !== output);
-  active.querySelector('.command span').textContent = format;
-  for (const button of options) {
-    button.setAttribute('aria-pressed', button.textContent.toLowerCase() === format);
-  }
-  // The CLI terminates stdout with a newline, omitted in the HTML.
-  bytes.textContent = new TextEncoder().encode(output.textContent + '\n').length + ' bytes';
-}
 
 function showExample(selected) {
   for (const button of examples) {
@@ -23,15 +12,11 @@ function showExample(selected) {
     article.hidden = button !== selected;
     if (!article.hidden) active = article;
   }
-  formats.querySelector('[role="group"]').hidden = active.querySelectorAll('pre').length === 1;
-  showFormat(active.querySelector('.command span').textContent);
+  bytes.textContent = new TextEncoder().encode(active.querySelector('pre').textContent + '\n').length + ' bytes';
 }
 
 for (const button of examples) {
   button.addEventListener('click', () => showExample(button));
-}
-for (const button of options) {
-  button.addEventListener('click', () => showFormat(button.textContent.toLowerCase()));
 }
 showExample(examples[0]);
 choices.hidden = formats.hidden = false;
@@ -43,9 +28,12 @@ for (const button of document.querySelectorAll('.copy')) {
   button.addEventListener('click', async () => {
     const code = button.dataset.source
       ? document.getElementById(button.dataset.source)
-      : active.querySelector('.command code');
+      : active;
     try {
-      await navigator.clipboard.writeText(code.textContent);
+      const content = code === active
+        ? [...active.querySelectorAll('.command code')].map(node => node.textContent).join(' &&\n')
+        : code.textContent;
+      await navigator.clipboard.writeText(content);
       statusMessage.textContent = code.id === 'setup-prompt' ? 'Prompt copied' : 'Copied to clipboard';
     } catch {
       const range = document.createRange();
@@ -62,7 +50,7 @@ for (const button of document.querySelectorAll('.copy')) {
 // Keep links to sections from the original site working.
 const previousSections = {
   terminal: 'examples', simulador: 'examples', instalar: 'install',
-  gates: 'rules', arquitectura: 'faq', facil: 'main', 'contenido-principal': 'main'
+  gates: 'workflow', rules: 'workflow', schema: 'openapi', arquitectura: 'workflow', facil: 'main', 'contenido-principal': 'main'
 };
 function followSection() {
   const id = location.hash.slice(1);

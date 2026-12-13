@@ -1,1 +1,1 @@
-{"dry_run":true,"output":"out/SKILL.md","command_count":23,"planned_actions":[{"op":"file.write_atomic","path":"out/SKILL.md"}]}
+{"dry_run":true,"output":"out/SKILL.md","command_count":25,"planned_actions":[{"op":"file.write_atomic","path":"out/SKILL.md"}]}

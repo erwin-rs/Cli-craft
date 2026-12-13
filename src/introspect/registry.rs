@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use crate::core::error::AppError;
 
 const JSON_SCHEMA_DRAFT_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
-const COMMAND_COUNT: usize = 23;
+const COMMAND_COUNT: usize = 25;
 
 pub const SCHEMA_LIST_ALLOWED_FIELDS: &[&str] = &[
     "command",
@@ -47,6 +47,28 @@ pub fn all_command_specs() -> Vec<Value> {
         spec_preview_inspect(),
         spec_matrix_can(),
         spec_matrix_preflight(),
+        json!({
+            "$schema": JSON_SCHEMA_DRAFT_2020_12, "command":"generate",
+            "summary":"Generate a standalone Rust CLI project, test and install it.",
+            "annotations":{"read_only":false,"destructive":false,"idempotent":false,"requires_network":false},
+            "input_schema":{"type":"object","additionalProperties":false,
+              "properties":{"target":{"type":"string"},"from":{"enum":["openapi","mcp","app","cli","repo"]},"source":{"type":"string"},"openapi":{"type":"string"},"mcp":{"type":"string"},"cli":{"type":"string"},"app":{"type":"string"},"name":{"type":"string"},"output":{"type":"string"},"check":{"type":"boolean"},"install":{"type":"boolean"},"bin_dir":{"type":"string"},"adapter":{"type":"string"},"evidence":{"type":"string"},"inventory":{"type":"string"},"script":{"type":"string"},"verify":{"type":"boolean"},"strict":{"type":"boolean"}},
+              "oneOf":[{"required":["target"]},{"required":["from","source"]},{"required":["openapi"]},{"required":["mcp"]},{"required":["cli"]},{"required":["app"]}],
+              "dependentRequired":{"bin_dir":["install"],"verify":["inventory"],"strict":["verify"],"from":["source"],"source":["from"]}},
+            "output_schema":{"type":"object","required":["name","project","checked","dry_run"]},
+            "exit_codes":{"0":"ok","2":"usage","3":"generation failed"},
+            "input_examples":["cli-craft generate --openapi examples/petstore.json --name petstore --install"],
+            "next_actions":["cli-craft generate --help"]
+        }),
+        json!({
+            "$schema": JSON_SCHEMA_DRAFT_2020_12,"command":"research","summary":"Observe responses, analyze local artifacts with REA and compare documentation.",
+            "annotations":{"read_only":false,"destructive":false,"idempotent":false,"requires_network":false},
+            "input_schema":{"type":"object","required":["target","output"],"additionalProperties":false,
+            "properties":{"target":{"type":"string"},"output":{"type":"string"},"observations":{"type":"string"},"docs":{"type":"string"},"get":{"type":"array","items":{"type":"string"}},"auth_env":{"type":"string"},"rea":{"enum":["javascript","contract","desktop"]}}},
+            "output_schema":{"type":"object"},"exit_codes":{"0":"ok","2":"usage","3":"research failed"},
+            "input_examples":["cli-craft research examples/scoreboard --rea javascript --output study"],
+            "next_actions":["cli-craft generate --help"]
+        }),
     ]
 }
 
@@ -275,7 +297,7 @@ fn spec_skill_render() -> Value {
                 "max_tokens": {
                     "type": "integer",
                     "minimum": 1,
-                    "default": 1200,
+                    "default": 2400,
                     "description": "Approximate token budget (chars/4) for generated SKILL.md"
                 },
                 "dry_run": {
@@ -1049,9 +1071,9 @@ mod tests {
     use crate::core::error::ExitCode;
 
     #[test]
-    fn registry_contains_exact_twenty_three_commands() {
+    fn registry_contains_exact_twenty_five_commands() {
         let specs = all_command_specs();
-        assert_eq!(command_count(), 23);
+        assert_eq!(command_count(), 25);
         assert_eq!(specs.len(), command_count());
 
         let names: Vec<&str> = specs
@@ -1084,6 +1106,8 @@ mod tests {
                 "preview.inspect",
                 "matrix.can",
                 "matrix.preflight",
+                "generate",
+                "research",
             ]
         );
     }
@@ -1115,7 +1139,7 @@ mod tests {
     #[test]
     fn list_command_summaries_filters_case_insensitively() {
         let all = list_command_summaries(None);
-        assert_eq!(all.len(), 23);
+        assert_eq!(all.len(), 25);
 
         let config_only = list_command_summaries(Some("config."));
         assert_eq!(config_only.len(), 4);

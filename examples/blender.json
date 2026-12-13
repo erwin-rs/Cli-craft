@@ -1,0 +1,182 @@
+{
+  "name": "blender",
+  "binary": "blender",
+  "timeout_ms": 180000,
+  "commands": {
+    "scene create": {
+      "summary": "Save a new factory scene with camera, cube and light",
+      "argv": [
+        "--background",
+        "--factory-startup",
+        "--disable-autoexec",
+        "--python-exit-code",
+        "1"
+      ],
+      "params": {
+        "output": {
+          "type": "path",
+          "required": true,
+          "pattern": "\\.blend$"
+        }
+      },
+      "verify_output": {
+        "param": "output",
+        "expected_magic": "blend"
+      }
+    },
+    "scene inspect": {
+      "summary": "List objects and materials in a scene",
+      "argv": [
+        "--background",
+        "--factory-startup",
+        "--disable-autoexec",
+        "--python-exit-code",
+        "1"
+      ],
+      "params": {
+        "input": {
+          "type": "path",
+          "required": true
+        }
+      }
+    },
+    "object add": {
+      "summary": "Add a mesh to a scene and save a new file",
+      "argv": [
+        "--background",
+        "--factory-startup",
+        "--disable-autoexec",
+        "--python-exit-code",
+        "1"
+      ],
+      "params": {
+        "input": {
+          "type": "path",
+          "required": true
+        },
+        "output": {
+          "type": "path",
+          "required": true,
+          "pattern": "\\.blend$"
+        },
+        "name": {
+          "type": "string",
+          "required": true,
+          "minLength": 1
+        },
+        "shape": {
+          "type": "enum",
+          "allowed": [
+            "cube",
+            "sphere",
+            "plane",
+            "cylinder"
+          ],
+          "required": true
+        },
+        "x": {
+          "type": "number"
+        },
+        "y": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        }
+      },
+      "verify_output": {
+        "param": "output",
+        "expected_magic": "blend"
+      }
+    },
+    "material create": {
+      "summary": "Assign an RGB material to a mesh and save a new file",
+      "argv": [
+        "--background",
+        "--factory-startup",
+        "--disable-autoexec",
+        "--python-exit-code",
+        "1"
+      ],
+      "params": {
+        "input": {
+          "type": "path",
+          "required": true
+        },
+        "output": {
+          "type": "path",
+          "required": true,
+          "pattern": "\\.blend$"
+        },
+        "name": {
+          "type": "string",
+          "required": true,
+          "minLength": 1
+        },
+        "object": {
+          "type": "string",
+          "required": true
+        },
+        "r": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "g": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "b": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        }
+      },
+      "verify_output": {
+        "param": "output",
+        "expected_magic": "blend"
+      }
+    },
+    "render": {
+      "summary": "Render a PNG using Cycles on CPU",
+      "argv": [
+        "--background",
+        "--factory-startup",
+        "--disable-autoexec",
+        "--python-exit-code",
+        "1"
+      ],
+      "params": {
+        "input": {
+          "type": "path",
+          "required": true
+        },
+        "output": {
+          "type": "path",
+          "required": true,
+          "pattern": "\\.png$"
+        },
+        "width": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "height": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        },
+        "samples": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 4096
+        }
+      },
+      "verify_output": {
+        "param": "output",
+        "expected_magic": "png"
+      }
+    }
+  }
+}

@@ -1,0 +1,11 @@
+{
+  "name": "words",
+  "binary": "wc",
+  "commands": {
+    "count": {
+      "summary": "Count the words in a text file",
+      "argv": ["-w", "--", "{file}"],
+      "params": {"file": {"type": "path", "required": true}}
+    }
+  }
+}

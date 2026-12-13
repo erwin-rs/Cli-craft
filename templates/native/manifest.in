@@ -1,0 +1,23 @@
+[package]
+name = "craft-output-placeholder"
+version = "0.1.0"
+edition = "2024"
+license = "Apache-2.0"
+
+[workspace]
+
+[dependencies]
+serde_json = { version = "1", features = ["preserve_order"] }
+jsonschema = { version = "0.33", default-features = false }
+ureq = { version = "3", features = ["json"], optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+clap = { version = "4", optional = true }
+
+[features]
+default = ["network", "protocol"]
+network = ["dep:ureq"]
+protocol = ["network", "dep:serde", "dep:clap"]
+
+[profile.release]
+strip = true
+opt-level = "s"

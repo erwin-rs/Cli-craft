@@ -33,15 +33,19 @@ jobs:
         run: cargo fmt --check
 
       - name: Run Clippy lints
-        run: cargo clippy --all-targets -- -D warnings
+        run: cargo clippy --locked --all-targets -- -D warnings
 
       - name: Run Rust test suite
-        run: cargo test
+        run: cargo test --locked
 
       - name: Build release binary & run Gold conformance self-audit
         run: |
-          cargo build --release
+          cargo build --locked --release
           ./target/release/cli-craft audit run --bin ./target/release/cli-craft --runs 5 --json
+
+      - name: Generate, verify, install and isolate standalone clients
+        run: python3 tests/standalone.py ./target/release/cli-craft
+        timeout-minutes: 25
 
   viewer-go:
     name: Go Viewer (gofmt, vet, race tests)

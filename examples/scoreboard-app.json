@@ -1,0 +1,62 @@
+{
+  "name": "scoreboard",
+  "binary": "node",
+  "commands": {
+    "best": {
+      "summary": "Find the highest score",
+      "argv": [
+        "best"
+      ],
+      "params": {
+        "scores": {
+          "type": "array",
+          "required": true,
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "points"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "points": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    },
+    "leaderboard": {
+      "summary": "Rank all players",
+      "argv": [
+        "leaderboard"
+      ],
+      "params": {
+        "scores": {
+          "type": "array",
+          "required": true,
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "points"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "points": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

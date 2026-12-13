@@ -1,11 +1,15 @@
 ---
 name: cli-craft
-description: Agent-First CLI Runtime, 4-Level Introspection, XDG Config Store, Path Hardening, and 2026 Conformance Auditor.
+description: Generate standalone Rust CLIs from OpenAPI, MCP, applications and repositories.
 ---
 
 # cli-craft
 
-Single-binary Rust Agent-First CLI (`0.1.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
+Rust CLI generator (`0.2.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
+
+## Build workflow
+
+For a new target, first observe authorized behavior with research, then compare documentation. Read the generated AGENT.md. Record gaps and use REA for local artifacts when needed. Generate a standalone project and test from outside the project. Run cli-craft schema generate for options.
 
 ## Commands
 
@@ -34,6 +38,8 @@ Single-binary Rust Agent-First CLI (`0.1.0`, `agent-first-cli/2026`). Outputs co
 | `preview.inspect` | true | true | Inspect a preview-bundle/v1 directory or live session returning compact trajectory_summary metadata. |
 | `matrix.can` | true | true | Route a natural-language capability intent to available local, MCP, or OpenAPI providers. |
 | `matrix.preflight` | true | true | Audit environment capability coverage across a matrix registry, exiting 3 when gaps exist. |
+| `generate` | false | false | Generate a standalone Rust CLI project, test and install it. |
+| `research` | false | false | Observe responses, analyze local artifacts with REA and compare documentation. |
 
 ## Global Flags
 
@@ -85,4 +91,6 @@ cli-craft preview capture --app blender --recipe quick --artifact frame.png --dr
 cli-craft preview inspect --target ./bundle --json
 cli-craft matrix can --registry matrix.json --query 'audit cli' --json
 cli-craft matrix preflight --registry matrix.json --matrix media --json
+cli-craft generate --openapi examples/petstore.json --name petstore --install
+cli-craft research examples/scoreboard --rea javascript --output study
 ```

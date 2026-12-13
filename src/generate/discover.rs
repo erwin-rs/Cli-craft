@@ -1,0 +1,313 @@
+use super::*;
+use crate::{
+    core::storage::XdgPaths,
+    mcp::{self, McpServerProfile, McpTransport},
+};
+use std::process::{Command, Stdio};
+
+fn executable(s: &str) -> Result<String> {
+    ensure!(
+        !s.trim().is_empty() && !s.chars().any(char::is_control),
+        "invalid executable"
+    );
+    if s.contains('/') && !s.starts_with('/') {
+        return Ok(fs::canonicalize(s)?.to_string_lossy().into_owned());
+    }
+    Ok(s.to_string())
+}
+
+pub(super) fn mcp(source: &str) -> Result<Value> {
+    let path = Path::new(source);
+    let mut profile = if path.is_file() {
+        let mut doc = document(path)?;
+        if let Some(servers) = doc.get("mcpServers") {
+            let servers = servers.as_object().context("expected mcpServers object")?;
+            ensure!(servers.len() == 1, "supply exactly one MCP profile");
+            doc = servers.values().next().context("missing profile")?.clone();
+        }
+        let obj = doc.as_object_mut().context("invalid MCP profile")?;
+        ensure!(
+            obj.keys().all(|k| matches!(
+                k.as_str(),
+                "name" | "transport" | "command" | "args" | "url" | "header_env" | "idle_secs"
+            )),
+            "unknown profile keys. Use inherited environment and header_env names only"
+        );
+        let transport = if obj.contains_key("command") {
+            "stdio"
+        } else {
+            "http"
+        };
+        for (k, v) in [
+            ("name", json!("backend")),
+            ("idle_secs", json!(300)),
+            ("transport", json!(transport)),
+            ("args", json!([])),
+            ("header_env", json!({})),
+        ] {
+            obj.entry(k).or_insert(v);
+        }
+        serde_json::from_value::<McpServerProfile>(doc).context("invalid MCP profile fields")?
+    } else {
+        mcp::validate_server_name(source)
+            .map_err(|_| anyhow::anyhow!("invalid MCP profile name or missing file"))?;
+        mcp::load_server_profile(&XdgPaths::resolve(), source)
+            .map_err(|_| anyhow::anyhow!("MCP profile not registered"))?
+    };
+    for (k, v) in &profile.header_env {
+        ensure!(
+            k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                && !k.is_empty()
+                && mcp::validate_env_var_name(k, v).is_ok(),
+            "invalid header_env"
+        );
+    }
+    match profile.transport {
+        McpTransport::Stdio => {
+            ensure!(
+                profile.url.is_none() && profile.header_env.is_empty(),
+                "unexpected HTTP options"
+            );
+            profile.command = Some(executable(
+                profile
+                    .command
+                    .as_deref()
+                    .context("missing stdio command")?,
+            )?);
+            for arg in &mut profile.args {
+                if arg.starts_with("./") || arg.starts_with("../") {
+                    *arg = fs::canonicalize(&*arg)?.to_string_lossy().into_owned();
+                }
+                ensure!(
+                    !mcp::looks_like_raw_secret(arg)
+                        && !crate::core::security::is_secret_key(
+                            arg.split('=').next().unwrap_or("")
+                        )
+                        && !(arg.contains("://") && arg.contains(['@', '?'])),
+                    "use inherited environment for MCP secrets and simple arguments"
+                );
+            }
+        }
+        McpTransport::Http => {
+            let url = profile.url.as_deref().context("missing MCP URL")?;
+            ensure!(
+                profile.command.is_none()
+                    && profile.args.is_empty()
+                    && mcp::validate_http_url(url).is_ok()
+                    && !url.contains(['@', '?', '#']),
+                "invalid HTTP profile, supply credentials via header_env"
+            );
+        }
+    }
+    let tools = mcp::client::fetch_tools_list(&profile)
+        .map_err(|e| anyhow::anyhow!("MCP discovery failed ({})", e.code))?;
+    let mut commands = vec![];
+    for tool in tools {
+        let name = tool["name"].as_str().context("missing tool name")?;
+        let input = tool.get("inputSchema").context("missing inputSchema")?;
+        let mut schema = openapi::resolve(input, input, 0, &mut 50000)?;
+        ensure!(schema["type"] == "object", "expected MCP object schema");
+        if let Some(o) = schema.as_object_mut() {
+            o.entry("additionalProperties").or_insert(json!(false));
+        }
+        commands.push(json!({"command":name.to_kebab_case(),"id":name,"summary":summary(&tool["description"]),"input_schema":schema,"destructive":tool["annotations"]["destructiveHint"]==true}));
+    }
+    Ok(json!({"backend":"mcp","profile":profile,"commands":commands}))
+}
+
+pub(super) fn app(doc: Value) -> Result<Value> {
+    ensure!(
+        doc["shell"] != true && doc["no_shell"] != false,
+        "shell execution not supported"
+    );
+    let binary = executable(doc["binary"].as_str().context("missing app binary")?)?;
+    let mut commands = vec![];
+    for (name, spec) in doc["commands"].as_object().context("missing command map")? {
+        let mut properties = json!({});
+        let mut defaults = json!({});
+        let mut required = vec![];
+        let mut paths = vec![];
+        if let Some(params) = spec.get("params") {
+            for (key, p) in params.as_object().context("invalid params")? {
+                ensure!(
+                    !key.is_empty() && !key.contains(['{', '}']),
+                    "invalid placeholder name"
+                );
+                let mut field = p.clone();
+                let props = field.as_object_mut().context("invalid parameter")?;
+                if props.remove("required") == Some(json!(true)) {
+                    required.push(key);
+                }
+                match p["type"].as_str() {
+                    Some("path") => {
+                        paths.push(key);
+                        props.insert("type".into(), json!("string"));
+                    }
+                    Some("enum") => {
+                        ensure!(
+                            p["allowed"].as_array().is_some_and(|a| !a.is_empty()),
+                            "empty enum"
+                        );
+                        props.remove("allowed");
+                        props.insert("type".into(), json!("string"));
+                        props.insert("enum".into(), p["allowed"].clone());
+                    }
+                    Some("string" | "boolean" | "integer" | "number" | "array" | "object") => {}
+                    _ => bail!("unsupported app parameter type"),
+                }
+                if let Some(default) = props.get("default") {
+                    defaults[key] = default.clone();
+                }
+                properties[key] = field;
+            }
+        }
+        let argv = spec["argv"].as_array().context("missing argv")?;
+        ensure!(!argv.is_empty(), "empty argv");
+        for part in argv {
+            let template = part.as_str().context("argv entries must be strings")?;
+            for segment in template.split('{').skip(1) {
+                let (key, _) = segment
+                    .split_once('}')
+                    .context("unterminated placeholder")?;
+                ensure!(properties.get(key).is_some(), "undeclared parameter {key}");
+            }
+        }
+        let timeout = spec
+            .get("timeout_ms")
+            .or_else(|| doc.get("timeout_ms"))
+            .map_or(Some(15000), Value::as_u64)
+            .context("invalid timeout")?;
+        ensure!((1..=3600000).contains(&timeout), "invalid timeout");
+        let command = name
+            .split_whitespace()
+            .map(ToKebabCase::to_kebab_case)
+            .collect::<Vec<_>>()
+            .join(" ");
+        commands.push(json!({"command":command,"summary":summary(&spec["summary"]),"argv":argv,"defaults":defaults,"paths":paths,"timeout_ms":timeout,"verify_output":spec["verify_output"],"destructive":spec["destructive"]==true,"input_schema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}));
+    }
+    Ok(json!({"backend":"app","binary":binary,"commands":commands}))
+}
+
+pub(super) fn cli(source: &str) -> Result<Value> {
+    let binary = executable(source)?;
+    let dir = tempfile::tempdir()?;
+    let result = Command::new("timeout")
+        .args(["-k", "1", "--", "5"])
+        .arg(&binary)
+        .arg("--help")
+        .current_dir(dir.path())
+        .env("HOME", dir.path())
+        .env("NO_COLOR", "1")
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .output()?;
+    ensure!(
+        result.status.success(),
+        "--help probe failed, supply a reviewed --app manifest"
+    );
+    let help = String::from_utf8_lossy(&result.stdout);
+    let mut commands = vec![];
+    let mut section = false;
+    let mut push = |cmd: &str, description: &str, args: Vec<&str>| {
+        commands.push(json!({"command":cmd,"summary":description,"argv":args,"passthrough":true,"timeout_ms":30000,"input_schema":{"type":"object","properties":{},"additionalProperties":false}}));
+    };
+    push("run", "Forward arguments after --", vec![]);
+    push("backend-help", "Show original help", vec!["--help"]);
+    let mut seen = BTreeSet::new();
+    for line in help.lines().take(3000) {
+        let text = line.trim();
+        if !line.starts_with(char::is_whitespace) {
+            section = (Path::new(&binary)
+                .file_name()
+                .is_some_and(|name| name == "git")
+                && !text.starts_with("usage:")
+                && !text.starts_with("See "))
+                || matches!(
+                    text.to_lowercase().as_str(),
+                    "commands:"
+                        | "available commands:"
+                        | "subcommands:"
+                        | "common commands:"
+                        | "main commands:"
+                );
+        } else if section
+            && let Some((name, desc)) = text.split_once(char::is_whitespace)
+            && valid_name(name)
+            && !matches!(name, "help" | "version" | "schema" | "run" | "backend-help")
+            && seen.insert(name)
+        {
+            push(name, &summary(&json!(desc.trim())), vec![name]);
+        }
+    }
+    Ok(json!({"backend":"cli","commands":commands,"binary":binary}))
+}
+
+pub(super) fn repository(source: &str) -> Result<Value> {
+    let temp;
+    let path = if let Some(slug) = source.strip_prefix("https://github.com/") {
+        ensure!(
+            slug.trim_end_matches('/').split('/').count() == 2
+                && slug
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b"-./_".contains(&b))
+                && !slug.contains(".."),
+            "expected a GitHub owner/repository URL"
+        );
+        temp = tempfile::tempdir()?;
+        let dest = temp.path().join("source");
+        let status = Command::new("timeout")
+            .args(["120", "git", "clone", "--depth=1", "--quiet", "--", source])
+            .arg(&dest)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .stdin(Stdio::null())
+            .status()?;
+        ensure!(status.success(), "repository clone failed");
+        dest
+    } else {
+        PathBuf::from(source)
+    };
+    let file = if path.is_dir() {
+        let mut found = Vec::new();
+        for sub in ["", "docs", "api", "spec", "src", "openapi"] {
+            for name in [
+                "cli-craft.json",
+                "openapi.json",
+                "openapi.yaml",
+                "openapi.yml",
+                "swagger.json",
+                "swagger.yaml",
+            ] {
+                let p = path.join(sub).join(name);
+                if p.is_file() {
+                    ensure!(
+                        p.canonicalize()?.starts_with(path.canonicalize()?),
+                        "descriptor outside repository"
+                    );
+                    found.push(p);
+                }
+            }
+        }
+        ensure!(
+            found.len() == 1,
+            "found {} root/API descriptors. Choose a file or follow the agent guide and provide --adapter",
+            found.len()
+        );
+        found.remove(0)
+    } else {
+        path
+    };
+    let doc = document(&file)?;
+    if doc.get("openapi").is_some() {
+        openapi::compile(&doc)
+    } else {
+        app(doc)
+    }
+}
+
+pub(super) fn blender() -> Result<Value> {
+    let mut catalog = app(serde_json::from_str(include_str!(
+        "../../examples/blender.json"
+    ))?)?;
+    catalog["backend"] = json!("blender");
+    Ok(catalog)
+}

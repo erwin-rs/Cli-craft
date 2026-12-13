@@ -30,7 +30,8 @@ Antes de subir un cambio, corré estas 4 comprobaciones. Todas deben salir limpi
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 cargo test
-cargo build --release
+cargo build --release --locked
+python3 tests/standalone.py ./target/release/cli-craft
 ```
 
 Después corré la auto-auditoría del estándar 2026:

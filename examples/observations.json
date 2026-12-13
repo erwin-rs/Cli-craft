@@ -1,0 +1,5 @@
+[
+  {"method":"GET","path":"/pets","status":200,"query":{"limit":2},"response":[{"id":1,"name":"Sol","age":4},{"id":2,"name":"Paz","age":null}]},
+  {"method":"GET","path":"/pets","status":200,"query":{"limit":1},"response":[]},
+  {"method":"GET","path":"/pets","status":400,"response":{"message":"Invalid limit"}}
+]

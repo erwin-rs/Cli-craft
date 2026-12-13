@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 
 use std::env;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::Path;
 use std::process;
 
@@ -41,23 +41,25 @@ use cli_craft::preview::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const BARE_HELP: &str = "\
-cli-craft 0.1.0 — Agent-First CLI Runtime, Bridge, Auditor & Matrix Engine
+cli-craft 0.2.0 — Generate standalone Rust CLIs for APIs, MCP and software
 
 Usage: cli-craft [OPTIONS] <COMMAND>
 
 Examples:
-  cli-craft schema --json
+  cli-craft generate --openapi api.json --name pets --install
   cli-craft audit run --bin ./my-cli --json
   cli-craft mcp tools --server github --fields name,description --json
 
 Commands:
+  research       Record observed behavior and compare evidence
+  generate       Create, test and install a standalone CLI project
   version        Show version and contract metadata
   schema         Inspect JSON Schema Draft 2020-12 descriptors (Level 2)
   skill          Render Level-0 SKILL.md from compiled registry
   config         Manage XDG v0.8 config with atomic writes and secret redaction
   validate-path  Validate paths against traversal, control chars, and smuggling
   audit          List 2026 conformance rules or audit any CLI binary in a sandbox
-  mcp            Dynamic MCP-to-CLI compiler with persistent Unix socket daemon
+  mcp            Discover and call MCP tools through a persistent session
   openapi        Project OpenAPI 3.x specs into validated Agent-First commands
   app            Validate and run declarative local App Manifests (zero shell=True)
   preview        Publish and inspect preview-bundle/v1 visual checkpoints
@@ -70,7 +72,7 @@ Run 'cli-craft <command> --help' or 'cli-craft schema <command>' for details.";
 #[command(
     name = "cli-craft",
     version = VERSION,
-    about = "Agent-First CLI Runtime, Bridge, Auditor & Matrix Engine",
+    about = "Generate standalone Rust CLIs for APIs, MCP and software",
     disable_version_flag = true
 )]
 struct Cli {
@@ -146,6 +148,10 @@ struct GlobalFlags {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
+    /// Build an evidence-first research workspace for a software target
+    Research(Box<cli_craft::generate::Research>),
+    /// Create a standalone Rust CLI from an API, MCP, app, executable or repository
+    Generate(Box<cli_craft::generate::Generate>),
     /// Show version and contract metadata
     Version,
 
@@ -187,7 +193,7 @@ enum Commands {
         action: AuditCommands,
     },
 
-    /// Dynamic MCP-to-CLI compiler with persistent Unix socket daemon
+    /// Discover and call MCP tools through a persistent session
     Mcp {
         #[command(subcommand)]
         action: McpCommands,
@@ -226,8 +232,8 @@ enum SkillCommands {
         #[arg(long = "output", short = 'o')]
         output: Option<String>,
 
-        /// Approximate token budget (default: 1500)
-        #[arg(long = "max-tokens", default_value_t = 1500)]
+        /// Approximate token budget (default: 2400)
+        #[arg(long = "max-tokens", default_value_t = 2400)]
         max_tokens: usize,
     },
 }
@@ -516,7 +522,7 @@ fn main() {
             use clap::error::ErrorKind;
             match err.kind() {
                 ErrorKind::DisplayHelp | ErrorKind::DisplayVersion => {
-                    print!("{err}");
+                    let _ = write!(io::stdout().lock(), "{err}");
                     process::exit(ExitCode::Ok.as_i32());
                 }
                 _ => {
@@ -586,14 +592,14 @@ fn main() {
     }
 
     let Some(command) = cli.command else {
-        println!("{BARE_HELP}");
+        let _ = writeln!(io::stdout().lock(), "{BARE_HELP}");
         process::exit(ExitCode::Ok.as_i32());
     };
 
     match dispatch(command, &cli.global, &opts) {
         Ok((output, code)) => {
             if !output.is_empty() {
-                println!("{output}");
+                let _ = writeln!(io::stdout().lock(), "{output}");
             }
             process::exit(code.as_i32());
         }
@@ -612,6 +618,20 @@ fn dispatch(
     let cwd = env::current_dir().unwrap_or_else(|_| Path::new(".").to_path_buf());
 
     match command {
+        Commands::Research(req) => {
+            let payload = cli_craft::generate::research(*req, global.dry_run)?;
+            Ok((
+                render_value(&payload, None, "cli-craft schema research", opts)?,
+                ExitCode::Ok,
+            ))
+        }
+        Commands::Generate(req) => {
+            let payload = cli_craft::generate::run(*req, global.dry_run)?;
+            Ok((
+                render_value(&payload, None, "cli-craft schema generate", opts)?,
+                ExitCode::Ok,
+            ))
+        }
         Commands::Version => {
             diag(opts, "dispatch", "version");
             let out = render_value(&version_payload(), None, "cli-craft schema version", opts)?;
@@ -1019,12 +1039,15 @@ fn version_payload() -> Value {
             "m2-mcp-daemon",
             "m3-openapi-app-manifests",
             "m4-preview-matrix",
+            "m5-generation",
         ],
     })
 }
 
 fn command_name_for_describe(cmd: Option<&Commands>) -> Option<&'static str> {
     match cmd? {
+        Commands::Research(_) => Some("research"),
+        Commands::Generate(_) => Some("generate"),
         Commands::Version => Some("version"),
         Commands::Schema { .. } => Some("schema"),
         Commands::Skill {

@@ -1,118 +1,93 @@
 # Cli-craft
 
-Cli-craft is a Rust command-line tool for AI agents and scripts. Use it to call Model Context Protocol (MCP) tools, inspect OpenAPI operations or run a local program from a manifest. You can also audit a CLI to see how it behaves when a script calls it.
+Build an independent Rust CLI for an API, MCP server or application. Each tool has its own source project, executable, typed arguments, JSON output, tests and agent instructions. The installed client can run after you remove Cli-craft. It still needs its actual backend.
 
-[Interactive examples](https://fedeclavero.github.io/Cli-craft/#examples) · [Command reference](./SKILL.md) · [Test cases](./spec/cases/)
+[Interactive examples](https://fedeclavero.github.io/Cli-craft/) · [Generation guide](guides/generation.md) · [Agent workflow](guides/agent-workflow.md) · [Guía en español](guides/01-empezar-desde-cero.md) · [Command reference](SKILL.md)
 
-## Set up with an AI agent
+## Build your first tool
 
-Paste this prompt into an agent that can read web pages and run commands on your machine.
-
-```text
-Read https://fedeclavero.github.io/Cli-craft/get-started.md and set up Cli-craft on my machine. Verify the installation and show me a local example.
-```
-
-[Read the setup guide](./site/get-started.md) or [copy the prompt from the website](https://fedeclavero.github.io/Cli-craft/#install). The guide checks for an existing install, uses the v0.1.0 tag on Linux and verifies the CLI with a dry run.
-
-## Install from source
-
-On Linux, start with Git and a current stable [Rust toolchain](https://rustup.rs/) with Cargo. The MCP session daemon uses Unix sockets. Go is only needed for the optional preview viewer.
+On Linux, use current stable Rust, a C build toolchain, CMake, Git and GNU coreutils. Cargo fetches dependencies on the first build. Run from a trusted working directory.
 
 ```sh
 git clone https://github.com/fedeclavero/Cli-craft.git
 cd Cli-craft
 cargo install --path . --locked
-cli-craft --version
+export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+cli-craft generate --openapi examples/petstore.json --name petstore --install
+petstore pets list --limit 3 --dry-run
 ```
 
-Expect `cli-craft 0.1.0`. If your shell can't find the binary, check that `~/.cargo/bin` is on your `PATH`. To build a local copy without installing it, run `cargo build --release --locked` and use `./target/release/cli-craft`.
+```json
+{"dry_run":true,"command":"pets list","backend":"openapi","params":{"limit":3},"method":"GET","path":"/pets"}
+```
 
-## Try a local example
-
-Which endpoints does the sample Petstore API expose? From the repository root, ask for just the method, path and operation ID.
+The sample URL is a placeholder. Use a test service with `--base-url` for live requests. The client rejects invalid arguments such as `--limit hello` locally.
 
 ```sh
-cli-craft openapi inspect \
-  --spec spec/cases/24-openapi-inspect-fields.in/petstore.json \
-  --fields method,path,id --format toon
+petstore schema --fields command
+petstore schema pets create
+petstore pets create --body '{"name":"Firulais"}' --dry-run
+petstore pets delete --id 42 --dry-run
 ```
+
+The project goes to `~/cli-projects/petstore` and the executable to `~/.local/bin/petstore`. Choose different locations with `--output` and `--bin-dir`. Existing destinations are never replaced by generation. Omit `--install` to write only source or use `--check` to test and compile without installing.
+
+## Let an agent build it
+
+Give a terminal-capable agent this [setup guide](https://fedeclavero.github.io/Cli-craft/get-started.md) or copy the following prompt.
+
+> Read https://fedeclavero.github.io/Cli-craft/get-started.md and install Cli-craft. Generate a local example, then verify the new CLI outside the project without Cli-craft on PATH.
+
+For your own target, give the agent the [builder skill](skills/cli-craft/SKILL.md), the workflows you want to cover and a test environment. The agent can write a dedicated adapter when discovery alone is insufficient.
+
+## Start with what the target actually does
 
 ```text
-items[3]{method,path,id}:
-  GET,/pets,listPets
-  POST,/pets,createPet
-  DELETE,/pets/{id},deletePet
-total: 3
-has_more: false
-next_cursor: null
+Observed responses / app behavior / MCP tools / local artifacts
+                            ↓
+            Review evidence and compare docs
+                            ↓
+        Map capabilities and write missing adapters
+                            ↓
+             Generate → test → install
+                            ↓
+       Agent → independent CLI → real backend
 ```
 
-Use the first ID to plan a request for three pets. The example uses a placeholder host. Keep `--dry-run` to inspect the request locally.
+For an unfamiliar API, start with authorized responses. Compare with documentation afterwards. This offline example uses the [supplied samples](examples/observations.json).
 
 ```sh
-cli-craft openapi call \
-  --spec spec/cases/24-openapi-inspect-fields.in/petstore.json \
-  --operation listPets --params '{"limit":3}' --dry-run --json
+cli-craft research https://api.example.com/v1 \
+  --observations examples/observations.json \
+  --docs examples/petstore.json --output study
+cli-craft generate study --inventory study/inventory.json \
+  --name observed-api --install
+observed-api schema --fields command
 ```
 
-The plan includes the method `GET`, the URL `https://api.example.com/v1/pets` and the query parameter `limit=3`.
+Only one route succeeded in the samples. The other two operations remain visible as gaps. Review `study/research.json`, the proposed `study/openapi.json` and the generated `coverage.json`. You can also supply explicit read requests with `research --get`. A saved OpenAPI file can be compiled directly when you already know the contract.
 
-## Connect an MCP server
+## Choose an integration
 
-Cli-craft supports stdio and Streamable HTTP. Preview a stdio profile with the following command. Replace `docs-server` with the name of a server executable you use, then omit `--dry-run` to save the profile.
+| Target | Starting point | What it provides |
+|---|---|---|
+| OpenAPI 3 | `generate --openapi api.yaml` | HTTP client with schema validation and typed flags |
+| MCP | `generate --mcp profile.json` | One command per discovered tool, independent stdio or HTTP client |
+| Existing CLI | `generate --cli git` | Help-based subcommands and explicit argument forwarding |
+| Local app | `generate --app examples/words.json` | Named commands, direct argument templates and optional output checks |
+| Blender | `generate --app blender` | Five commands to create, edit, inspect and render scenes |
+| Repository | `generate ./project` | Detect a supported descriptor or provide a reviewed adapter |
+| Website | [Page reader](examples/page-adapter.py) | An embedded Python adapter for title and headings |
+| Game or SDK | [Scoreboard](examples/scoreboard-adapter.js) | REA-assisted discovery, Node adapter and verified mappings |
 
-```sh
-cli-craft mcp register --name docs --transport stdio --command docs-server --dry-run --json
-```
+Prefix the commands with `cli-craft`. Add `--install` to build and install. See the [full walkthroughs](guides/generation.md) for prerequisites, syntax and limitations.
 
-Once you've registered a working server, list its tools and look up the arguments for `mcp call`.
+## Verification and scope
 
-```sh
-cli-craft mcp tools --server docs --fields name,description --json
-cli-craft schema mcp.call --json
-```
+`--install` runs offline contract tests and a compiled schema check. `--verify` runs explicitly supplied backend checks. `--strict` requires a passing check for every inventory entry before installation. The inventory defines the denominator. A small inventory cannot establish full product coverage.
 
-## Use the output in a script
+CLI Craft does not automatically infer every feature of an arbitrary site, binary or game. The agent investigates, maps and implements workflows beyond the supported input formats. [REA](https://github.com/morluto/rea) can provide evidence from local artifacts. The [CLI-Anything](https://github.com/HKUDS/CLI-Anything) methodology inspired the independent packages and backend testing.
 
-```sh
-cli-craft schema --fields command,read_only --limit 4 --format ndjson
-```
+Existing `mcp`, `openapi`, `app`, `matrix`, `audit` and `preview` commands remain available. Their results and the project's own audit score are separate from generated tool coverage. Use `--fields`, `--page-size` and `--max-bytes` on generated tools to control output. Token cost depends on the model and workload.
 
-```jsonl
-{"command":"version","read_only":true}
-{"command":"schema","read_only":true}
-{"command":"skill.render","read_only":false}
-{"command":"config.path","read_only":true}
-```
-
-NDJSON emits one record per line. Use `--json` for a single object with pagination metadata. Pass its `next_cursor` back as `--cursor` for the next page. The [command reference](./SKILL.md) lists output flags and exit codes.
-
-## Audit a CLI
-
-The auditor runs the target program in temporary working and configuration directories. Choose a binary you trust. To inspect the rules and run the checks against Cli-craft itself, use the installed binary.
-
-```sh
-cli-craft audit list-rules --kind gate --fields id,code --format toon
-cli-craft audit run --bin "$(command -v cli-craft)" --runs 5 --json
-```
-
-The report includes the result of each of the eight required checks, a score under [the project's rubric](./src/audit/rules.rs) and startup times for the machine that ran the test. See [the audit implementation](./src/audit/runner.rs) for the probes and scoring logic.
-
-## Local apps and previews
-
-- `app validate` checks a manifest. `app run` passes the declared arguments directly to the program. See the [SVG export example](./spec/cases/28-app-run-dry-run.in/convert_manifest.json).
-- `matrix can` looks up providers for a task. `matrix preflight` checks for missing capabilities.
-- `preview capture` packages an artifact and its metadata. `preview inspect` reads a bundle or session.
-
-To open the included sample bundle in a browser, run the [viewer](./viewer-go/) with Go 1.23.6 or later and open the loopback URL it prints.
-
-```sh
-cd viewer-go
-go run . --root fixtures/sample-bundle --verbose
-```
-
-## Further reading
-
-The [step-by-step guides](./guides/) are available in Spanish. They cover setup, integrations, audits, previews and terminology.
-
-[Contributing](./CONTRIBUTING.md) · [Security policy](./SECURITY.md) · [Apache 2.0 license](./LICENSE)
+[Testing](tests/TEST.md) · [Security and trust boundaries](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)

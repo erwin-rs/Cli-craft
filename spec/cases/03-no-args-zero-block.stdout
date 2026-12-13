@@ -1,20 +1,22 @@
-cli-craft 0.1.0 — Agent-First CLI Runtime, Bridge, Auditor & Matrix Engine
+cli-craft 0.2.0 — Generate standalone Rust CLIs for APIs, MCP and software
 
 Usage: cli-craft [OPTIONS] <COMMAND>
 
 Examples:
-  cli-craft schema --json
+  cli-craft generate --openapi api.json --name pets --install
   cli-craft audit run --bin ./my-cli --json
   cli-craft mcp tools --server github --fields name,description --json
 
 Commands:
+  research       Record observed behavior and compare evidence
+  generate       Create, test and install a standalone CLI project
   version        Show version and contract metadata
   schema         Inspect JSON Schema Draft 2020-12 descriptors (Level 2)
   skill          Render Level-0 SKILL.md from compiled registry
   config         Manage XDG v0.8 config with atomic writes and secret redaction
   validate-path  Validate paths against traversal, control chars, and smuggling
   audit          List 2026 conformance rules or audit any CLI binary in a sandbox
-  mcp            Dynamic MCP-to-CLI compiler with persistent Unix socket daemon
+  mcp            Discover and call MCP tools through a persistent session
   openapi        Project OpenAPI 3.x specs into validated Agent-First commands
   app            Validate and run declarative local App Manifests (zero shell=True)
   preview        Publish and inspect preview-bundle/v1 visual checkpoints

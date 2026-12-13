@@ -1,0 +1,158 @@
+# Generation reference
+
+This guide targets Cli-craft 0.2 on Linux. Commands assume the repository root and a PATH that includes the Cargo bin directory and `~/.local/bin`. Always use trusted build directories. First builds need a Rust and C toolchain, CMake and access to the locked crates or a populated Cargo cache.
+
+## The package boundary
+
+```text
+~/cli-projects/NAME/
+  Cargo.toml           standalone Rust workspace
+  Cargo.lock           pinned dependency graph
+  commands.json        editable contract embedded by rustc
+  src/main.rs          option parsing, validation, output and tests
+  src/backend.rs       selected backend client
+  SKILL.md             target-specific agent instructions
+  coverage.json        mapped, verified, failed and missing capabilities
+  README.md, TEST.md, LICENSE
+~/.local/bin/NAME      executable installed by --install
+```
+
+Additional files depend on the integration. MCP includes the transport source. Script adapters and the Blender Python program are embedded in the executable. The client has no path dependency on the generator. Rebuild after editing the project. Run `cargo test --release --locked` and `cargo build --release --locked` from its root. Keep package source in your own repository when evolving custom logic.
+
+Use a unique lowercase executable name. Generation refuses existing output paths and installed files. Use a new directory to regenerate, compare the command contracts, merge intentional changes and test before replacing an installed version. If verification fails, source remains available for inspection. Keep the generator and its output projects in distinct directories.
+
+## Research before documentation
+
+For APIs, prefer observed responses from a permitted test account. `research` supports explicit GETs, imported sanitized observations, or both. It never guesses a route. Use HTTPS or loopback for GETs. Supply the bearer variable name through `--auth-env`. Put credentials in the environment. Pass literal paths without queries to `--get`. Use observations for parameterized routes, different query values and write workflows.
+
+```sh
+cli-craft research https://api.example.com/v1 \
+  --observations examples/observations.json \
+  --docs examples/petstore.json --output api-study
+```
+
+The input is a JSON array. Each record needs a method, sanitized path, integer HTTP status and JSON response. You can include an operationId, path_params, query or JSON body.
+
+```json
+[
+  {"method":"GET","path":"/pets/{id}","path_params":{"id":"123"},"status":200,"response":{"name":"Sol","age":3}},
+  {"method":"GET","path":"/pets/{id}","path_params":{"id":"456"},"status":404,"response":{"message":"missing"}}
+]
+```
+
+The first pass groups by route, method and status and records the types seen at nested field paths. An asterisk represents array elements. The HTTP draft includes only operations with a 2xx response. Request values are reduced to parameter types. A body is typed at its root. Review nested request schemas, optional fields, enums, units, pagination, permission differences and operation names. Literal GET paths remain literal until you replace variable segments with templates.
+
+The second pass compares the observations with a local OpenAPI document. It reports undocumented fields, mismatched types, unobserved declarations and missing status codes. The comparison covers direct JSON properties and array items, not every JSON Schema composition. Neither an absent field nor an empty array proves a capability does not exist. A 403 is evidence of a failed request in this environment. It stays a gap unless a successful observation exists. Document changes and reconcile ambiguities before distribution.
+
+Review the generated files before compiling. A workspace with only errors has no successful commands and cannot yield a usable HTTP client.
+
+```sh
+cli-craft generate api-study --inventory api-study/inventory.json \
+  --name observed-pets --check
+```
+
+### OpenAPI client
+
+```sh
+cli-craft generate --from openapi --source examples/petstore.json --name pet-demo --install
+pet-demo pets list --limit 3 --dry-run
+pet-demo pets create --body '{"name":"Sol"}' --dry-run
+pet-demo schema pets delete
+```
+
+OpenAPI 3 JSON and YAML support path, query and header inputs, repeated form query arrays and application/json bodies. Simple CRUD IDs generate resource verbs. Other IDs become kebab-case names. Inspect the exact mapping with `schema`. Conflicting global options get an `arg-` prefix. Parameters retain their wire names in JSON input. Local finite JSON pointers are resolved. External and recursive references, cookie parameters, non-JSON bodies and unsupported parameter styles need adaptation. Normalize complex schemas before generation. The client uses the first applicable server URL or a runtime override. Bearer authentication uses `--auth-env NAME`. Use a reviewed adapter for OAuth refresh, custom signing, streaming or binary downloads. The generated HTTP client disables redirects and limits response text to 16 MiB.
+
+### MCP
+
+```sh
+cli-craft mcp register --name example-notes --transport stdio \
+  --command python3 --args "$PWD/examples/notes-server.py"
+cli-craft generate --mcp example-notes --name notes --install
+notes count-words --text "hello from terminal"
+```
+
+The result is `{"words":3}`. The example backend is a real Python process using the MCP stdio protocol. Keep its original script available. Use absolute paths to server files. The client does not consult Cli-craft profiles, caches or daemons. A new session starts per invocation. Session-dependent tools need a custom workflow.
+
+Alternatively pass one profile file directly. Stdio accepts `command` and an array of `args`. An HTTP profile looks like this.
+
+```json
+{"transport":"http","url":"https://example.org/mcp","header_env":{"Authorization":"MCP_AUTHORIZATION"}}
+```
+
+Set the full header value in the environment at discovery and execution. Profiles containing inline environment overrides or raw headers are rejected. Review server descriptions, tool schemas and arguments before sharing the project. Use only trusted servers. The transport supports JSON and bounded HTTP event responses.
+
+### Existing programs and repositories
+
+```sh
+cli-craft generate --cli git --name git-client --install
+git-client status -- --short
+git-client run -- --version
+cli-craft generate --app examples/words.json --name words --install
+words count --file README.md
+```
+
+An executable probe runs `--help` with a temporary HOME and a timeout. Common English command headings produce named operations. `run --` forwards raw backend arguments and `backend-help` shows native help. Direct forwarding retains the permissions of the original executable. For typed options use a manifest like [words.json](../examples/words.json). Place optional values in the same argv element as their flag. Missing optional placeholders omit that element. Verified output files must use new paths. Manifest path checks reject traversal components but are not a filesystem sandbox.
+
+For local directories or GitHub HTTPS repository URLs, generator discovery checks the root and docs, api, spec, src and openapi directories for a single cli-craft.json or recognized OpenAPI file. A GitHub URL triggers a temporary shallow clone. Select the descriptor directly if multiple candidates exist. When no usable contract exists, follow [the agent workflow](agent-workflow.md) and supply `generate ./repository --adapter reviewed.json`. Review executable paths and all templates. A repository alone cannot establish a complete integration.
+
+### Blender
+
+```sh
+cli-craft generate --app blender --install
+blender-cli scene create --output first.blend
+blender-cli object add --input first.blend --output second.blend --shape sphere --name Test --x 2
+blender-cli material create --input second.blend --output final.blend --object Test --name Red --r 1 --g 0 --b 0
+blender-cli scene inspect --input final.blend
+blender-cli render --input final.blend --output result.png --width 160 --height 120 --samples 2
+```
+
+Use Blender on PATH. The integration starts in background mode with factory settings and automatic scripts disabled. It uses explicit scene files for state, renders with Cycles on CPU and checks file signatures. This is a five-command integration. It does not expose every Blender operator. Only load trusted scenes.
+
+### Websites
+
+```sh
+cli-craft generate --app examples/page-app.json --script examples/page-adapter.py --name web-reader --install
+web-reader page title --url https://fedeclavero.github.io/Cli-craft/
+web-reader page headings --url https://fedeclavero.github.io/Cli-craft/ --fields text
+```
+
+This Python example reads server-rendered HTML from a selected URL. It does not execute browser JavaScript. For interactive web workflows, use a permitted test account, observe actual behavior, then implement a dedicated integration against the supported interface. Keep credentials and session files out of contracts and command arguments.
+
+### Games, SDKs and optional REA integration
+
+The included local scoreboard exposes two functions. With Node and the REA CLI installed, analyze its exports, review the resulting inventory, then use the checked-in adapter and test cases.
+
+```sh
+export SCOREBOARD_MODULE="$PWD/examples/scoreboard/game.js"
+cli-craft research examples/scoreboard --rea javascript --output game-study
+cat game-study/inventory.json
+cli-craft generate --app examples/scoreboard-app.json \
+  --script examples/scoreboard-adapter.js --evidence game-study/rea.json \
+  --inventory examples/scoreboard-inventory.json --verify --strict \
+  --name scores --install
+scores best --scores '[{"name":"Sol","points":4},{"name":"Paz","points":8}]'
+```
+
+The backend returns `{"name":"Paz","points":8}`. The script is embedded. Node and the selected game module remain runtime dependencies. The research step calls REA directly. JavaScript collects callable export candidates from the graph. Contract mode reads local OpenAPI JSON declarations. Desktop mode reports runtime evidence for agent review. REA evidence can contain private information, so keep it out of version control. The generated contract records only its SHA-256 when requested. An agent must confirm the behavior and connect candidates to commands.
+
+For your own module, write an app manifest with binary `python3` or `node` and pass the corresponding .py or .js adapter via `--script`. Use a nonempty argv label per command. In script mode the interpreter receives the embedded code, command name and JSON parameters. Read them from Python sys.argv[1:] or Node process.argv.slice(1). Print JSON to stdout and exit nonzero on errors. Use environment variables for credentials. For richer clients you can edit the standalone Rust project directly.
+
+## Coverage and release checks
+
+An inventory must map each emitted command. Keep missing capabilities as null. Use distinct ids, include the source of the observation, and add safe checks only for a dedicated test backend. The following represents one mapped function and one outstanding gap.
+
+```json
+[
+  {"id":"word-count","command":"count-words","source":"observed","check":{"params":{"text":"two words"},"expect":{"words":2}}},
+  {"id":"export","command":null,"source":"requires another permission"}
+]
+```
+
+- `--inventory FILE` reconciles the catalog. Review coverage.json in the emitted project.
+- `--verify` executes each check against the compiled client before installation. Optional check fields include base_url and auth_env. Object expectations are recursive subsets. Arrays and primitives must match. Missing checks stay mapped. Failed checks prevent installation.
+- `--strict` also blocks untested or unmapped entries. Checks never add --yes automatically. Test destructive workflows in a dedicated disposable environment with your own integration suite.
+- `--dry-run` on the generator previews actions without executing probes, building or writing. On generated clients it validates the input schema and shows a plan. It does not verify live credentials, availability or backend-specific effects.
+
+The generated client defaults to compact JSON and sends errors to stderr. Use `--stdin` with an object or `--params` instead of mixing inputs. `--fields` selects top-level keys. `--page-size` and `--offset` slice returned arrays locally. API pagination still uses the operation's own parameters. When the byte budget is exceeded, a truncation notice replaces the payload. Use the specific command schema on demand instead of loading the whole catalog.
+
+Run [the release checks](../tests/TEST.md) before publishing. Compare the same task, permissions, response content and tokenizer when measuring savings. The legacy MCP catalog estimate uses bytes divided by four and is not a measurement of end-to-end usage.

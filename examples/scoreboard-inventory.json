@@ -1,0 +1,54 @@
+[
+  {
+    "id": "game.js#best",
+    "command": "best",
+    "source": "rea_export",
+    "check": {
+      "params": {
+        "scores": [
+          {
+            "name": "Sol",
+            "points": 4
+          },
+          {
+            "name": "Paz",
+            "points": 8
+          }
+        ]
+      },
+      "expect": {
+        "name": "Paz",
+        "points": 8
+      }
+    }
+  },
+  {
+    "id": "game.js#leaderboard",
+    "command": "leaderboard",
+    "source": "rea_export",
+    "check": {
+      "params": {
+        "scores": [
+          {
+            "name": "Sol",
+            "points": 4
+          },
+          {
+            "name": "Paz",
+            "points": 8
+          }
+        ]
+      },
+      "expect": [
+        {
+          "name": "Paz",
+          "points": 8
+        },
+        {
+          "name": "Sol",
+          "points": 4
+        }
+      ]
+    }
+  }
+]

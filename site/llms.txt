@@ -1,19 +1,10 @@
 # Cli-craft
 
-> Cli-craft is an open-source Rust CLI for AI agents and scripts. It calls Model Context Protocol (MCP) tools, reads OpenAPI 3.x JSON specs, runs local programs from manifests and audits command-line tools.
+> Generate independent Rust CLIs for APIs, MCP servers and software. Linux, version 0.2.0.
 
-## Documentation
-
-- [Agent setup guide](https://fedeclavero.github.io/Cli-craft/get-started.md) with installation checks, a tagged Linux build and a local dry run.
-
-- [Install from source](https://fedeclavero.github.io/Cli-craft/#install) with Git and Cargo on Linux.
-- [Command examples](https://fedeclavero.github.io/Cli-craft/#examples) with recorded JSON, NDJSON and TOON output.
-- [Plain-text reference](https://fedeclavero.github.io/Cli-craft/llms-full.txt) for commands, exit codes and sample workflows.
-- [README](https://github.com/fedeclavero/Cli-craft/blob/main/README.md) with the Petstore walkthrough and the optional Go viewer.
-- [Command registry](https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md) with read-only and idempotency flags.
-
-## Source and verification
-
-- [Source code](https://github.com/fedeclavero/Cli-craft) under the [Apache 2.0 license](https://github.com/fedeclavero/Cli-craft/blob/main/LICENSE).
-- [Input and output fixtures](https://github.com/fedeclavero/Cli-craft/tree/main/spec/cases) for CLI behavior.
-- [Audit implementation](https://github.com/fedeclavero/Cli-craft/blob/main/src/audit/runner.rs) for the project's checks and scoring rules.
+- [Setup and isolated demo](https://fedeclavero.github.io/Cli-craft/get-started.md)
+- [Builder skill](https://github.com/fedeclavero/Cli-craft/blob/main/skills/cli-craft/SKILL.md)
+- [Generator and research reference](https://github.com/fedeclavero/Cli-craft/blob/main/guides/generation.md)
+- [Examples](https://github.com/fedeclavero/Cli-craft/tree/main/examples)
+- [Command reference](https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md)
+- [Full text](https://fedeclavero.github.io/Cli-craft/llms-full.txt)

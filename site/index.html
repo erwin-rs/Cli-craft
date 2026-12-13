@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Cli-craft | Rust CLI for MCP, OpenAPI and local tools</title>
-  <meta name="description" content="Use Cli-craft to call MCP tools, inspect OpenAPI specs and run local programs from the terminal. Try example commands and compare JSON, NDJSON and TOON output.">
+  <title>Cli-craft | Build standalone CLIs for AI agents</title>
+  <meta name="description" content="Turn APIs, MCP servers and local software into independent Rust command-line tools. Observe real responses, verify coverage and install a CLI for your agent.">
   <meta name="author" content="Federico Clavero">
   <meta name="robots" content="max-image-preview:large">
   <meta name="theme-color" content="#060819">
@@ -15,18 +15,18 @@
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_US">
   <meta property="og:site_name" content="Cli-craft">
-  <meta property="og:title" content="Cli-craft | Rust CLI for MCP, OpenAPI and local tools">
-  <meta property="og:description" content="Call MCP tools from your terminal, preview API requests and audit a CLI before giving it to an AI agent.">
+  <meta property="og:title" content="Cli-craft | Build standalone CLIs for AI agents">
+  <meta property="og:description" content="Create independent Rust command-line tools from APIs, MCP servers and apps. Explore the generated commands and build your first CLI.">
   <meta property="og:url" content="https://fedeclavero.github.io/Cli-craft/">
   <meta property="og:image" content="https://fedeclavero.github.io/Cli-craft/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Cli-craft, a Rust CLI for MCP, OpenAPI and local tools. A radio telescope overlooks a mountain valley at sunset.">
+  <meta property="og:image:alt" content="Cli-craft, a Build standalone CLIs for AI agents. A radio telescope overlooks a mountain valley at sunset.">
   <meta name="twitter:card" content="summary_large_image">
-  <meta name="twitter:title" content="Cli-craft | Rust CLI for MCP, OpenAPI and local tools">
-  <meta name="twitter:description" content="Call MCP tools from your terminal, preview API requests and audit a CLI before giving it to an AI agent.">
+  <meta name="twitter:title" content="Cli-craft | Build standalone CLIs for AI agents">
+  <meta name="twitter:description" content="Create independent Rust command-line tools from APIs, MCP servers and apps. Explore the generated commands and build your first CLI.">
   <meta name="twitter:image" content="https://fedeclavero.github.io/Cli-craft/og-image.png">
-  <meta name="twitter:image:alt" content="Cli-craft, a Rust CLI for MCP, OpenAPI and local tools. A radio telescope overlooks a mountain valley at sunset.">
+  <meta name="twitter:image:alt" content="Cli-craft, a Build standalone CLIs for AI agents. A radio telescope overlooks a mountain valley at sunset.">
   <link rel="preload" href="./fonts/jersey-10.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./styles.css">
@@ -47,11 +47,11 @@
         "@type": ["SoftwareApplication", "SoftwareSourceCode"],
         "@id": "https://fedeclavero.github.io/Cli-craft/#software",
         "name": "Cli-craft",
-        "description": "Cli-craft is a Rust command-line tool for calling MCP tools, inspecting OpenAPI specs, running local programs and auditing CLIs for use by AI agents.",
+        "description": "Build, verify and install independent Rust CLIs for APIs, MCP servers and software.",
         "url": "https://fedeclavero.github.io/Cli-craft/",
         "image": "https://fedeclavero.github.io/Cli-craft/og-image.png",
         "author": {"@type": "Person", "name": "Federico Clavero", "url": "https://github.com/fedeclavero"},
-        "softwareVersion": "0.1.0",
+        "softwareVersion": "0.2.0",
         "applicationCategory": "DeveloperApplication",
         "operatingSystem": "Linux",
         "programmingLanguage": ["Rust", "Go"],
@@ -90,9 +90,9 @@
       <img class="landscape" src="./images/relay.webp" width="1983" height="793" fetchpriority="high" alt="A radio telescope above a mountain valley at sunset, in pixel art.">
       <div class="wrap">
         <h1 id="title">Cli-craft<span aria-hidden="true">_</span></h1>
-        <p>A Rust CLI for AI agents and scripts. Call MCP tools, inspect OpenAPI specs, and run local programs from your terminal.</p>
+        <p>Turn APIs, MCP servers and apps into standalone Rust CLIs. Your agent can run each tool directly, even after you remove Cli-craft.</p>
         <div class="actions">
-          <a class="primary" href="#install"><svg aria-hidden="true"><use href="#prompt"/></svg>Get started</a>
+          <a class="primary" href="#install"><svg aria-hidden="true"><use href="#prompt"/></svg>Build your first CLI</a>
           <a class="secondary" href="https://github.com/fedeclavero/Cli-craft#readme">Read the docs<svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </div>
       </div>
@@ -100,98 +100,96 @@
 
     <section class="wrap section examples" id="examples" aria-labelledby="example-title">
       <div>
-        <h2 id="example-title">Command examples</h2>
+        <h2 id="example-title">What will you build?</h2>
+        <p class="intro">Choose a source. Run the example from the cloned repository after <a href="#install">installation</a>.</p>
         <div class="choices" hidden role="group" aria-label="Select an example">
-          <button aria-pressed="true" aria-controls="schema"><svg aria-hidden="true"><use href="#prompt"/></svg><span class="long">List commands</span><span class="short">Commands</span></button>
-          <button aria-pressed="false" aria-controls="openapi"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></svg><span class="long">Inspect an API</span><span class="short">OpenAPI</span></button>
-          <button aria-pressed="false" aria-controls="mcp"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 13 4-4m-2-2 3-3a4.24 4.24 0 0 1 6 6l-4 4m-3 2-5 5a4.24 4.24 0 0 1-6-6l5-5"/></svg><span class="long">Register an MCP server</span><span class="short">MCP</span></button>
-          <button aria-pressed="false" aria-controls="apps"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8m-4-4v4"/></svg><span class="long">Preview a local command</span><span class="short">Local apps</span></button>
-          <button aria-pressed="false" aria-controls="rules"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2 3 6v6q0 6 9 10 9-4 9-10V6zM8 12l3 3 5-6"/></svg><span class="long">Check audit rules</span><span class="short">Audit rules</span></button>
+          <button aria-pressed="false" aria-controls="openapi"><svg aria-hidden="true"><use href="#prompt"/></svg>OpenAPI</button>
+          <button aria-pressed="false" aria-controls="mcp"><svg aria-hidden="true"><use href="#prompt"/></svg>MCP server</button>
+          <button aria-pressed="false" aria-controls="apps"><svg aria-hidden="true"><use href="#prompt"/></svg>Desktop app</button>
+          <button aria-pressed="false" aria-controls="cli"><svg aria-hidden="true"><use href="#prompt"/></svg>Existing CLI</button>
+          <button aria-pressed="false" aria-controls="research"><svg aria-hidden="true"><use href="#prompt"/></svg>Observed API</button>
+          <button aria-pressed="false" aria-controls="game"><svg aria-hidden="true"><use href="#prompt"/></svg>Game module</button>
         </div>
       </div>
-      <div class="console" aria-label="Example commands and recorded output" role="region">
+      <div class="console" aria-label="CLI recipes" role="region">
         <div class="toolbar">
-          <span class="lights" aria-hidden="true"></span>
-          <span>Sample output</span>
-          <button class="copy" hidden><svg aria-hidden="true"><use href="#copy"/></svg>Copy command</button>
+          <span class="lights" aria-hidden="true"></span><span>Terminal</span>
+          <button class="copy" hidden><svg aria-hidden="true"><use href="#copy"/></svg>Copy steps</button>
         </div>
         <div aria-live="polite" id="samples">
-          <article id="schema" aria-label="List commands">
-            <p class="command"><code>cli-craft schema --fields command,read_only --limit 4 --format <span>ndjson</span></code></p>
-            <pre data-format="ndjson"><code>{"command":"version","read_only":true}
-{"command":"schema","read_only":true}
-{"command":"skill.render","read_only":false}
-{"command":"config.path","read_only":true}</code></pre>
-            <pre data-format="json" hidden><code>{"items":[{"command":"version","read_only":true},{"command":"schema","read_only":true},{"command":"skill.render","read_only":false},{"command":"config.path","read_only":true}],"total":23,"has_more":true,"next_cursor":"offset:4"}</code></pre>
-            <pre data-format="toon" hidden><code>items[4]{command,read_only}:
-  version,true
-  schema,true
-  skill.render,false
-  config.path,true
-total: 23
-has_more: true
-next_cursor: offset:4</code></pre>
-            <p class="note">The <code>read_only</code> field tells your script which commands can change state. Here, only <code>skill.render</code> writes a file.</p>
+          <article id="openapi" aria-label="OpenAPI">
+            <div class="flow"><span>Petstore API</span><i></i><span>Cli-craft</span><i></i><strong>petstore</strong></div>
+            <h3>Generate and install</h3>
+            <p class="command"><code>cli-craft generate --openapi examples/petstore.json --name petstore --install</code></p>
+            <h3>Run the new tool</h3>
+            <p class="command"><code>petstore pets list --limit 3 --dry-run</code></p>
+            <pre><code>{&quot;dry_run&quot;:true,&quot;command&quot;:&quot;pets list&quot;,&quot;backend&quot;:&quot;openapi&quot;,&quot;params&quot;:{&quot;limit&quot;:3},&quot;method&quot;:&quot;GET&quot;,&quot;path&quot;:&quot;/pets&quot;}</code></pre>
+            <p class="note">The sample API uses a placeholder address. This command validates the integer limit without making a request.</p>
           </article>
-          <article id="openapi" aria-label="Inspect an API">
-            <p class="command"><code>cli-craft openapi inspect --spec spec/cases/24-openapi-inspect-fields.in/petstore.json --fields method,path,id --format <span>toon</span></code></p>
-            <pre data-format="toon"><code>items[3]{method,path,id}:
-  GET,/pets,listPets
-  POST,/pets,createPet
-  DELETE,/pets/{id},deletePet
-total: 3
-has_more: false
-next_cursor: null</code></pre>
-            <pre data-format="json" hidden><code>{"items":[{"method":"GET","path":"/pets","id":"listPets"},{"method":"POST","path":"/pets","id":"createPet"},{"method":"DELETE","path":"/pets/{id}","id":"deletePet"}],"total":3,"has_more":false,"next_cursor":null}</code></pre>
-            <pre data-format="ndjson" hidden><code>{"method":"GET","path":"/pets","id":"listPets"}
-{"method":"POST","path":"/pets","id":"createPet"}
-{"method":"DELETE","path":"/pets/{id}","id":"deletePet"}</code></pre>
-            <p class="note">Run this from the repository root. Cli-craft reads the Petstore file locally. It doesn't send any requests.</p>
+          <article id="mcp" aria-label="MCP server">
+            <div class="flow"><span>Local MCP</span><i></i><span>Cli-craft</span><i></i><strong>notes</strong></div>
+            <h3>Generate and install</h3>
+            <p class="command"><code>cli-craft mcp register --name example-notes --transport stdio --command python3 --args &quot;$PWD/examples/notes-server.py&quot;
+cli-craft generate --mcp example-notes --name notes --install</code></p>
+            <h3>Run the new tool</h3>
+            <p class="command"><code>notes count-words --text &quot;hello from terminal&quot;</code></p>
+            <pre><code>{&quot;words&quot;:3}</code></pre>
+            <p class="note">Python 3 runs the bundled example server. Keep the server file in place. The generated executable has its own client.</p>
           </article>
-          <article id="mcp" aria-label="Register an MCP server">
-            <p class="command"><code>cli-craft mcp register --name docs --transport stdio --command docs-server --dry-run --format <span>json</span></code></p>
-            <pre data-format="json"><code>{"dry_run":true,"changed":true,"planned_actions":[{"op":"mcp.register","name":"docs","transport":"stdio","command":"docs-server","args":[],"url":null,"header_env":{},"idle_secs":300}]}</code></pre>
-            <p class="note">This previews the configuration for a fictional <code>docs-server</code> program. With <code>--dry-run</code>, Cli-craft leaves your profiles untouched.</p>
+          <article id="apps" aria-label="Desktop app">
+            <div class="flow"><span>Blender</span><i></i><span>Cli-craft</span><i></i><strong>blender-cli</strong></div>
+            <h3>Generate and install</h3>
+            <p class="command"><code>cli-craft generate --app blender --install</code></p>
+            <h3>Run the new tool</h3>
+            <p class="command"><code>blender-cli scene create --output first.blend --dry-run</code></p>
+            <pre><code>{&quot;dry_run&quot;:true,&quot;command&quot;:&quot;scene create&quot;,&quot;backend&quot;:&quot;blender&quot;,&quot;params&quot;:{&quot;output&quot;:&quot;first.blend&quot;}}</code></pre>
+            <p class="note">Install Blender to create, inspect and render scenes. Remove --dry-run to save a new file.</p>
           </article>
-          <article id="apps" aria-label="Preview a local command">
-            <p class="command"><code>cli-craft app run --manifest spec/cases/28-app-run-dry-run.in/convert_manifest.json --command export --params '{"input":"doc.svg","format":"png","output":"out.png"}' --dry-run --fields binary,argv,no_shell --format <span>json</span></code></p>
-            <pre data-format="json"><code>{"binary":"inkscape","argv":["doc.svg","--export-type=png","--export-filename=out.png"],"no_shell":true}</code></pre>
-            <p class="note">From the repository root, check the arguments the sample manifest would pass to Inkscape. The dry run doesn't launch it.</p>
+          <article id="cli" aria-label="Existing CLI">
+            <div class="flow"><span>GNU wc</span><i></i><span>Cli-craft</span><i></i><strong>words</strong></div>
+            <h3>Generate and install</h3>
+            <p class="command"><code>cli-craft generate --app examples/words.json --name words --install</code></p>
+            <h3>Run the new tool</h3>
+            <p class="command"><code>words count --file README.md --dry-run</code></p>
+            <pre><code>{&quot;dry_run&quot;:true,&quot;command&quot;:&quot;count&quot;,&quot;backend&quot;:&quot;app&quot;,&quot;params&quot;:{&quot;file&quot;:&quot;README.md&quot;}}</code></pre>
+            <p class="note">This manifest maps one command to wc. For automatic help discovery, try cli-craft generate --cli git.</p>
           </article>
-          <article id="rules" aria-label="Check audit rules">
-            <p class="command"><code>cli-craft audit list-rules --kind gate --fields id,code --format <span>toon</span></code></p>
-            <pre data-format="toon"><code>items[8]{id,code}:
-  G1,ZERO_BLOCK_HEADLESS
-  G2,STDOUT_JSON_PURITY
-  G3,EXIT_CODE_TRUTHFULNESS
-  G4,SECRET_HYGIENE
-  G5,EXECUTION_INTEGRITY
-  G6,FAIL_LOUD_UNKNOWN_FLAGS
-  G7,BASIC_INPUT_SECURITY
-  G8,REPRODUCIBLE_HEADLESS_RUN
-total: 8
-has_more: false
-next_cursor: null</code></pre>
-            <pre data-format="json" hidden><code>{"items":[{"id":"G1","code":"ZERO_BLOCK_HEADLESS"},{"id":"G2","code":"STDOUT_JSON_PURITY"},{"id":"G3","code":"EXIT_CODE_TRUTHFULNESS"},{"id":"G4","code":"SECRET_HYGIENE"},{"id":"G5","code":"EXECUTION_INTEGRITY"},{"id":"G6","code":"FAIL_LOUD_UNKNOWN_FLAGS"},{"id":"G7","code":"BASIC_INPUT_SECURITY"},{"id":"G8","code":"REPRODUCIBLE_HEADLESS_RUN"}],"total":8,"has_more":false,"next_cursor":null}</code></pre>
-            <pre data-format="ndjson" hidden><code>{"id":"G1","code":"ZERO_BLOCK_HEADLESS"}
-{"id":"G2","code":"STDOUT_JSON_PURITY"}
-{"id":"G3","code":"EXIT_CODE_TRUTHFULNESS"}
-{"id":"G4","code":"SECRET_HYGIENE"}
-{"id":"G5","code":"EXECUTION_INTEGRITY"}
-{"id":"G6","code":"FAIL_LOUD_UNKNOWN_FLAGS"}
-{"id":"G7","code":"BASIC_INPUT_SECURITY"}
-{"id":"G8","code":"REPRODUCIBLE_HEADLESS_RUN"}</code></pre>
-            <p class="note">These eight checks are mandatory in Cli-craft's own audit. Run <code>cli-craft audit run --bin "$(command -v cli-craft)" --json</code> to see how the binary performs.</p>
+          <article id="research" aria-label="Observed API">
+            <div class="flow"><span>Responses</span><i></i><span>Cli-craft</span><i></i><strong>observed-api</strong></div>
+            <h3>Generate and install</h3>
+            <p class="command"><code>cli-craft research https://api.example.com/v1 --observations examples/observations.json --docs examples/petstore.json --output study
+cli-craft generate study --inventory study/inventory.json --name observed-api --install</code></p>
+            <h3>Run the new tool</h3>
+            <p class="command"><code>observed-api schema --fields command</code></p>
+            <pre><code>[{&quot;command&quot;:&quot;pets list&quot;}]</code></pre>
+            <p class="note">The sample responses support one operation. The two operations found only in the docs remain visible in coverage.json.</p>
+          </article>
+          <article id="game" aria-label="Game module">
+            <div class="flow"><span>REA exports</span><i></i><span>Cli-craft</span><i></i><strong>scores</strong></div>
+            <h3>Generate and install</h3>
+            <p class="command"><code>export SCOREBOARD_MODULE=&quot;$PWD/examples/scoreboard/game.js&quot;
+cli-craft research examples/scoreboard --rea javascript --output game-study
+cli-craft generate --app examples/scoreboard-app.json --script examples/scoreboard-adapter.js --evidence game-study/rea.json --inventory examples/scoreboard-inventory.json --verify --strict --name scores --install</code></p>
+            <h3>Run the new tool</h3>
+            <p class="command"><code>scores best --scores &#x27;[{&quot;name&quot;:&quot;Sol&quot;,&quot;points&quot;:4},{&quot;name&quot;:&quot;Paz&quot;,&quot;points&quot;:8}]&#x27;</code></p>
+            <pre><code>{&quot;name&quot;:&quot;Paz&quot;,&quot;points&quot;:8}</code></pre>
+            <p class="note">Requires Node.js and REA for analysis. The example includes a reviewed adapter and checks for both exports. Only Node and the game module are needed after installation.</p>
           </article>
         </div>
-        <div class="format" hidden>
-          <span id="bytes"></span>
-          <div role="group" aria-label="Output format">
-            <button>JSON</button>
-            <button>NDJSON</button>
-            <button>TOON</button>
-          </div>
-        </div>
+        <div class="format" hidden><span>Sample JSON output</span><span id="bytes"></span></div>
+      </div>
+    </section>
+
+    <section class="wrap section faq" id="workflow">
+      <h2>From evidence to a CLI</h2>
+      <div class="steps">
+        <h3>Observe real behavior</h3>
+        <p>Start with responses from authorized workflows. Capture success cases, errors and empty results. Compare them with the documentation afterwards to find missing fields and type differences.</p>
+        <h3>Map each operation</h3>
+        <p>Use the resulting OpenAPI draft or an MCP catalog. For apps, websites and games, an agent can use REA to study local artifacts and write an adapter. The inventory keeps track of gaps.</p>
+        <h3>Verify the executable</h3>
+        <p>Each project includes Rust source, a lockfile, tests, a command schema and its own SKILL.md. Strict mode blocks installation when an inventory check fails or a capability lacks a passing test.</p>
+        <a class="text-link" href="https://github.com/fedeclavero/Cli-craft/blob/main/guides/generation.md">Read the generation guide <svg aria-hidden="true"><use href="#arrow"/></svg></a>
       </div>
     </section>
 
@@ -203,7 +201,7 @@ next_cursor: null</code></pre>
           <p>Paste this prompt into an agent that can read web pages and use your terminal.</p>
         </div>
         <div>
-          <p id="setup-prompt">Read https://fedeclavero.github.io/Cli-craft/get-started.md and set up Cli-craft on my machine. Verify the installation and show me a local example.</p>
+          <p id="setup-prompt">Read https://fedeclavero.github.io/Cli-craft/get-started.md and install Cli-craft. Generate a local example, then verify the new CLI outside the project without Cli-craft on PATH.</p>
           <div class="agent-actions">
             <button class="copy" data-source="setup-prompt" hidden><svg aria-hidden="true"><use href="#copy"/></svg>Copy prompt</button>
             <a class="text-link" href="./get-started.md">Read the guide <svg aria-hidden="true"><use href="#arrow"/></svg></a>
@@ -220,10 +218,11 @@ next_cursor: null</code></pre>
             <pre><code id="install-commands">git clone https://github.com/fedeclavero/Cli-craft.git
 cd Cli-craft
 cargo install --path . --locked
+export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 cli-craft --version</code></pre>
           </div>
-          <p>You should see <code>cli-craft 0.1.0</code>. If your shell can't find the command, check that <code>~/.cargo/bin</code> is on your <code>PATH</code>.</p>
-          <a class="text-link" href="https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md">Browse all 23 commands <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          <p>You should see <code>cli-craft 0.2.0</code>. The examples install tools in <code>~/.local/bin</code>. If your shell can't find the command, check that <code>~/.cargo/bin</code> is on your <code>PATH</code>.</p>
+          <a class="text-link" href="https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md">Browse all 25 commands <svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </div>
         <img src="./images/terminal.webp" width="1080" height="720" loading="lazy" alt="A computer at the radio station displays a terminal prompt.">
       </div>
@@ -232,6 +231,14 @@ cli-craft --version</code></pre>
     <section class="wrap section faq" id="faq" aria-labelledby="faq-title">
       <h2 id="faq-title">Common questions</h2>
       <div>
+        <details>
+          <summary>Can I uninstall Cli-craft afterwards?</summary>
+          <p>Yes. The generated executable embeds its contract and backend client. Keep the original service, server, program or SDK available. Rust is only required to build the project.</p>
+        </details>
+        <details>
+          <summary>Can it convert an entire website or game?</summary>
+          <p>Coverage depends on the workflows you can observe and the interfaces available. An agent can implement missing integrations in Python, Node or the generated Rust source. Check <code>coverage.json</code> against your inventory before relying on a tool.</p>
+        </details>
         <details>
           <summary>How do I call an MCP tool?</summary>
           <p>Register a Model Context Protocol (MCP) server with <code>cli-craft mcp register</code>. Cli-craft supports stdio and Streamable HTTP. For a server named <code>docs</code>, run <code>cli-craft mcp tools --server docs --json</code> to find a tool and its parameters. Use <code>cli-craft mcp call</code> to invoke it. The session daemon uses Unix sockets.</p>
@@ -242,7 +249,7 @@ cli-craft --version</code></pre>
         </details>
         <details>
           <summary>How can I limit what an agent reads?</summary>
-          <p>Pick the fields you need with <code>--fields</code> and set a page size with <code>--limit</code>. For example, <code>cli-craft schema --fields command --limit 5 --json</code> returns five command names and a cursor for the next page. NDJSON gives you one record per line and omits the pagination metadata.</p>
+          <p>Generated CLIs support <code>--fields</code>, <code>--page-size</code> and <code>--max-bytes</code>. Cli-craft itself uses <code>--limit</code>. For example, <code>cli-craft schema --fields command --limit 5 --json</code> returns five command names and a cursor for the next page. NDJSON gives you one record per line and omits the pagination metadata.</p>
         </details>
         <details>
           <summary>What does the CLI audit test?</summary>

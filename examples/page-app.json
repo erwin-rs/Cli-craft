@@ -1,0 +1,16 @@
+{
+  "name": "page",
+  "binary": "python3",
+  "commands": {
+    "page title": {
+      "summary": "Read the title of an HTML page",
+      "argv": ["title"],
+      "params": {"url": {"type": "string", "required": true, "pattern": "^https?://"}}
+    },
+    "page headings": {
+      "summary": "List headings in document order",
+      "argv": ["headings"],
+      "params": {"url": {"type": "string", "required": true, "pattern": "^https?://"}}
+    }
+  }
+}

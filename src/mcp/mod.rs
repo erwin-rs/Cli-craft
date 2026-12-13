@@ -127,7 +127,7 @@ fn mcp_cache_file(paths: &XdgPaths, server: &str) -> PathBuf {
     paths.cache_dir.join("mcp").join(format!("{server}.json"))
 }
 
-fn validate_server_name(name: &str) -> Result<(), AppError> {
+pub(crate) fn validate_server_name(name: &str) -> Result<(), AppError> {
     validate_identifier(name, "server name")?;
     if name.contains('/') || name.contains('\\') || name.chars().any(char::is_whitespace) {
         return Err(AppError::validation(
@@ -189,7 +189,7 @@ fn parse_header_env_entries(raw_entries: &[String]) -> Result<BTreeMap<String, S
     Ok(map)
 }
 
-fn validate_env_var_name(header: &str, env_var: &str) -> Result<(), AppError> {
+pub(crate) fn validate_env_var_name(header: &str, env_var: &str) -> Result<(), AppError> {
     if env_var.is_empty() {
         return Err(AppError::validation(
             "EMPTY_ENV_VAR_NAME",
@@ -233,7 +233,7 @@ fn validate_env_var_name(header: &str, env_var: &str) -> Result<(), AppError> {
     Ok(())
 }
 
-fn looks_like_raw_secret(value: &str) -> bool {
+pub(crate) fn looks_like_raw_secret(value: &str) -> bool {
     let lower = value.to_ascii_lowercase();
     value.chars().any(char::is_whitespace)
         || lower.starts_with("bearer ")
@@ -255,7 +255,7 @@ fn looks_like_raw_secret(value: &str) -> bool {
         || value.starts_with("AKIA")
 }
 
-fn validate_http_url(url: &str) -> Result<(), AppError> {
+pub(crate) fn validate_http_url(url: &str) -> Result<(), AppError> {
     let trimmed = url.trim();
     let rest = trimmed
         .strip_prefix("https://")
@@ -473,7 +473,10 @@ fn load_all_profiles(paths: &XdgPaths) -> Result<BTreeMap<String, McpServerProfi
     Ok(profiles)
 }
 
-fn load_server_profile(paths: &XdgPaths, server: &str) -> Result<McpServerProfile, AppError> {
+pub(crate) fn load_server_profile(
+    paths: &XdgPaths,
+    server: &str,
+) -> Result<McpServerProfile, AppError> {
     let profiles = load_all_profiles(paths)?;
     profiles
         .get(server)

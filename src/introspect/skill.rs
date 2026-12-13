@@ -84,10 +84,12 @@ fn build_skill_markdown() -> String {
     out.push_str(
         "---\n\
          name: cli-craft\n\
-         description: Agent-First CLI Runtime, 4-Level Introspection, XDG Config Store, Path Hardening, and 2026 Conformance Auditor.\n\
+         description: Generate standalone Rust CLIs from OpenAPI, MCP, applications and repositories.\n\
          ---\n\n\
          # cli-craft\n\n\
-         Single-binary Rust Agent-First CLI (`0.1.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.\n\n\
+         Rust CLI generator (`0.2.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.\n\n\
+         ## Build workflow\n\n\
+         For a new target, first observe authorized behavior with research, then compare documentation. Read the generated AGENT.md. Record gaps and use REA for local artifacts when needed. Generate a standalone project and test from outside the project. Run cli-craft schema generate for options.\n\n\
          ## Commands\n\n\
          | Command | Read-Only | Idempotent | Summary |\n\
          | --- | --- | --- | --- |\n",
@@ -201,7 +203,7 @@ mod tests {
     #[test]
     fn dry_run_matches_approved_case_19_byte_for_byte_without_writing() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let expected = r#"{"dry_run":true,"output":"out/SKILL.md","command_count":23,"planned_actions":[{"op":"file.write_atomic","path":"out/SKILL.md"}]}"#;
+        let expected = r#"{"dry_run":true,"output":"out/SKILL.md","command_count":25,"planned_actions":[{"op":"file.write_atomic","path":"out/SKILL.md"}]}"#;
 
         let res = render_skill(Some("out/SKILL.md"), 1200, true, tmp.path()).expect("dry run ok");
         let rendered = serde_json::to_string(&res).expect("valid json");
@@ -225,7 +227,7 @@ mod tests {
         let md = res["skill_markdown"].as_str().expect("markdown string");
 
         assert!(md.starts_with("---\nname: cli-craft\n"));
-        assert_eq!(res["command_count"], 23);
+        assert_eq!(res["command_count"], 25);
         assert_eq!(res["truncated"], false);
         for spec in registry::all_command_specs() {
             let cmd = spec["command"].as_str().expect("command name");
