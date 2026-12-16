@@ -1,7 +1,10 @@
 # Cli-craft
 
-> Generate independent Rust CLIs for APIs, MCP servers and software. Linux, version 0.2.0.
+> Open-source Linux tool (Apache 2.0, v0.2.0) that generates standalone Rust command-line executables for AI agents from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local desktop apps, Blender, websites and game modules.
 
+Each generated CLI is compiled as an independent Rust package (`Cargo.toml`, `Cargo.lock`, embedded `commands.json`, tests, `SKILL.md` and `coverage.json`) and keeps running after Cli-craft is removed. Generated tools expose typed flags, structured JSON/NDJSON output, `--dry-run`, `--fields`, `--page-size` and `--max-bytes` so agents can discover commands and bound context usage. Cli-craft itself provides 25 commands including `research`, `generate`, `mcp`, `openapi`, `app`, `audit` and `preview`.
+
+- [Cli-craft homepage](https://fedeclavero.github.io/Cli-craft/)
 - [Setup and isolated demo](https://fedeclavero.github.io/Cli-craft/get-started.md)
 - [Builder skill](https://github.com/fedeclavero/Cli-craft/blob/main/skills/cli-craft/SKILL.md)
 - [Generator and research reference](https://github.com/fedeclavero/Cli-craft/blob/main/guides/generation.md)

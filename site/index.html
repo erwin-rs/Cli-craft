@@ -6,11 +6,15 @@
   <title>Cli-craft | Build standalone CLIs for AI agents</title>
   <meta name="description" content="Turn APIs, MCP servers and local software into independent Rust command-line tools. Observe real responses, verify coverage and install a CLI for your agent.">
   <meta name="author" content="Federico Clavero">
-  <meta name="robots" content="max-image-preview:large">
+  <meta name="application-name" content="Cli-craft">
+  <meta name="keywords" content="Cli-craft, Rust CLI generator, AI agent CLI, MCP to CLI, OpenAPI to CLI, standalone command-line tools, Model Context Protocol, CLI audit">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="theme-color" content="#060819">
   <link rel="canonical" href="https://fedeclavero.github.io/Cli-craft/">
   <link rel="icon" type="image/svg+xml" href="./favicon.svg">
+  <link rel="alternate" type="text/plain" href="./llms.txt" title="Cli-craft LLM overview">
   <link rel="alternate" type="text/plain" href="./llms-full.txt" title="Cli-craft command reference">
+  <link rel="alternate" type="text/markdown" href="./get-started.md" title="Cli-craft setup guide">
   <link rel="sitemap" type="application/xml" href="./sitemap.xml">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="en_US">
@@ -19,14 +23,15 @@
   <meta property="og:description" content="Create independent Rust command-line tools from APIs, MCP servers and apps. Explore the generated commands and build your first CLI.">
   <meta property="og:url" content="https://fedeclavero.github.io/Cli-craft/">
   <meta property="og:image" content="https://fedeclavero.github.io/Cli-craft/og-image.png">
+  <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Cli-craft, a Build standalone CLIs for AI agents. A radio telescope overlooks a mountain valley at sunset.">
+  <meta property="og:image:alt" content="Cli-craft — Build standalone Rust CLIs for AI agents. A radio telescope overlooks a mountain valley at sunset.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Cli-craft | Build standalone CLIs for AI agents">
   <meta name="twitter:description" content="Create independent Rust command-line tools from APIs, MCP servers and apps. Explore the generated commands and build your first CLI.">
   <meta name="twitter:image" content="https://fedeclavero.github.io/Cli-craft/og-image.png">
-  <meta name="twitter:image:alt" content="Cli-craft, a Build standalone CLIs for AI agents. A radio telescope overlooks a mountain valley at sunset.">
+  <meta name="twitter:image:alt" content="Cli-craft — Build standalone Rust CLIs for AI agents. A radio telescope overlooks a mountain valley at sunset.">
   <link rel="preload" href="./fonts/jersey-10.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="./styles.css">
@@ -36,29 +41,192 @@
     "@context": "https://schema.org",
     "@graph": [
       {
+        "@type": "Person",
+        "@id": "https://fedeclavero.github.io/Cli-craft/#author",
+        "name": "Federico Clavero",
+        "url": "https://github.com/fedeclavero",
+        "sameAs": [
+          "https://github.com/fedeclavero"
+        ]
+      },
+      {
         "@type": "WebSite",
         "@id": "https://fedeclavero.github.io/Cli-craft/#website",
         "url": "https://fedeclavero.github.io/Cli-craft/",
         "name": "Cli-craft",
+        "alternateName": ["CLI Craft", "cli-craft"],
+        "description": "Turn APIs, MCP servers and local software into independent Rust command-line tools for AI agents.",
         "inLanguage": "en",
+        "publisher": {"@id": "https://fedeclavero.github.io/Cli-craft/#author"},
         "about": {"@id": "https://fedeclavero.github.io/Cli-craft/#software"}
+      },
+      {
+        "@type": "WebPage",
+        "@id": "https://fedeclavero.github.io/Cli-craft/#webpage",
+        "url": "https://fedeclavero.github.io/Cli-craft/",
+        "name": "Cli-craft | Build standalone CLIs for AI agents",
+        "description": "Turn APIs, MCP servers and local software into independent Rust command-line tools. Observe real responses, verify coverage and install a CLI for your agent.",
+        "inLanguage": "en",
+        "isPartOf": {"@id": "https://fedeclavero.github.io/Cli-craft/#website"},
+        "about": {"@id": "https://fedeclavero.github.io/Cli-craft/#software"},
+        "mainEntity": {"@id": "https://fedeclavero.github.io/Cli-craft/#software"},
+        "primaryImageOfPage": {
+          "@type": "ImageObject",
+          "url": "https://fedeclavero.github.io/Cli-craft/og-image.png",
+          "width": 1200,
+          "height": 630
+        },
+        "author": {"@id": "https://fedeclavero.github.io/Cli-craft/#author"},
+        "datePublished": "2026-12-12",
+        "dateModified": "2026-12-16"
       },
       {
         "@type": ["SoftwareApplication", "SoftwareSourceCode"],
         "@id": "https://fedeclavero.github.io/Cli-craft/#software",
         "name": "Cli-craft",
-        "description": "Build, verify and install independent Rust CLIs for APIs, MCP servers and software.",
+        "alternateName": ["CLI Craft", "cli-craft"],
+        "description": "Open-source Linux tool that builds, verifies and installs independent Rust CLIs from OpenAPI 3.x specs, MCP servers, existing CLIs, local desktop apps, websites and game modules.",
         "url": "https://fedeclavero.github.io/Cli-craft/",
+        "downloadUrl": "https://github.com/fedeclavero/Cli-craft",
+        "installUrl": "https://fedeclavero.github.io/Cli-craft/#install",
+        "releaseNotes": "https://github.com/fedeclavero/Cli-craft/releases",
         "image": "https://fedeclavero.github.io/Cli-craft/og-image.png",
-        "author": {"@type": "Person", "name": "Federico Clavero", "url": "https://github.com/fedeclavero"},
+        "author": {"@id": "https://fedeclavero.github.io/Cli-craft/#author"},
         "softwareVersion": "0.2.0",
+        "dateModified": "2026-12-16",
         "applicationCategory": "DeveloperApplication",
+        "applicationSubCategory": "Command-Line Interface Generator",
         "operatingSystem": "Linux",
+        "runtimePlatform": "Linux",
+        "softwareRequirements": "Linux, stable Rust toolchain, C compiler, CMake, Git, GNU coreutils",
         "programmingLanguage": ["Rust", "Go"],
         "license": "https://github.com/fedeclavero/Cli-craft/blob/main/LICENSE",
         "codeRepository": "https://github.com/fedeclavero/Cli-craft",
         "softwareHelp": {"@type": "CreativeWork", "url": "https://github.com/fedeclavero/Cli-craft/blob/main/README.md"},
-        "offers": {"@type": "Offer", "price": 0, "priceCurrency": "USD"}
+        "keywords": "Rust CLI generator, AI agent tools, MCP to CLI, OpenAPI to CLI, standalone executables, CLI audit, Model Context Protocol",
+        "featureList": [
+          "Generate standalone Rust CLI executables from OpenAPI 3.x specifications",
+          "Convert Model Context Protocol (MCP) stdio and Streamable HTTP servers into direct CLI tools",
+          "Wrap existing CLIs, local applications, Blender workflows, websites and game modules",
+          "Evidence-first API research with observed response comparison and coverage.json tracking",
+          "Bounded agent output with --fields, --page-size, --max-bytes, NDJSON and --dry-run",
+          "Each generated package includes Rust source, Cargo.lock, tests, embedded schema and SKILL.md",
+          "Automated CLI conformance audit for prompts, JSON validity and exit codes"
+        ],
+        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+      },
+      {
+        "@type": "HowTo",
+        "@id": "https://fedeclavero.github.io/Cli-craft/#howto",
+        "name": "How to install Cli-craft and build a standalone CLI for an AI agent",
+        "description": "Install Cli-craft on Linux from source and generate an independent Rust CLI from an OpenAPI specification, MCP server or local application.",
+        "tool": [
+          {"@type": "HowToTool", "name": "Git"},
+          {"@type": "HowToTool", "name": "Rust toolchain (Cargo)"},
+          {"@type": "HowToTool", "name": "C compiler and CMake"}
+        ],
+        "step": [
+          {
+            "@type": "HowToStep",
+            "position": 1,
+            "name": "Install Cli-craft from source",
+            "url": "https://fedeclavero.github.io/Cli-craft/#install",
+            "text": "Clone https://github.com/fedeclavero/Cli-craft.git, run cargo install --path . --locked, add ~/.local/bin and ~/.cargo/bin to PATH, and check cli-craft --version."
+          },
+          {
+            "@type": "HowToStep",
+            "position": 2,
+            "name": "Observe real behavior and map operations",
+            "url": "https://fedeclavero.github.io/Cli-craft/#workflow",
+            "text": "Capture authorized responses or register an MCP server, OpenAPI 3.x spec or local app manifest, and track remaining gaps in inventory.json."
+          },
+          {
+            "@type": "HowToStep",
+            "position": 3,
+            "name": "Generate, verify and install the standalone CLI",
+            "url": "https://fedeclavero.github.io/Cli-craft/#examples",
+            "text": "Run cli-craft generate with --install (and optionally --verify --strict) to compile an independent Rust executable with embedded schema, tests, SKILL.md and coverage.json."
+          }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://fedeclavero.github.io/Cli-craft/#faq",
+        "url": "https://fedeclavero.github.io/Cli-craft/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is Cli-craft?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Cli-craft is an open-source Linux tool (Apache 2.0) that generates standalone Rust command-line executables from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local apps, Blender, websites and game modules. Each generated tool ships with its own Rust source, typed arguments, JSON output, tests, SKILL.md and coverage.json, and keeps running after Cli-craft is removed."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Why generate a standalone CLI instead of calling MCP directly?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "A generated CLI embeds its command contract and exposes --fields, --page-size, --max-bytes and --dry-run flags so an agent can discover commands on demand and bound output size without loading every tool schema into context up front. For MCP servers, Cli-craft supports both stdio and Streamable HTTP transports."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I uninstall Cli-craft afterwards?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. The generated executable embeds its contract and backend client. Keep the original service, server, program or SDK available. Rust is only required to build the project."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can it convert an entire website or game?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Coverage depends on the workflows you can observe and the interfaces available. An agent can implement missing integrations in Python, Node or the generated Rust source. Check coverage.json against your inventory before relying on a tool."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How do I call an MCP tool?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Register a Model Context Protocol (MCP) server with cli-craft mcp register. Cli-craft supports stdio and Streamable HTTP. For a server named docs, run cli-craft mcp tools --server docs --json to find a tool and its parameters. Use cli-craft mcp call to invoke it. The session daemon uses Unix sockets."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Can I preview an API request before sending it?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Use cli-craft openapi inspect to find an operation ID in an OpenAPI 3.x JSON file. Then run cli-craft openapi call with --dry-run to see the method, URL and parameters without contacting the API."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How can I limit what an agent reads?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Generated CLIs support --fields, --page-size and --max-bytes. Cli-craft itself uses --limit. For example, cli-craft schema --fields command --limit 5 --json returns five command names and a cursor for the next page. NDJSON gives you one record per line and omits the pagination metadata."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What does the CLI audit test?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Cli-craft runs the target program with temporary home and configuration directories. It checks for prompts, malformed JSON, incorrect exit codes and other problems that can break a script. The audit code defines the checks and the score. Only audit binaries you trust."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "Do I need Go to use Cli-craft?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "No. The CLI runs on its own. The optional Go viewer opens preview bundles in a browser on your machine. Use cli-craft preview inspect if you only need the metadata."
+            }
+          }
+        ]
       }
     ]
   }
@@ -79,7 +247,7 @@
         <a href="#install">Installation</a>
         <a href="#faq">FAQ</a>
       </nav>
-      <a class="github" href="https://github.com/fedeclavero/Cli-craft">
+      <a class="github" href="https://github.com/fedeclavero/Cli-craft" aria-label="Cli-craft on GitHub">
         <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor" stroke="none"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-.95-2.7-.95-.36-.92-.89-1.17-.89-1.17-.72-.5.06-.49.06-.49.8.06 1.22.83 1.22.83.72 1.23 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.88.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82A7.7 7.7 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.52-1.04 2.19-.82 2.19-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.74-3.65 3.94.29.25.54.74.54 1.49v2.2c0 .21.14.46.55.38A8 8 0 0 0 8 0Z"/></svg>
         GitHub <svg aria-hidden="true"><use href="#arrow"/></svg>
       </a>
@@ -180,8 +348,8 @@ cli-craft generate --app examples/scoreboard-app.json --script examples/scoreboa
       </div>
     </section>
 
-    <section class="wrap section faq" id="workflow">
-      <h2>From evidence to a CLI</h2>
+    <section class="wrap section faq" id="workflow" aria-labelledby="workflow-title">
+      <h2 id="workflow-title">From evidence to a CLI</h2>
       <div class="steps">
         <h3>Observe real behavior</h3>
         <p>Start with responses from authorized workflows. Capture success cases, errors and empty results. Compare them with the documentation afterwards to find missing fields and type differences.</p>
@@ -231,6 +399,14 @@ cli-craft --version</code></pre>
     <section class="wrap section faq" id="faq" aria-labelledby="faq-title">
       <h2 id="faq-title">Common questions</h2>
       <div>
+        <details>
+          <summary>What is Cli-craft?</summary>
+          <p>Cli-craft is an open-source Linux tool (Apache 2.0) that generates standalone Rust command-line executables from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local apps, Blender, websites and game modules. Each generated tool ships with its own Rust source, typed arguments, JSON output, tests, <code>SKILL.md</code> and <code>coverage.json</code>, and keeps running after Cli-craft is removed.</p>
+        </details>
+        <details>
+          <summary>Why generate a standalone CLI instead of calling MCP directly?</summary>
+          <p>A generated CLI embeds its command contract and exposes <code>--fields</code>, <code>--page-size</code>, <code>--max-bytes</code> and <code>--dry-run</code> flags so an agent can discover commands on demand and bound output size without loading every tool schema into context up front. For MCP servers, Cli-craft supports both stdio and Streamable HTTP transports.</p>
+        </details>
         <details>
           <summary>Can I uninstall Cli-craft afterwards?</summary>
           <p>Yes. The generated executable embeds its contract and backend client. Keep the original service, server, program or SDK available. Rust is only required to build the project.</p>

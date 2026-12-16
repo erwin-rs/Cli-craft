@@ -1,10 +1,25 @@
 # Cli-craft
 
-> Generate independent Rust CLIs for APIs, MCP servers and software. Linux, version 0.2.0.
+> Open-source Linux tool (Apache 2.0, v0.2.0) that generates standalone Rust command-line executables for AI agents from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local desktop apps, Blender, websites and game modules.
 
-- [Setup and isolated demo](https://fedeclavero.github.io/Cli-craft/get-started.md)
-- [Builder skill](https://github.com/fedeclavero/Cli-craft/blob/main/skills/cli-craft/SKILL.md)
-- [Generator and research reference](https://github.com/fedeclavero/Cli-craft/blob/main/guides/generation.md)
-- [Examples](https://github.com/fedeclavero/Cli-craft/tree/main/examples)
-- [Command reference](https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md)
-- [Full text](https://fedeclavero.github.io/Cli-craft/llms-full.txt)
+Each generated CLI is compiled as an independent Rust package (`Cargo.toml`, `Cargo.lock`, embedded `commands.json`, tests, `SKILL.md` and `coverage.json`) and keeps running after Cli-craft is removed. Generated tools expose typed flags, structured JSON/NDJSON output, `--dry-run`, `--fields`, `--page-size` and `--max-bytes` so agents can discover commands and bound context usage. Cli-craft itself provides 25 commands including `research`, `generate`, `mcp`, `openapi`, `app`, `audit` and `preview`.
+
+## Documentation
+
+- [Cli-craft homepage](https://fedeclavero.github.io/Cli-craft/): Interactive examples, evidence-first workflow, installation and FAQ.
+- [Setup and isolated demo](https://fedeclavero.github.io/Cli-craft/get-started.md): Step-by-step Linux installation and standalone verification guide for agents and developers.
+- [Command reference (SKILL.md)](https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md): Complete reference for all 25 Cli-craft commands.
+- [Generator and research reference](https://github.com/fedeclavero/Cli-craft/blob/main/guides/generation.md): Package boundary, manifest mappings, backend checks and strict coverage verification.
+- [Builder skill](https://github.com/fedeclavero/Cli-craft/blob/main/skills/cli-craft/SKILL.md): Agent instructions for researching, building and verifying a standalone CLI for a real target.
+
+## Examples and Source
+
+- [GitHub repository](https://github.com/fedeclavero/Cli-craft): Source code, issues, releases and README.
+- [Examples directory](https://github.com/fedeclavero/Cli-craft/tree/main/examples): OpenAPI Petstore, local MCP notes server, GNU wc manifest, observed API samples, Python page adapter and Node scoreboard adapter.
+- [CLI audit runner](https://github.com/fedeclavero/Cli-craft/blob/main/src/audit/runner.rs): Conformance checks for prompts, JSON output and exit codes.
+
+## Optional
+
+- [Full plain-text reference](https://fedeclavero.github.io/Cli-craft/llms-full.txt): Consolidated single-file text containing setup, skill, generation guide and command reference.
+- [Security and trust boundaries](https://github.com/fedeclavero/Cli-craft/blob/main/SECURITY.md): Security model and isolation boundaries.
+- [Apache 2.0 License](https://github.com/fedeclavero/Cli-craft/blob/main/LICENSE): Open-source licensing terms.

@@ -3,11 +3,19 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://fedeclavero.github.io/Cli-craft/</loc>
+    <lastmod>2026-12-16</lastmod>
     <image:image>
       <image:loc>https://fedeclavero.github.io/Cli-craft/images/relay.webp</image:loc>
     </image:image>
     <image:image>
       <image:loc>https://fedeclavero.github.io/Cli-craft/images/terminal.webp</image:loc>
     </image:image>
+    <image:image>
+      <image:loc>https://fedeclavero.github.io/Cli-craft/og-image.png</image:loc>
+    </image:image>
+  </url>
+  <url>
+    <loc>https://fedeclavero.github.io/Cli-craft/get-started.md</loc>
+    <lastmod>2026-12-16</lastmod>
   </url>
 </urlset>
