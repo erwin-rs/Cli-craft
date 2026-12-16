@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GSC Fede CLI | Personal Google Search Console CLI for AI agents</title>
+  <meta name="description" content="Personal Linux desktop CLI and local MCP integration built with Cli-craft to query and manage owned Google Search Console properties, sitemaps, URL inspection and PageSpeed Insights.">
+  <meta name="author" content="Federico Clavero">
+  <meta name="application-name" content="GSC Fede CLI">
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+  <meta name="theme-color" content="#060819">
+  <link rel="canonical" href="https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/">
+  <link rel="icon" type="image/svg+xml" href="../favicon.svg">
+  <link rel="sitemap" type="application/xml" href="../sitemap.xml">
+  <link rel="privacy-policy" href="https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/privacy/">
+  <meta property="og:type" content="website">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:site_name" content="Cli-craft">
+  <meta property="og:title" content="GSC Fede CLI | Personal Google Search Console CLI for AI agents">
+  <meta property="og:description" content="Local Rust desktop CLI and stdio MCP server for managing owned Google Search Console properties with local OAuth 2.0 credentials and strict POSIX permissions.">
+  <meta property="og:url" content="https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/">
+  <meta property="og:image" content="https://fedeclavero.github.io/Cli-craft/og-image.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="GSC Fede CLI built with Cli-craft. A radio telescope overlooks a mountain valley at sunset.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="GSC Fede CLI | Personal Google Search Console CLI for AI agents">
+  <meta name="twitter:description" content="Local Rust desktop CLI and stdio MCP server for managing owned Google Search Console properties.">
+  <meta name="twitter:image" content="https://fedeclavero.github.io/Cli-craft/og-image.png">
+  <meta name="twitter:image:alt" content="GSC Fede CLI built with Cli-craft. A radio telescope overlooks a mountain valley at sunset.">
+  <link rel="preload" href="../fonts/jersey-10.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="../fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="../styles.css">
+  <style>
+    .subhero { padding-block: clamp(56px, 6vw, 88px); background: radial-gradient(circle at 80% 10%, #151b36 0%, var(--night) 65%); border-bottom: 1px solid var(--line); }
+    .eyebrow { display: inline-block; margin-bottom: 14px; font: 500 13px/1.4 var(--mono); color: var(--peach); letter-spacing: .04em; text-transform: uppercase; }
+    .subhero h1 { font: clamp(54px, 6.2vw, 88px)/.92 Jersey, monospace; margin: 0 0 18px; color: #fff6e5; letter-spacing: 0; }
+    .subhero p.lead { max-width: 62ch; font-size: clamp(17px, 1.35vw, 20px); line-height: 1.55; color: #d7d9e5; margin-bottom: 28px; }
+    .doc-grid { display: grid; grid-template-columns: 30% minmax(0, 1fr); gap: 6%; align-items: start; }
+    .doc-body p { max-width: 68ch; margin-bottom: 16px; }
+    .doc-body ul, .doc-body ol { margin: 0 0 20px; padding-left: 22px; color: var(--muted); max-width: 68ch; }
+    .doc-body li { margin-bottom: 10px; }
+    .doc-body h3 { margin: 28px 0 10px; font-size: 20px; font-weight: 560; color: var(--text); letter-spacing: -.02em; }
+    .doc-body h3:first-child { margin-top: 0; }
+    .card { background: #101321; border: 1px solid #35394b; border-radius: 12px; padding: 24px; margin-bottom: 20px; }
+    .card p:last-child, .card ul:last-child { margin-bottom: 0; }
+    .table-wrap { overflow-x: auto; border: 1px solid #303444; border-radius: 12px; background: #0e111d; margin: 16px 0 24px; }
+    table { width: 100%; border-collapse: collapse; text-align: left; font-size: 14px; }
+    th, td { padding: 14px 18px; border-bottom: 1px solid var(--line); vertical-align: top; }
+    tr:last-child td { border-bottom: 0; }
+    th { color: var(--text); font-weight: 600; background: #171a28; }
+    td { color: var(--muted); }
+    .cmd-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin: 18px 0 0; padding: 0; list-style: none; max-width: none; }
+    .cmd-list li { background: #0e111d; border: 1px solid #303444; border-radius: 10px; padding: 16px 18px; margin: 0; }
+    .cmd-list strong { display: block; color: #88dfc2; font: 500 14px/1.4 var(--mono); margin-bottom: 6px; }
+    @media (max-width: 820px) {
+      .doc-grid { grid-template-columns: 100%; gap: 26px; }
+    }
+  </style>
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Person",
+        "@id": "https://fedeclavero.github.io/Cli-craft/#author",
+        "name": "Federico Clavero",
+        "url": "https://github.com/fedeclavero",
+        "sameAs": ["https://github.com/fedeclavero"]
+      },
+      {
+        "@type": "WebPage",
+        "@id": "https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/#webpage",
+        "url": "https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/",
+        "name": "GSC Fede CLI | Personal Google Search Console CLI for AI agents",
+        "description": "Personal Linux desktop CLI and local MCP integration built with Cli-craft to query and manage owned Google Search Console properties.",
+        "inLanguage": "en",
+        "isPartOf": {"@id": "https://fedeclavero.github.io/Cli-craft/#website"},
+        "about": {"@id": "https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/#software"},
+        "author": {"@id": "https://fedeclavero.github.io/Cli-craft/#author"},
+        "datePublished": "2026-12-16",
+        "dateModified": "2026-12-16"
+      },
+      {
+        "@type": "SoftwareApplication",
+        "@id": "https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/#software",
+        "name": "GSC Fede CLI",
+        "alternateName": ["gsc-fede-cli", "gsc-fede"],
+        "description": "Personal desktop command-line tool and local stdio MCP server for operating owned Google Search Console properties, sitemaps, site verification, URL inspection and PageSpeed Insights on Linux.",
+        "url": "https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/",
+        "author": {"@id": "https://fedeclavero.github.io/Cli-craft/#author"},
+        "applicationCategory": "DeveloperApplication",
+        "operatingSystem": "Linux",
+        "softwareVersion": "1.0.0",
+        "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+      },
+      {
+        "@type": "BreadcrumbList",
+        "@id": "https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/#breadcrumb",
+        "itemListElement": [
+          {"@type": "ListItem", "position": 1, "name": "Cli-craft", "item": "https://fedeclavero.github.io/Cli-craft/"},
+          {"@type": "ListItem", "position": 2, "name": "GSC Fede CLI", "item": "https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/"}
+        ]
+      }
+    ]
+  }
+  </script>
+</head>
+<body id="top">
+  <a class="skip" href="#main">Skip to content</a>
+  <svg class="icons" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M5 5h14v14"/></symbol>
+    <symbol id="prompt" viewBox="0 0 24 24"><path d="m3 5 7 7-7 7m10 0h8"/></symbol>
+  </svg>
+  <header>
+    <div class="wrap bar">
+      <a class="brand" href="../"><img src="../favicon.svg" width="32" height="32" alt="">Cli-craft</a>
+      <nav aria-label="Main">
+        <a href="#overview">Overview</a>
+        <a href="#scopes">Permissions</a>
+        <a href="#commands">Commands</a>
+        <a href="./privacy/">Privacy Policy</a>
+      </nav>
+      <a class="github" href="https://github.com/fedeclavero/Cli-craft" aria-label="Cli-craft on GitHub">
+        <svg viewBox="0 0 16 16" aria-hidden="true" fill="currentColor" stroke="none"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38v-1.49c-2.23.49-2.7-.95-2.7-.95-.36-.92-.89-1.17-.89-1.17-.72-.5.06-.49.06-.49.8.06 1.22.83 1.22.83.72 1.23 1.88.87 2.34.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.88.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.22 2.2.82A7.7 7.7 0 0 1 8 3.86c.68 0 1.36.09 2 .27 1.52-1.04 2.19-.82 2.19-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.74-3.65 3.94.29.25.54.74.54 1.49v2.2c0 .21.14.46.55.38A8 8 0 0 0 8 0Z"/></svg>
+        GitHub <svg aria-hidden="true"><use href="#arrow"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="subhero" aria-labelledby="title">
+      <div class="wrap">
+        <span class="eyebrow">Personal Desktop OAuth 2.0 Application</span>
+        <h1 id="title">GSC Fede CLI</h1>
+        <p class="lead">A personal Linux command-line client and local Model Context Protocol (MCP) integration created by Federico Clavero with <a href="../">Cli-craft</a> to inspect, verify and maintain owned websites in Google Search Console directly from the terminal and local AI coding agents.</p>
+        <div class="actions">
+          <a class="primary" href="./privacy/"><svg aria-hidden="true"><use href="#prompt"/></svg>Read Privacy Policy</a>
+          <a class="secondary" href="../">Back to Cli-craft<svg aria-hidden="true"><use href="#arrow"/></svg></a>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap section doc-grid" id="overview" aria-labelledby="overview-title">
+      <div>
+        <h2 id="overview-title">What this app does</h2>
+        <p class="intro">Single-owner local desktop software. No remote backend, no third-party accounts, no hosted database.</p>
+      </div>
+      <div class="doc-body">
+        <div class="card">
+          <h3>Local-only architecture</h3>
+          <p><strong>GSC Fede CLI</strong> consists of a standalone Rust command-line binary (<code>gsc-fede-cli</code>) generated with Cli-craft and a local Node.js stdio MCP server (<code>google-search-console</code> v1.0.0) running on the owner's Linux workstation. All API requests are sent directly from the workstation to Google API endpoints over HTTPS.</p>
+          <p>This application is operated exclusively for personal site administration by its owner (Federico Clavero). It is not a multi-tenant SaaS service and does not collect, aggregate, sell or broker data from external users.</p>
+        </div>
+
+        <h3>Google APIs used</h3>
+        <ul>
+          <li><strong>Google Search Console API</strong> (<code>www.googleapis.com/webmasters/v3</code> and <code>searchconsole.googleapis.com/v1</code>): list and manage verified properties, inspect individual URLs, submit or inspect XML sitemaps and query Search Analytics metrics.</li>
+          <li><strong>Google Site Verification API</strong> (<code>www.googleapis.com/siteVerification/v1</code>): list verified site resources, retrieve verification tokens and trigger property verification for owned sites.</li>
+          <li><strong>Google Web Search Indexing API</strong> (<code>indexing.googleapis.com/v3</code>): query URL notification metadata or send explicit notifications for eligible pages (such as <code>JobPosting</code> or <code>BroadcastEvent</code>) only when explicitly invoked by the owner.</li>
+          <li><strong>PageSpeed Insights API</strong> (<code>www.googleapis.com/pagespeedonline/v5</code>): run Lighthouse and CrUX field checks using a separate API key restricted to PageSpeed Insights (no private Google account data).</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="wrap section doc-grid" id="scopes" aria-labelledby="scopes-title">
+      <div>
+        <h2 id="scopes-title">OAuth 2.0 permissions &amp; security</h2>
+        <p class="intro">Desktop OAuth 2.0 with PKCE (S256), ephemeral loopback callback and POSIX 0700/0600 local storage.</p>
+      </div>
+      <div class="doc-body">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>OAuth 2.0 Scope</th>
+                <th>Purpose in GSC Fede CLI</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><code>https://www.googleapis.com/auth/webmasters</code></td>
+                <td>Read Search Analytics performance data, inspect URLs, list/add/remove owned properties and list/submit/delete sitemaps.</td>
+              </tr>
+              <tr>
+                <td><code>https://www.googleapis.com/auth/siteverification</code></td>
+                <td>List verified web resources, retrieve site verification tokens and verify ownership of the owner's websites.</td>
+              </tr>
+              <tr>
+                <td><code>https://www.googleapis.com/auth/indexing</code></td>
+                <td>Read indexing notification metadata and submit explicit URL notifications for eligible structured page types.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <h3>Credential handling &amp; AI agent boundaries</h3>
+        <p>OAuth client settings and tokens are stored only on the local workstation inside <code>~/.config/gsc-fede/</code> (directory mode <code>0700</code>, files written atomically with mode <code>0600</code>). Authentication uses an ephemeral HTTP listener bound solely to <code>127.0.0.1</code> with <code>PKCE (S256)</code>, random <code>state</code>, <code>access_type=offline</code> and <code>prompt=consent</code>. Access tokens refresh automatically against <code>https://oauth2.googleapis.com/token</code> before expiration.</p>
+        <p>When invoked by local AI coding agents (such as Claude Code, Codex, Antigravity, Gemini CLI, OpenCode or Cursor), the tool returns only the structured JSON output of the requested command and never exposes raw OAuth credentials or refresh tokens. Full privacy, AI agent handling, revocation and deletion terms are documented in the <a href="./privacy/">GSC Fede CLI Privacy Policy</a>.</p>
+      </div>
+    </section>
+
+    <section class="wrap section doc-grid" id="commands" aria-labelledby="commands-title">
+      <div>
+        <h2 id="commands-title">11 local operations</h2>
+        <p class="intro">Exposed through both the standalone CLI and the local stdio MCP server.</p>
+      </div>
+      <div class="doc-body">
+        <ul class="cmd-list">
+          <li><strong>gsc-status</strong>Check local authentication mode, scopes, default property and token validity.</li>
+          <li><strong>gsc-auth-setup</strong>Configure OAuth 2.0 Desktop client parameters or change the default property.</li>
+          <li><strong>gsc-sites-list</strong>List verified and accessible Search Console properties with filtering.</li>
+          <li><strong>gsc-sites-manage</strong>Get, add or delete a Search Console property (explicit confirmation required).</li>
+          <li><strong>gsc-sitemaps-list</strong>List submitted sitemaps along with warning, error and pending counts.</li>
+          <li><strong>gsc-sitemaps-manage</strong>Inspect, submit or delete a sitemap for an owned property.</li>
+          <li><strong>gsc-search-analytics</strong>Query clicks, impressions, CTR, position and quick-win opportunities.</li>
+          <li><strong>gsc-url-inspect</strong>Inspect 1–20 URLs for coverage, indexing state, canonicals and rich results.</li>
+          <li><strong>gsc-site-verification</strong>List verified sites, request verification tokens or trigger verification.</li>
+          <li><strong>gsc-indexing-notify</strong>Query notification metadata or publish eligible Indexing API v3 updates.</li>
+          <li><strong>gsc-pagespeed</strong>Run PageSpeed Insights v5 (Lighthouse &amp; CrUX) for mobile or desktop.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="wrap section doc-grid" id="contact" aria-labelledby="contact-title">
+      <div>
+        <h2 id="contact-title">Owner &amp; support</h2>
+        <p class="intro">Maintained by Federico Clavero.</p>
+      </div>
+      <div class="doc-body">
+        <div class="card">
+          <p><strong>Developer &amp; Data Controller:</strong> Federico Clavero</p>
+          <p><strong>Contact email:</strong> <a href="mailto:feede.claveroo@gmail.com">feede.claveroo@gmail.com</a></p>
+          <p><strong>Source &amp; Issue Tracker:</strong> <a href="https://github.com/fedeclavero/Cli-craft">github.com/fedeclavero/Cli-craft</a></p>
+          <p><strong>Privacy Policy:</strong> <a href="https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/privacy/">https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/privacy/</a></p>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <a class="brand" href="../"><img src="../favicon.svg" width="26" height="26" alt="">Cli-craft</a>
+    <a href="./privacy/">Privacy Policy</a>
+    <a href="../">Cli-craft Home</a>
+    <a href="https://github.com/fedeclavero/Cli-craft/blob/main/LICENSE">Apache 2.0</a>
+    <a href="https://github.com/fedeclavero">Federico Clavero</a>
+  </footer>
+</body>
+</html>
