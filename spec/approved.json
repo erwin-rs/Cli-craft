@@ -2,16 +2,16 @@
   "schema": "rust-anything/spec-approved@1",
   "cases": {
     "01-version-plain": {
-      "hash": "9f65e49ff520f6a094331103a332947f804cd4cd6548c1bdc69440a4e741f78a",
-      "at": "2026-12-11T22:18:02Z"
+      "hash": "6237c8829989cca428853433289a4bb10c88402c4387fa7a50140ae8eb97e351",
+      "at": "2026-12-17T19:48:07Z"
     },
     "02-version-json": {
-      "hash": "cba2eddefebda78b203e025ad41b1bbb16a3a1483089886503fa4f51c17a5d56",
-      "at": "2026-12-11T22:18:02Z"
+      "hash": "671191dbd0cd0ff7c4aff57e4721cdcd92522872ddd8faf5246ae1f3e612fa7b",
+      "at": "2026-12-17T19:48:07Z"
     },
     "03-no-args-zero-block": {
-      "hash": "0c984d1ba70cdcf1b0bc348e3098d9bc153d631b401f1df78c908376e8f08005",
-      "at": "2026-12-11T22:18:02Z"
+      "hash": "7426a24dbb6a614af5da3bc51aef736da8d00f446cdc117bfe1bd0017d233374",
+      "at": "2026-12-17T19:48:07Z"
     },
     "04-unknown-flag-fail-loud": {
       "hash": "d1298a626dce875bb3fd399027360d811b1dee24859bb387be995ad9e6db7d2d",
@@ -74,8 +74,8 @@
       "at": "2026-12-11T22:18:02Z"
     },
     "19-skill-render-dry-run": {
-      "hash": "010731fb2e7aee5e81765a370e4f8aea41ffb71cc2e693da8732ad2dd9fb50bc",
-      "at": "2026-12-11T22:18:02Z"
+      "hash": "eb33fa329b216937dfa09a24fc80e262fab9cf15e44ea9fbca4e3b025f764bc4",
+      "at": "2026-12-17T19:48:07Z"
     },
     "20-audit-run-dry-run": {
       "hash": "f6a0fd38394f3898f4469bf531576c1f53ff66411515db92107a64384931ca51",
