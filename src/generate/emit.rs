@@ -66,13 +66,7 @@ fn files(
         "Cargo.lock",
         include_str!("../../templates/native/lock.in").replace("craft-output-placeholder", name),
     );
-    add(
-        "LICENSE",
-        include_str!("../../LICENSE").replace(
-            "Copyright 2026 Federico Clavero (Cli-craft contributors)",
-            "Copyright [yyyy] [name of copyright owner]",
-        ),
-    );
+    add("LICENSE", include_str!("../../LICENSE").to_owned());
     add(
         "NOTICE",
         format!(
