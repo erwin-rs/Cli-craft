@@ -3,7 +3,7 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://fedeclavero.github.io/Cli-craft/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-17</lastmod>
     <image:image>
       <image:loc>https://fedeclavero.github.io/Cli-craft/images/relay.webp</image:loc>
     </image:image>
@@ -16,14 +16,6 @@
   </url>
   <url>
     <loc>https://fedeclavero.github.io/Cli-craft/get-started.md</loc>
-    <lastmod>2026-12-16</lastmod>
-  </url>
-  <url>
-    <loc>https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/</loc>
-    <lastmod>2026-12-16</lastmod>
-  </url>
-  <url>
-    <loc>https://fedeclavero.github.io/Cli-craft/gsc-fede-cli/privacy/</loc>
-    <lastmod>2026-12-16</lastmod>
+    <lastmod>2026-12-17</lastmod>
   </url>
 </urlset>

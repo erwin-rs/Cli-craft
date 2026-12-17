@@ -21,14 +21,14 @@ python3 tests/standalone.py ./target/release/cli-craft
 (cd viewer-go && go vet ./... && go test -race ./...)
 ```
 
-The standalone suite requires Python 3, GNU coreutils, Git, Node.js and a native build toolchain. It runs local HTTP and MCP processes. It removes the generated projects and source profiles before retesting the binaries with a restricted PATH. The repository's sample server and game module remain available as real backend dependencies. An intentional mismatch must block installation.
+The standalone suite requires Python 3, Git, Node.js and a native Rust/C build toolchain (no CMake or GNU `timeout` needed). It runs local HTTP and MCP processes, checks Gold conformance audit on generated CLIs, checks real `BLENDER` magic bytes, and removes the generated projects and source profiles before retesting the binaries with a restricted PATH. The repository's sample server and game module remain available as real backend dependencies. An intentional mismatch must block installation.
 
-For site checks, serve site/ on loopback and run `uv run --with playwright python tests/site.py http://127.0.0.1:8127` with Chrome installed. The tests cover all recipes, keyboard-accessible controls, clipboard output, FAQ and overflow at four viewport widths.
+For site checks, serve `site/` on loopback and run `uv run --with playwright python tests/site.py http://127.0.0.1:8127` with Chrome installed. The tests cover all recipes, keyboard-accessible controls, clipboard output, FAQ and overflow at four viewport widths.
 
-## Local 0.2.0 verification
+## Local 0.3.0 verification
 
-- 78 existing Rust tests and 5 generator integration tests passed.
-- Nine installed tools passed the isolation suite, including stdio and HTTP MCP, API clients, HTML, the scoreboard, Git and wc. Blender is exercised in dry-run mode in that suite.
-- Additional local integration with Blender 4.3.2 on Linux ran all five operations in the guide. The saved scene reopened with the added object and material. Cycles produced a 160 × 120 PNG.
-- REA 7.1.0 returned two callable exports for the local scoreboard. The reviewed adapter passed both strict inventory checks.
+- 81 Rust library tests, 1 Clap↔Registry parity test, 10 generator integration tests, and 32 byte-for-byte spec case integration tests (`tests/spec_cases.rs`) passed.
+- Ten installed tools passed the isolation suite, including stdio and HTTP MCP, API clients, HTML, the scoreboard, Git, wc, and `BLENDER` magic verification. Generated `petstore` passed `cli-craft audit run` at Gold (`8/8` gates), and `/usr/bin/ls` honestly failed Gate G7.
+- Go viewer (`viewer-go`) passed `gofmt`, `go vet`, and `go test -race` including `/api/session`, `Content-Security-Policy: sandbox`, and real Rust `preview capture` bundle/session compatibility.
+- Zero `aws-lc-sys` / `cmake` entries remain in `Cargo.lock` or `templates/native/lock.in`.
 - Browser checks passed at 320, 390, 768 and 1440 CSS pixels. Live third-party accounts and full product feature sets are outside these checks.

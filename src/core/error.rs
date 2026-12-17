@@ -139,6 +139,15 @@ impl AppError {
     }
 
     #[must_use]
+    pub fn auth(
+        code: impl Into<String>,
+        message: impl Into<String>,
+        recovery_hint: impl Into<String>,
+    ) -> Self {
+        Self::new(ExitCode::Auth, code, message, recovery_hint)
+    }
+
+    #[must_use]
     pub fn not_found(
         code: impl Into<String>,
         message: impl Into<String>,
@@ -297,6 +306,8 @@ pub fn from_clap_error(err: &clap::Error, raw_args: &[String]) -> AppError {
 
 fn extract_subcommand_path(raw_args: &[String]) -> Vec<String> {
     const TOP_COMMANDS: &[&str] = &[
+        "research",
+        "generate",
         "version",
         "schema",
         "skill",
@@ -345,6 +356,7 @@ fn extract_subcommand_path(raw_args: &[String]) -> Vec<String> {
                     | "--max-bytes"
                     | "--idempotency-key"
                     | "--output"
+                    | "--out"
                     | "--root"
                     | "--kind"
                     | "--search"
@@ -354,6 +366,46 @@ fn extract_subcommand_path(raw_args: &[String]) -> Vec<String> {
                     | "--key"
                     | "--value"
                     | "--json-input"
+                    | "--name"
+                    | "--transport"
+                    | "--command"
+                    | "--args"
+                    | "--url"
+                    | "--header-env"
+                    | "--idle-secs"
+                    | "--server"
+                    | "--tool"
+                    | "--params"
+                    | "--spec"
+                    | "--tag"
+                    | "--operation"
+                    | "--base-url"
+                    | "--auth-env"
+                    | "--manifest"
+                    | "--app"
+                    | "--recipe"
+                    | "--artifact"
+                    | "--summary"
+                    | "--session"
+                    | "--out-root"
+                    | "--target"
+                    | "--registry"
+                    | "--query"
+                    | "--matrix"
+                    | "--from"
+                    | "--source"
+                    | "--openapi"
+                    | "--mcp"
+                    | "--cli"
+                    | "--bin-dir"
+                    | "--adapter"
+                    | "--inventory"
+                    | "--script"
+                    | "--evidence"
+                    | "--observations"
+                    | "--get"
+                    | "--docs"
+                    | "--rea"
             ) {
                 skip_next = true;
             }

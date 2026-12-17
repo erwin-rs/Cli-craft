@@ -13,7 +13,8 @@ use serde_json::{Map, Value, json};
 use crate::core::error::{AppError, ExitCode};
 use crate::core::security::{REDACTED, is_secret_key, validate_identifier};
 use crate::core::storage::{
-    XdgPaths, atomic_write_bytes, lookup_idempotency, read_json_map, record_idempotency,
+    XdgPaths, atomic_update_json_map, atomic_write_bytes, lookup_idempotency, read_json_map,
+    record_idempotency,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Serialize, Deserialize)]
@@ -407,7 +408,7 @@ fn register_with_paths(paths: &XdgPaths, req: &McpRegisterRequest) -> Result<Val
     }
 
     if let Some(ref ikey) = req.idempotency_key
-        && let Some(mut cached) = lookup_idempotency(paths, ikey)?
+        && let Some(mut cached) = lookup_idempotency(paths, "mcp.register", ikey)?
     {
         if let Value::Object(ref mut obj) = cached {
             obj.insert("replayed".to_string(), Value::Bool(true));
@@ -416,8 +417,6 @@ fn register_with_paths(paths: &XdgPaths, req: &McpRegisterRequest) -> Result<Val
     }
 
     let file = mcp_servers_file(paths);
-    let existing = read_json_map(&file)?;
-    let mut sorted: BTreeMap<String, Value> = existing.into_iter().collect();
     let profile_val = serde_json::to_value(&profile).map_err(|e| {
         AppError::operational(
             "SERIALIZE_FAILED",
@@ -425,17 +424,13 @@ fn register_with_paths(paths: &XdgPaths, req: &McpRegisterRequest) -> Result<Val
             "Retry the command.",
         )
     })?;
-    sorted.insert(profile.name.clone(), profile_val);
-
-    let ordered: Map<String, Value> = sorted.into_iter().collect();
-    let bytes = serde_json::to_vec_pretty(&Value::Object(ordered)).map_err(|e| {
-        AppError::operational(
-            "SERIALIZE_FAILED",
-            format!("Failed to serialize MCP server registry: {e}"),
-            "Retry the command.",
-        )
+    let profile_name = profile.name.clone();
+    atomic_update_json_map(&file, true, |map| {
+        let mut sorted: BTreeMap<String, Value> = std::mem::take(map).into_iter().collect();
+        sorted.insert(profile_name.clone(), profile_val.clone());
+        *map = sorted.into_iter().collect();
+        Ok(())
     })?;
-    atomic_write_bytes(&file, &bytes, true)?;
 
     let response = json!({
         "ok": true,
@@ -451,7 +446,7 @@ fn register_with_paths(paths: &XdgPaths, req: &McpRegisterRequest) -> Result<Val
     });
 
     if let Some(ref ikey) = req.idempotency_key {
-        record_idempotency(paths, ikey, &response)?;
+        record_idempotency(paths, "mcp.register", ikey, &response)?;
     }
 
     Ok(response)

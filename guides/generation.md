@@ -1,6 +1,6 @@
 # Generation reference
 
-This guide targets Cli-craft 0.2 on Linux. Commands assume the repository root and a PATH that includes the Cargo bin directory and `~/.local/bin`. Always use trusted build directories. First builds need a Rust and C toolchain, CMake and access to the locked crates or a populated Cargo cache.
+This guide targets Cli-craft 0.3 on Linux. Commands assume the repository root and a PATH that includes the Cargo bin directory and `~/.local/bin`. Always use trusted build directories. First builds need a stable Rust (1.89+) and C toolchain plus access to the locked crates or a populated Cargo cache — CMake and GNU coreutils are not required (`ring` TLS and native Rust timeouts are built in). Subsequent standalone builds reuse `$XDG_CACHE_HOME/cli-craft/target`.
 
 ## The package boundary
 
@@ -13,7 +13,7 @@ This guide targets Cli-craft 0.2 on Linux. Commands assume the repository root a
   src/backend.rs       selected backend client
   SKILL.md             target-specific agent instructions
   coverage.json        mapped, verified, failed and missing capabilities
-  README.md, TEST.md, LICENSE
+  README.md, TEST.md, LICENSE, NOTICE
 ~/.local/bin/NAME      executable installed by --install
 ```
 
@@ -40,7 +40,7 @@ The input is a JSON array. Each record needs a method, sanitized path, integer H
 ]
 ```
 
-The first pass groups by route, method and status and records the types seen at nested field paths. An asterisk represents array elements. The HTTP draft includes only operations with a 2xx response. Request values are reduced to parameter types. A body is typed at its root. Review nested request schemas, optional fields, enums, units, pagination, permission differences and operation names. Literal GET paths remain literal until you replace variable segments with templates.
+The first pass groups by route, method and status and records the types seen at nested field paths. An asterisk represents array elements. The HTTP draft includes only operations with a 2xx response. Request query/path values and JSON bodies are inferred with nested object properties and array item types. Review optional fields, enums, units, pagination, permission differences and operation names. Literal GET paths remain literal until you replace variable segments with templates. Non-JSON error or HTML responses are recorded as metadata rather than aborting the study.
 
 The second pass compares the observations with a local OpenAPI document. It reports undocumented fields, mismatched types, unobserved declarations and missing status codes. The comparison covers direct JSON properties and array items, not every JSON Schema composition. Neither an absent field nor an empty array proves a capability does not exist. A 403 is evidence of a failed request in this environment. It stays a gap unless a successful observation exists. Document changes and reconcile ambiguities before distribution.
 
@@ -60,7 +60,7 @@ pet-demo pets create --body '{"name":"Sol"}' --dry-run
 pet-demo schema pets delete
 ```
 
-OpenAPI 3 JSON and YAML support path, query and header inputs, repeated form query arrays and application/json bodies. Simple CRUD IDs generate resource verbs. Other IDs become kebab-case names. Inspect the exact mapping with `schema`. Conflicting global options get an `arg-` prefix. Parameters retain their wire names in JSON input. Local finite JSON pointers are resolved. External and recursive references, cookie parameters, non-JSON bodies and unsupported parameter styles need adaptation. Normalize complex schemas before generation. The client uses the first applicable server URL or a runtime override. Bearer authentication uses `--auth-env NAME`. Use a reviewed adapter for OAuth refresh, custom signing, streaming or binary downloads. The generated HTTP client disables redirects and limits response text to 16 MiB.
+OpenAPI 3 JSON and YAML support path, query and header inputs, repeated form query arrays, `application/json` (and `*+json`) bodies, preserved parameter descriptions/defaults and `servers[0].variables` default substitution. Simple CRUD IDs generate resource verbs. Other IDs become kebab-case names. Inspect the exact mapping with `schema`. Conflicting global options get an `arg-` prefix. Parameters retain their wire names in JSON input. Local finite JSON pointers are resolved. Operations that use unsupported features (such as `multipart/form-data`, `cookie` parameters, unsupported styles or recursive `$ref`) are skipped instead of aborting the whole spec and recorded as documented `gap` entries in `coverage.json`. The client uses the first applicable server URL or a runtime override. Bearer authentication uses `--auth-env NAME` and refuses cleartext `http://` to non-loopback hosts unless `--allow-insecure-http` is explicitly passed. Use a reviewed adapter for OAuth refresh, custom signing, streaming or binary downloads. The generated HTTP client disables redirects and limits response text to 16 MiB.
 
 ### MCP
 
@@ -153,6 +153,6 @@ An inventory must map each emitted command. Keep missing capabilities as null. U
 - `--strict` also blocks untested or unmapped entries. Checks never add --yes automatically. Test destructive workflows in a dedicated disposable environment with your own integration suite.
 - `--dry-run` on the generator previews actions without executing probes, building or writing. On generated clients it validates the input schema and shows a plan. It does not verify live credentials, availability or backend-specific effects.
 
-The generated client defaults to compact JSON and sends errors to stderr. Use `--stdin` with an object or `--params` instead of mixing inputs. `--fields` selects top-level keys. `--page-size` and `--offset` slice returned arrays locally. API pagination still uses the operation's own parameters. When the byte budget is exceeded, a truncation notice replaces the payload. Use the specific command schema on demand instead of loading the whole catalog.
+The generated client defaults to compact JSON (or `--format ndjson`) and emits RFC 9457 JSON errors to stderr with semantic exit codes (`0`/`1`/`2`/`3`/`4`/`5`/`6`). Use `--stdin` with an object or `--params` instead of mixing inputs. `--fields` selects top-level keys. `--page-size` and `--offset` slice returned arrays locally, while `schema` also accepts `--limit` and `--search`. API pagination still uses the operation's own parameters. When the `--max-bytes` budget is exceeded on arrays, a progressive truncation envelope preserves the items that fit alongside `size_hint` and `recovery_hint`. Use the specific command schema on demand instead of loading the whole catalog. Generated CLIs pass `cli-craft audit run` at Gold (`8/8` gates).
 
 Run [the release checks](../tests/TEST.md) before publishing. Compare the same task, permissions, response content and tokenizer when measuring savings. The legacy MCP catalog estimate uses bytes divided by four and is not a measurement of end-to-end usage.

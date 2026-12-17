@@ -125,6 +125,9 @@ func TestSampleBundleEndpoints(t *testing.T) {
 		if got := resp.Header.Get("Content-Type"); got != "text/plain; charset=utf-8" {
 			t.Fatalf("Content-Type = %q, want text/plain; charset=utf-8", got)
 		}
+		if got := resp.Header.Get("Content-Security-Policy"); got != "sandbox" {
+			t.Fatalf("Content-Security-Policy = %q, want sandbox", got)
+		}
 		if string(body) != "Hello from cli-craft preview-bundle/v1!\n" {
 			t.Fatalf("body = %q", string(body))
 		}
@@ -223,7 +226,7 @@ func TestLiveSessionAndEmptyBundle(t *testing.T) {
 	emptyTS := httptest.NewServer(emptyViewer.Handler())
 	defer emptyTS.Close()
 
-	for _, route := range []string{"/api/manifest", "/api/summary"} {
+	for _, route := range []string{"/api/manifest", "/api/summary", "/api/session"} {
 		r, err := emptyTS.Client().Get(emptyTS.URL + route)
 		if err != nil {
 			t.Fatalf("GET %s: %v", route, err)
@@ -232,6 +235,74 @@ func TestLiveSessionAndEmptyBundle(t *testing.T) {
 		if r.StatusCode != http.StatusNotFound {
 			t.Fatalf("empty %s status = %d, want 404", route, r.StatusCode)
 		}
+	}
+}
+
+func TestSessionEndpointAndRustBundleCompatibility(t *testing.T) {
+	dir := t.TempDir()
+	artDir := filepath.Join(dir, "artifacts")
+	if err := os.MkdirAll(artDir, 0o755); err != nil {
+		t.Fatalf("mkdir artifacts: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(artDir, "frame.png"), []byte("\x89PNG\r\n\x1a\npayload"), 0o644); err != nil {
+		t.Fatalf("write png: %v", err)
+	}
+	// Rust `cli-craft preview capture` emits "path": "artifacts/frame.png" and array trajectory.json + session.json.
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{"protocol":"preview-bundle/v1","app":"blender","recipe":"hero","artifacts":[{"name":"frame.png","path":"artifacts/frame.png","magic_format":"png","bytes":15}]}`), 0o644); err != nil {
+		t.Fatalf("write manifest: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "session.json"), []byte(`{"protocol":"preview-bundle/v1","head":{"step":1,"app":"blender","recipe":"hero"}}`), 0o644); err != nil {
+		t.Fatalf("write session: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "trajectory.json"), []byte(`[{"step":1,"recipe":"hero","primary_artifact":{"path":"artifacts/frame.png"}}]`), 0o644); err != nil {
+		t.Fatalf("write trajectory: %v", err)
+	}
+
+	viewer, err := NewViewer(dir)
+	if err != nil {
+		t.Fatalf("NewViewer: %v", err)
+	}
+	ts := httptest.NewServer(viewer.Handler())
+	defer ts.Close()
+
+	// /api/session returns 200 with session.json
+	sessResp, err := ts.Client().Get(ts.URL + "/api/session")
+	if err != nil {
+		t.Fatalf("GET /api/session: %v", err)
+	}
+	sessBody, _ := io.ReadAll(sessResp.Body)
+	sessResp.Body.Close()
+	if sessResp.StatusCode != http.StatusOK || !bytes.Contains(sessBody, []byte(`"blender"`)) {
+		t.Fatalf("/api/session status=%d body=%q", sessResp.StatusCode, sessBody)
+	}
+
+	// /api/trajectory returns array emitted by cli-craft preview capture --session
+	trajResp, err := ts.Client().Get(ts.URL + "/api/trajectory")
+	if err != nil {
+		t.Fatalf("GET /api/trajectory: %v", err)
+	}
+	trajBody, _ := io.ReadAll(trajResp.Body)
+	trajResp.Body.Close()
+	if trajResp.StatusCode != http.StatusOK || !bytes.HasPrefix(bytes.TrimSpace(trajBody), []byte("[")) {
+		t.Fatalf("/api/trajectory status=%d body=%q", trajResp.StatusCode, trajBody)
+	}
+
+	// /artifacts/frame.png returns 200 with sandbox CSP header
+	artResp, err := ts.Client().Get(ts.URL + "/artifacts/frame.png")
+	if err != nil {
+		t.Fatalf("GET /artifacts/frame.png: %v", err)
+	}
+	artResp.Body.Close()
+	if artResp.StatusCode != http.StatusOK {
+		t.Fatalf("/artifacts/frame.png status=%d, want 200", artResp.StatusCode)
+	}
+	if got := artResp.Header.Get("Content-Security-Policy"); got != "sandbox" {
+		t.Fatalf("CSP=%q, want sandbox", got)
+	}
+
+	// Embedded index HTML includes normalizeArtifactPath so artifacts/frame.png resolves cleanly
+	if !bytes.Contains(indexHTML, []byte("normalizeArtifactPath")) {
+		t.Fatal("index.html missing normalizeArtifactPath helper")
 	}
 }
 

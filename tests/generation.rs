@@ -39,9 +39,15 @@ fn generation_is_atomic_and_non_overwriting() {
         "coverage.json",
         "TEST.md",
         "LICENSE",
+        "NOTICE",
     ] {
-        assert!(files.join(f).is_file());
+        assert!(files.join(f).is_file(), "missing generated file {f}");
     }
+    let license_text = fs::read_to_string(files.join("LICENSE")).unwrap();
+    assert!(license_text.contains("[name of copyright owner]"));
+    assert!(!license_text.contains("Federico Clavero"));
+    let notice_text = fs::read_to_string(files.join("NOTICE")).unwrap();
+    assert!(notice_text.contains("Cli-craft"));
     assert!(
         !fs::read_to_string(files.join("Cargo.toml"))
             .unwrap()
@@ -208,4 +214,168 @@ fn discovers_stderr_help_and_bare_subcommands() {
         true,
     );
     assert_eq!(out["command_count"], 4);
+}
+
+#[test]
+fn tolerant_openapi_records_unsupported_operations_as_gaps_and_preserves_descriptions() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let spec = json!({
+        "openapi": "3.1.0",
+        "info": { "title": "Mixed API", "version": "1.0.0" },
+        "servers": [{
+            "url": "https://{env}.example.com/v1",
+            "variables": { "env": { "default": "api" } }
+        }],
+        "paths": {
+            "/items": {
+                "get": {
+                    "operationId": "listItems",
+                    "summary": "List catalog items",
+                    "parameters": [{
+                        "name": "limit",
+                        "in": "query",
+                        "description": "Maximum rows to return",
+                        "schema": { "type": "integer", "default": 25 }
+                    }],
+                    "responses": { "200": { "description": "ok" } }
+                }
+            },
+            "/upload": {
+                "post": {
+                    "operationId": "uploadFile",
+                    "requestBody": {
+                        "required": true,
+                        "content": { "multipart/form-data": { "schema": { "type": "object" } } }
+                    },
+                    "responses": { "200": { "description": "ok" } }
+                }
+            },
+            "/session": {
+                "get": {
+                    "operationId": "getSession",
+                    "parameters": [{
+                        "name": "sid",
+                        "in": "cookie",
+                        "schema": { "type": "string" }
+                    }],
+                    "responses": { "200": { "description": "ok" } }
+                }
+            }
+        }
+    });
+    fs::write(dir.join("mixed.json"), spec.to_string()).unwrap();
+    let res = run(
+        dir,
+        &["generate", "--openapi", "mixed.json", "--name", "mixed"],
+        true,
+    );
+    assert_eq!(res["command_count"], 1);
+    assert_eq!(res["gaps"], 2);
+
+    let proj = dir.join("cli-projects/mixed");
+    let catalog: Value =
+        serde_json::from_slice(&fs::read(proj.join("commands.json")).unwrap()).unwrap();
+    assert_eq!(catalog["commands"][0]["base"], "https://api.example.com/v1");
+    assert_eq!(
+        catalog["commands"][0]["input_schema"]["properties"]["limit"]["description"],
+        "Maximum rows to return"
+    );
+    assert_eq!(
+        catalog["commands"][0]["input_schema"]["properties"]["limit"]["default"],
+        25
+    );
+    let coverage: Value =
+        serde_json::from_slice(&fs::read(proj.join("coverage.json")).unwrap()).unwrap();
+    let gaps: Vec<_> = coverage["capabilities"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["status"] == "gap")
+        .collect();
+    assert_eq!(gaps.len(), 2);
+    assert!(
+        gaps.iter()
+            .all(|g| g["reason"].as_str().is_some_and(|s| !s.is_empty()))
+    );
+}
+
+#[test]
+fn app_validates_verify_output_magic_formats() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let bad = json!({
+        "binary": "echo",
+        "commands": {
+            "export": {
+                "argv": ["ok"],
+                "params": { "out": { "type": "path", "required": true } },
+                "verify_output": { "param": "out", "expected_magic": "nonexistent_fmt" }
+            }
+        }
+    });
+    fs::write(dir.join("bad.json"), bad.to_string()).unwrap();
+    run(
+        dir,
+        &["generate", "--app", "bad.json", "--name", "bad-magic"],
+        false,
+    );
+
+    let good = json!({
+        "binary": "echo",
+        "commands": {
+            "export": {
+                "argv": ["ok"],
+                "params": { "out": { "type": "path", "required": true } },
+                "verify_output": { "param": "out", "expected_magic": "blend" }
+            }
+        }
+    });
+    fs::write(dir.join("good.json"), good.to_string()).unwrap();
+    run(
+        dir,
+        &["generate", "--app", "good.json", "--name", "good-magic"],
+        true,
+    );
+}
+
+#[test]
+fn research_infers_nested_body_properties() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(
+        dir.join("obs.json"),
+        json!([
+            {
+                "method": "POST",
+                "path": "/pets",
+                "body": { "name": "Sol", "age": 3, "tags": ["friendly"] },
+                "status": 201,
+                "response": { "id": 1 }
+            }
+        ])
+        .to_string(),
+    )
+    .unwrap();
+    run(
+        dir,
+        &[
+            "research",
+            "https://example.com",
+            "--observations",
+            "obs.json",
+            "--output",
+            "study",
+        ],
+        true,
+    );
+    let draft: Value =
+        serde_json::from_slice(&fs::read(dir.join("study/openapi.json")).unwrap()).unwrap();
+    let schema =
+        &draft["paths"]["/pets"]["post"]["requestBody"]["content"]["application/json"]["schema"];
+    assert_eq!(schema["type"], "object");
+    assert_eq!(schema["properties"]["name"]["type"], "string");
+    assert_eq!(schema["properties"]["age"]["type"], "integer");
+    assert_eq!(schema["properties"]["tags"]["type"], "array");
+    assert_eq!(schema["properties"]["tags"]["items"]["type"], "string");
 }

@@ -13,7 +13,7 @@ use crate::core::error::{AppError, ExitCode};
 use crate::core::security::REDACTED;
 use crate::mcp::{McpServerProfile, McpTransport};
 
-pub const MCP_PROTOCOL_VERSION: &str = "2024-11-05";
+pub const MCP_PROTOCOL_VERSION: &str = "2025-06-18";
 pub const DEFAULT_RPC_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_RPC_LINE_BYTES: usize = 16 * 1024 * 1024;
 const MAX_STDERR_TAIL_BYTES: usize = 4096;
@@ -564,6 +564,9 @@ impl HttpMcpClient {
         header_env: &BTreeMap<String, String>,
         timeout: Duration,
     ) -> Result<Self, AppError> {
+        // Intentionally select `ring` to avoid pulling `aws-lc-sys` and requiring CMake.
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let (headers, secrets) = resolve_header_env(header_env)?;
         let config = Agent::config_builder()
             .timeout_global(Some(timeout))
@@ -941,7 +944,7 @@ fn map_http_status_error(
     err
 }
 
-fn read_bounded_line<R: BufRead>(
+pub(crate) fn read_bounded_line<R: BufRead>(
     reader: &mut R,
     max_bytes: usize,
 ) -> Result<Option<String>, io::Error> {
@@ -1202,6 +1205,9 @@ for line in sys.stdin:
 
         // Test live Streamable HTTP client with explicit auth header + SSE + Mcp-Session-Id + 401 redaction!
         let url = format!("http://{addr}/mcp");
+        // Intentionally select `ring` to avoid pulling `aws-lc-sys` and requiring CMake.
+        #[allow(deprecated)]
+        let _ = rustls::crypto::ring::default_provider().install_default();
         let config = Agent::config_builder()
             .timeout_global(Some(Duration::from_secs(5)))
             .max_redirects(0)

@@ -6,7 +6,7 @@ Build an independent Rust CLI for an API, MCP server or application. Each tool h
 
 ## Build your first tool
 
-On Linux, use current stable Rust, a C build toolchain, CMake, Git and GNU coreutils. Cargo fetches dependencies on the first build. Run from a trusted working directory.
+On Linux, use stable Rust (1.89+), a C compiler and Git. CMake and GNU coreutils are not required (`ring` TLS and native Rust timeouts are built in). Cargo fetches dependencies on the first build and reuses a shared target cache under `$XDG_CACHE_HOME/cli-craft/target`. Run from a trusted working directory.
 
 ```sh
 git clone https://github.com/fedeclavero/Cli-craft.git
@@ -18,7 +18,7 @@ petstore pets list --limit 3 --dry-run
 ```
 
 ```json
-{"dry_run":true,"command":"pets list","backend":"openapi","params":{"limit":3},"method":"GET","path":"/pets"}
+{"dry_run":true,"command":"pets list","backend":"openapi","params":{"limit":3},"method":"GET","path":"/pets","planned_actions":[{"op":"openapi","command":"pets list","method":"GET","path":"/pets"}]}
 ```
 
 The sample URL is a placeholder. Use a test service with `--base-url` for live requests. The client rejects invalid arguments such as `--limit hello` locally.
@@ -88,6 +88,6 @@ Prefix the commands with `cli-craft`. Add `--install` to build and install. See 
 
 CLI Craft does not automatically infer every feature of an arbitrary site, binary or game. The agent investigates, maps and implements workflows beyond the supported input formats. [REA](https://github.com/morluto/rea) can provide evidence from local artifacts. The [CLI-Anything](https://github.com/HKUDS/CLI-Anything) methodology inspired the independent packages and backend testing.
 
-Existing `mcp`, `openapi`, `app`, `matrix`, `audit` and `preview` commands remain available. Their results and the project's own audit score are separate from generated tool coverage. Use `--fields`, `--page-size` and `--max-bytes` on generated tools to control output. Token cost depends on the model and workload.
+Existing `mcp`, `openapi`, `app`, `matrix`, `audit` and `preview` commands remain available. Generated tools emit JSON or `--format ndjson`, RFC 9457 JSON errors with semantic exit codes, `--fields`, `--page-size` and progressive `--max-bytes` truncation, and pass `cli-craft audit run` at Gold (8/8 gates). Token cost depends on the model and workload.
 
 [Testing](tests/TEST.md) · [Security and trust boundaries](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)

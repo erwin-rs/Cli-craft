@@ -1,6 +1,6 @@
 use std::env;
-use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufRead, BufReader, Read, Write};
+use std::fs::{self, OpenOptions};
+use std::io::{self, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Arc;
@@ -14,8 +14,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::core::error::{AppError, ExitCode};
-use crate::core::storage::{XdgPaths, atomic_write_bytes};
-use crate::mcp::client::{DEFAULT_RPC_TIMEOUT, StdioMcpSession};
+use crate::core::storage::{XdgPaths, atomic_write_bytes, ensure_private_dir};
+use crate::mcp::client::{DEFAULT_RPC_TIMEOUT, StdioMcpSession, read_bounded_line};
 use crate::mcp::{McpServerProfile, McpTransport};
 
 #[cfg(unix)]
@@ -24,12 +24,21 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 
 const DAEMON_SUBDIR: &str = "mcp";
-const DAEMON_START_TIMEOUT_MS: u64 = 4_000;
+const DEFAULT_DAEMON_START_TIMEOUT_MS: u64 = 15_000;
 const DAEMON_POLL_INTERVAL_MS: u64 = 25;
+const DAEMON_IDLE_POLL_MAX_MS: u64 = 100;
 const DAEMON_STATUS_TIMEOUT_MS: u64 = 500;
 const DAEMON_STOP_WAIT_MS: u64 = 1_500;
 const MAX_SOCKET_LINE_BYTES: usize = 16 * 1024 * 1024;
 const UNIX_SUN_PATH_SAFE_MAX: usize = 100;
+
+fn daemon_start_timeout_ms() -> u64 {
+    env::var("CLI_CRAFT_DAEMON_START_TIMEOUT_MS")
+        .ok()
+        .and_then(|v| v.parse::<u64>().ok())
+        .filter(|&ms| (500..=120_000).contains(&ms))
+        .unwrap_or(DEFAULT_DAEMON_START_TIMEOUT_MS)
+}
 
 /// Live status telemetry for a persistent per-server MCP Unix socket daemon.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -390,7 +399,8 @@ pub fn ensure_daemon_running(paths: &XdgPaths, profile: &McpServerProfile) -> Re
             )
         })?;
 
-        let deadline = Instant::now() + Duration::from_millis(DAEMON_START_TIMEOUT_MS);
+        let start_timeout_ms = daemon_start_timeout_ms();
+        let deadline = Instant::now() + Duration::from_millis(start_timeout_ms);
         while Instant::now() < deadline {
             if is_daemon_active(paths, &profile.name) {
                 return Ok(());
@@ -416,9 +426,9 @@ pub fn ensure_daemon_running(paths: &XdgPaths, profile: &McpServerProfile) -> Re
             "DAEMON_START_TIMEOUT",
             format!(
                 "Timed out after {}ms waiting for MCP daemon '{}' to become ready",
-                DAEMON_START_TIMEOUT_MS, profile.name
+                start_timeout_ms, profile.name
             ),
-            "Retry the command or inspect daemon state with 'cli-craft mcp daemon status --json'.",
+            "Retry the command, increase CLI_CRAFT_DAEMON_START_TIMEOUT_MS, or inspect daemon state with 'cli-craft mcp daemon status --json'.",
         )
         .with_retry_after_ms(500)
         .with_details(json!({ "server": profile.name })))
@@ -570,7 +580,16 @@ pub fn serve_daemon_with_hooks(
         }
     };
 
-    let session_token = generate_session_token();
+    let session_token = match generate_session_token() {
+        Ok(tok) => tok,
+        Err(err) => {
+            session.shutdown();
+            if let Some(tx) = ready_tx {
+                let _ = tx.send(Err(err.clone()));
+            }
+            return Err(err);
+        }
+    };
     if let Err(err) = atomic_write_bytes(&token_path, session_token.as_bytes(), true) {
         session.shutdown();
         if let Some(tx) = ready_tx {
@@ -649,6 +668,7 @@ pub fn serve_daemon_with_hooks(
         let _ = tx.send(Ok(()));
     }
 
+    let mut idle_sleep_ms = 5_u64;
     loop {
         if let Some(ref flag) = shutdown_flag
             && flag.load(Ordering::Relaxed)
@@ -659,6 +679,7 @@ pub fn serve_daemon_with_hooks(
         match listener.accept() {
             Ok((stream, _addr)) => {
                 last_activity = Instant::now();
+                idle_sleep_ms = 5;
                 let should_stop = handle_connection(
                     stream,
                     &session_token,
@@ -678,13 +699,15 @@ pub fn serve_daemon_with_hooks(
                 if last_activity.elapsed() >= idle_limit {
                     break;
                 }
-                thread::sleep(Duration::from_millis(DAEMON_POLL_INTERVAL_MS));
+                thread::sleep(Duration::from_millis(idle_sleep_ms));
+                idle_sleep_ms = (idle_sleep_ms.saturating_mul(2)).min(DAEMON_IDLE_POLL_MAX_MS);
             }
             Err(_) => {
                 if last_activity.elapsed() >= idle_limit {
                     break;
                 }
-                thread::sleep(Duration::from_millis(DAEMON_POLL_INTERVAL_MS));
+                thread::sleep(Duration::from_millis(idle_sleep_ms));
+                idle_sleep_ms = (idle_sleep_ms.saturating_mul(2)).min(DAEMON_IDLE_POLL_MAX_MS);
             }
         }
     }
@@ -1059,83 +1082,22 @@ fn send_raw_request(
 }
 
 fn ensure_secure_runtime_dir(paths: &XdgPaths) -> Result<PathBuf, AppError> {
+    ensure_private_dir(&paths.runtime_dir)?;
     let mcp_dir = runtime_mcp_dir(paths);
-    fs::create_dir_all(&mcp_dir).map_err(|e| {
-        AppError::operational(
-            "RUNTIME_DIR_CREATE_FAILED",
-            format!(
-                "Failed to create MCP runtime directory '{}': {e}",
-                mcp_dir.display()
-            ),
-            "Verify XDG_RUNTIME_DIR permissions and retry.",
-        )
-    })?;
-
-    #[cfg(unix)]
-    {
-        fs::set_permissions(&paths.runtime_dir, fs::Permissions::from_mode(0o700)).map_err(
-            |e| {
-                AppError::operational(
-                    "CHMOD_FAILED",
-                    format!(
-                        "Failed to set 0700 permissions on '{}': {e}",
-                        paths.runtime_dir.display()
-                    ),
-                    "Ensure the runtime directory is owned by the current user.",
-                )
-            },
-        )?;
-        fs::set_permissions(&mcp_dir, fs::Permissions::from_mode(0o700)).map_err(|e| {
-            AppError::operational(
-                "CHMOD_FAILED",
-                format!(
-                    "Failed to set 0700 permissions on '{}': {e}",
-                    mcp_dir.display()
-                ),
-                "Ensure the MCP runtime directory is owned by the current user.",
-            )
-        })?;
-
-        let meta = fs::metadata(&mcp_dir).map_err(|e| {
-            AppError::operational(
-                "RUNTIME_DIR_STAT_FAILED",
-                format!("Failed to inspect '{}': {e}", mcp_dir.display()),
-                "Verify XDG_RUNTIME_DIR permissions.",
-            )
-        })?;
-        let mode = meta.permissions().mode() & 0o777;
-        if mode & 0o077 != 0 {
-            return Err(AppError::new(
-                ExitCode::Auth,
-                "INSECURE_RUNTIME_DIR",
-                format!(
-                    "MCP runtime directory '{}' has insecure permissions ({mode:04o}); 0700 required",
-                    mcp_dir.display()
-                ),
-                "Set directory permissions to 0700 or use a private XDG_RUNTIME_DIR.",
-            ));
-        }
-    }
-
+    ensure_private_dir(&mcp_dir)?;
     Ok(mcp_dir)
 }
 
-fn generate_session_token() -> String {
+fn generate_session_token() -> Result<String, AppError> {
     let mut raw = [0u8; 32];
-    if let Ok(mut urandom) = File::open("/dev/urandom")
-        && urandom.read_exact(&mut raw).is_ok()
-    {
-        return encode_hex(&raw);
-    }
-
-    // Fallback entropy mixer if /dev/urandom is unavailable.
-    let mut hasher = Sha256::new();
-    hasher.update(std::process::id().to_le_bytes());
-    hasher.update(current_epoch_ms().to_le_bytes());
-    let instant_nanos = Instant::now().elapsed().as_nanos();
-    hasher.update(instant_nanos.to_le_bytes());
-    let digest = hasher.finalize();
-    encode_hex(&digest)
+    getrandom::fill(&mut raw).map_err(|e| {
+        AppError::operational(
+            "CSPRNG_FAILED",
+            format!("Failed to generate cryptographically secure daemon session token: {e}"),
+            "Verify OS entropy source availability and retry.",
+        )
+    })?;
+    Ok(encode_hex(&raw))
 }
 
 fn encode_hex(bytes: &[u8]) -> String {
@@ -1216,48 +1178,6 @@ fn daemon_error_to_app_error(resp: &DaemonResponse, server: &str) -> AppError {
     err
 }
 
-fn read_bounded_line<R: BufRead>(
-    reader: &mut R,
-    max_bytes: usize,
-) -> Result<Option<String>, io::Error> {
-    let mut buf = Vec::new();
-    let mut total = 0usize;
-    loop {
-        let available = reader.fill_buf()?;
-        if available.is_empty() {
-            if buf.is_empty() {
-                return Ok(None);
-            }
-            break;
-        }
-        if let Some(pos) = available.iter().position(|&b| b == b'\n') {
-            let chunk_len = pos + 1;
-            if total + chunk_len > max_bytes {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    "daemon line exceeded maximum byte budget",
-                ));
-            }
-            buf.extend_from_slice(&available[..chunk_len]);
-            reader.consume(chunk_len);
-            break;
-        }
-        let chunk_len = available.len();
-        if total + chunk_len > max_bytes {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                "daemon line exceeded maximum byte budget",
-            ));
-        }
-        buf.extend_from_slice(available);
-        total += chunk_len;
-        reader.consume(chunk_len);
-    }
-    let text = String::from_utf8(buf)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("invalid UTF-8: {e}")))?;
-    Ok(Some(text))
-}
-
 struct DaemonCleanupGuard {
     socket_path: PathBuf,
     token_path: PathBuf,
@@ -1284,8 +1204,8 @@ mod tests {
 
     #[test]
     fn generate_session_token_produces_64_hex_chars_and_unique_values() {
-        let t1 = generate_session_token();
-        let t2 = generate_session_token();
+        let t1 = generate_session_token().expect("token 1");
+        let t2 = generate_session_token().expect("token 2");
         assert_eq!(t1.len(), 64);
         assert_eq!(t2.len(), 64);
         assert!(t1.chars().all(|c| c.is_ascii_hexdigit()));

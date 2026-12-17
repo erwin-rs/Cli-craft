@@ -291,14 +291,15 @@
       $("health-text").textContent = text;
     }
 
-    function renderSummary(manifest, summary) {
+    function renderSummary(manifest, summary, session) {
       const strip = $("summary-strip");
       strip.replaceChildren();
+      const head = session?.head || null;
       const fields = [
-        ["App", summary?.app || manifest?.app || "—", true],
-        ["Recipe", summary?.recipe || manifest?.recipe || "—", true],
-        ["Status", summary?.status || "ready", true],
-        ["Summary", summary?.summary || "No summary provided.", false]
+        ["App", summary?.app || manifest?.app || head?.app || "—", true],
+        ["Recipe", summary?.recipe || manifest?.recipe || head?.recipe || "—", true],
+        ["Status", summary?.status || (session ? ("session (" + (session.trajectory_summary?.total_steps ?? "?") + " steps)") : "ready"), true],
+        ["Summary", summary?.summary || head?.summary || "No summary provided.", false]
       ];
       for (const [k, v, mono] of fields) {
         const card = document.createElement("div");
@@ -314,6 +315,10 @@
       }
     }
 
+    function normalizeArtifactPath(relPath) {
+      return String(relPath || "").replace(/^artifacts\//, "");
+    }
+
     function collectArtifacts(manifest) {
       if (!manifest || typeof manifest !== "object") return [];
       if (Array.isArray(manifest.artifacts)) return manifest.artifacts;
@@ -326,9 +331,10 @@
     }
 
     async function previewArtifact(relPath) {
+      const cleanPath = normalizeArtifactPath(relPath);
       state.selected = relPath;
-      $("preview-title").textContent = relPath;
-      const url = "/artifacts/" + relPath.split("/").map(encodeURIComponent).join("/");
+      $("preview-title").textContent = cleanPath;
+      const url = "/artifacts/" + cleanPath.split("/").map(encodeURIComponent).join("/");
       const link = $("preview-raw");
       link.href = url;
       link.hidden = false;
@@ -399,7 +405,9 @@
     function renderTrajectory(traj) {
       const list = $("trajectory-list");
       list.replaceChildren();
-      const entries = Array.isArray(traj?.entries) ? traj.entries : [];
+      const entries = Array.isArray(traj)
+        ? traj
+        : (Array.isArray(traj?.entries) ? traj.entries : []);
       if (!entries.length) {
         const empty = document.createElement("div");
         empty.className = "empty";
@@ -410,12 +418,17 @@
       for (const entry of entries) {
         const row = document.createElement("div");
         row.className = "item";
+        const seq = entry.seq ?? entry.step ?? "?";
+        const art = entry.artifact || entry.primary_artifact?.path || "";
+        const ts = entry.timestamp || (typeof entry.created_at_epoch_s === "number"
+          ? new Date(entry.created_at_epoch_s * 1000).toISOString()
+          : "");
         const title = document.createElement("div");
         title.className = "item-title";
-        title.textContent = "#" + (entry.seq ?? "?") + " " + (entry.recipe || entry.artifact || "step");
+        title.textContent = "#" + seq + " " + (entry.recipe || art || "step");
         const meta = document.createElement("div");
         meta.className = "item-meta";
-        meta.textContent = [entry.timestamp, entry.artifact, entry.summary].filter(Boolean).join(" · ");
+        meta.textContent = [ts, normalizeArtifactPath(art), entry.summary].filter(Boolean).join(" · ");
         row.append(title, meta);
         list.append(row);
       }
@@ -423,18 +436,23 @@
 
     async function refresh() {
       try {
-        const [health, manifest, summary, traj] = await Promise.all([
+        const [health, manifest, summary, traj, session] = await Promise.all([
           fetchJSON("/healthz"),
           fetchJSON("/api/manifest"),
           fetchJSON("/api/summary"),
-          fetchJSON("/api/trajectory")
+          fetchJSON("/api/trajectory"),
+          fetchJSON("/api/session")
         ]);
         setHealth(health.ok, health.ok ? (health.data.viewer || "ok") : "offline");
         if (health.data?.protocol) $("protocol-chip").textContent = health.data.protocol;
         $("raw-manifest").textContent = JSON.stringify(manifest.data, null, 2);
         $("raw-summary").textContent = JSON.stringify(summary.data, null, 2);
         $("raw-trajectory").textContent = JSON.stringify(traj.data, null, 2);
-        renderSummary(manifest.ok ? manifest.data : null, summary.ok ? summary.data : null);
+        renderSummary(
+          manifest.ok ? manifest.data : null,
+          summary.ok ? summary.data : null,
+          session.ok ? session.data : null
+        );
         renderArtifacts(manifest.ok ? collectArtifacts(manifest.data) : []);
         renderTrajectory(traj.ok ? traj.data : { entries: [] });
       } catch (err) {

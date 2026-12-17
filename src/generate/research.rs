@@ -2,11 +2,9 @@
 //! Documentation is compared afterwards. A discrepancy never changes the draft.
 use super::*;
 use sha2::{Digest, Sha256};
-use std::{
-    collections::BTreeMap,
-    process::{Command, Stdio},
-    time::Duration,
-};
+use std::{collections::BTreeMap, process::Command, time::Duration};
+
+const MAX_OBSERVE_DEPTH: u8 = 48;
 
 #[derive(Args, Debug)]
 pub struct Research {
@@ -40,9 +38,9 @@ enum Provider {
 
 pub fn research(req: Research, dry: bool) -> Result<Value, AppError> {
     investigate(req, dry).map_err(|e| {
-        AppError::validation(
+        map_error(
+            e,
             "RESEARCH_FAILED",
-            format!("{e:#}"),
             "Review inputs, REA availability and the destination. Run cli-craft research --help.",
         )
     })
@@ -57,12 +55,7 @@ fn collect(req: &Research) -> Result<Vec<Value>> {
         None => Vec::new(),
     };
     if !req.get.is_empty() {
-        let agent: ureq::Agent = ureq::Agent::config_builder()
-            .timeout_global(Some(Duration::from_secs(30)))
-            .max_redirects(0)
-            .http_status_as_error(false)
-            .build()
-            .into();
+        let agent = crate::core::http::build_agent(Duration::from_secs(30), 0);
         let base = req.target.trim_end_matches('/');
         let uri = base
             .parse::<ureq::http::Uri>()
@@ -89,13 +82,33 @@ fn collect(req: &Research) -> Result<Vec<Value>> {
                 let value = std::env::var(key)
                     .ok()
                     .filter(|s| !s.is_empty())
-                    .context("missing auth environment variable")?;
+                    .ok_or_else(|| {
+                        TypedError(AppError::auth(
+                            "MISSING_AUTH_ENV",
+                            format!("missing or empty auth environment variable '{key}'"),
+                            "Export the bearer token variable before running cli-craft research.",
+                        ))
+                    })?;
                 call = call.header("Authorization", format!("Bearer {value}"));
             }
-            let mut reply = call
-                .call()
-                .map_err(|_| anyhow::anyhow!("GET failed, check connectivity and URL"))?;
+            let mut reply = call.call().map_err(|_| {
+                TypedError(AppError::transient(
+                    "HTTP_TRANSPORT_FAILED",
+                    format!("GET {path} failed, check connectivity and URL"),
+                    "Verify the target URL and network connectivity, then retry.",
+                ))
+            })?;
             let status = reply.status().as_u16();
+            let content_type = reply
+                .headers()
+                .get("content-type")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or("")
+                .split(';')
+                .next()
+                .unwrap_or("")
+                .trim()
+                .to_string();
             let body = reply
                 .body_mut()
                 .with_config()
@@ -105,7 +118,13 @@ fn collect(req: &Research) -> Result<Vec<Value>> {
             let value: Value = if body.is_empty() {
                 Value::Null
             } else {
-                serde_json::from_slice(&body).context("expected JSON response")?
+                serde_json::from_slice(&body).unwrap_or_else(|_| {
+                    json!({
+                        "_non_json": true,
+                        "content_type": content_type,
+                        "bytes": body.len(),
+                    })
+                })
             };
             rows.push(json!({"method":"GET","path":path,"status":status,"response":value}));
         }
@@ -128,23 +147,29 @@ fn kind(v: &Value) -> &'static str {
 fn pointer(key: &str) -> String {
     key.replace('~', "~0").replace('/', "~1")
 }
-fn observe(v: &Value, path: &str, s: &mut Shapes) {
+fn observe(v: &Value, path: &str, s: &mut Shapes, depth: u8) {
     s.entry(path.into()).or_default().insert(kind(v).into());
+    if depth >= MAX_OBSERVE_DEPTH {
+        return;
+    }
     match v {
         Value::Object(o) => {
             for (k, item) in o {
-                observe(item, &format!("{path}/{}", pointer(k)), s)
+                observe(item, &format!("{path}/{}", pointer(k)), s, depth + 1)
             }
         }
         Value::Array(a) => {
             for item in a {
-                observe(item, &format!("{path}/*"), s)
+                observe(item, &format!("{path}/*"), s, depth + 1)
             }
         }
         _ => {}
     }
 }
-fn declared(v: &Value, path: &str, s: &mut Shapes) {
+fn declared(v: &Value, path: &str, s: &mut Shapes, depth: u8) {
+    if depth >= MAX_OBSERVE_DEPTH {
+        return;
+    }
     if let Some(ty) = v.get("type") {
         let types = ty
             .as_array()
@@ -156,18 +181,74 @@ fn declared(v: &Value, path: &str, s: &mut Shapes) {
     }
     if let Some(obj) = v["properties"].as_object() {
         for (k, item) in obj {
-            declared(item, &format!("{path}/{}", pointer(k)), s)
+            declared(item, &format!("{path}/{}", pointer(k)), s, depth + 1)
         }
     }
     if let Some(item) = v.get("items") {
-        declared(item, &format!("{path}/*"), s);
+        declared(item, &format!("{path}/*"), s, depth + 1);
     }
+}
+fn merge_types(existing: Option<&Value>, new_ty: &str) -> Value {
+    let mut set = BTreeSet::new();
+    if let Some(val) = existing {
+        if let Some(s) = val.as_str() {
+            set.insert(s.to_string());
+        } else if let Some(arr) = val.as_array() {
+            for t in arr.iter().filter_map(Value::as_str) {
+                set.insert(t.to_string());
+            }
+        }
+    }
+    set.insert(new_ty.to_string());
+    if set.len() == 1 {
+        json!(set.into_iter().next())
+    } else {
+        json!(set)
+    }
+}
+fn merge_body_schema(existing: Option<Value>, sample: &Value, depth: u8) -> Value {
+    let mut node = existing
+        .and_then(|v| v.as_object().cloned())
+        .unwrap_or_default();
+    let sample_ty = kind(sample);
+    let merged_ty = merge_types(node.get("type"), sample_ty);
+    node.insert("type".to_string(), merged_ty);
+    if depth >= 24 {
+        return Value::Object(node);
+    }
+    match sample {
+        Value::Object(map) => {
+            let mut props = node
+                .remove("properties")
+                .and_then(|v| v.as_object().cloned())
+                .unwrap_or_default();
+            for (k, v) in map {
+                let prev = props.remove(k);
+                props.insert(k.clone(), merge_body_schema(prev, v, depth + 1));
+            }
+            if !props.is_empty() {
+                node.insert("properties".to_string(), Value::Object(props));
+            }
+        }
+        Value::Array(items) => {
+            let mut item_schema = node.remove("items");
+            for item in items {
+                item_schema = Some(merge_body_schema(item_schema, item, depth + 1));
+            }
+            if let Some(schema) = item_schema {
+                node.insert("items".to_string(), schema);
+            }
+        }
+        _ => {}
+    }
+    Value::Object(node)
 }
 fn api(req: &Research, rows: Vec<Value>) -> Result<(Value, Value)> {
     let mut draft = json!({"openapi":"3.1.0","info":{"title":"Observed API","version":"1"},"servers":[{"url":req.target}],"paths":{}});
     let mut shapes: BTreeMap<(String, String, String), Shapes> = BTreeMap::new();
     let mut counts = BTreeMap::<String, usize>::new();
     let mut inputs: BTreeMap<(String, String, String, String), BTreeSet<String>> = BTreeMap::new();
+    let mut body_schemas: BTreeMap<(String, String), Value> = BTreeMap::new();
     for row in rows {
         let path = row["path"].as_str().context("missing path")?;
         ensure!(
@@ -197,6 +278,7 @@ fn api(req: &Research, rows: Vec<Value>) -> Result<(Value, Value)> {
             shapes
                 .entry((path.to_owned(), method.clone(), status.to_string()))
                 .or_default(),
+            0,
         );
         if !(200..300).contains(&status) {
             continue;
@@ -225,11 +307,14 @@ fn api(req: &Research, rows: Vec<Value>) -> Result<(Value, Value)> {
             }
         }
         if let Some(v) = row.get("body") {
-            inputs
-                .entry((path.into(), method.clone(), "body".into(), "".into()))
-                .or_default()
-                .insert(kind(v).into());
+            let entry_key = (path.to_owned(), method.clone());
+            let prev = body_schemas.remove(&entry_key);
+            body_schemas.insert(entry_key, merge_body_schema(prev, v, 0));
         }
+    }
+    for ((path, method), body_schema) in body_schemas {
+        let op = &mut draft["paths"][path][method.as_str()];
+        op["requestBody"] = json!({"content":{"application/json":{"schema":body_schema}}});
     }
     for ((path, method, loc, key), types) in inputs {
         let op = &mut draft["paths"][path][method.as_str()];
@@ -238,15 +323,11 @@ fn api(req: &Research, rows: Vec<Value>) -> Result<(Value, Value)> {
         } else {
             json!(types)
         };
-        if loc == "body" {
-            op["requestBody"] = json!({"content":{"application/json":{"schema":{"type":ty}}}});
-        } else {
-            if op["parameters"].is_null() {
-                op["parameters"] = json!([]);
-            }
-            let is_path = loc == "path_params";
-            op["parameters"].as_array_mut().context("parameter map")?.push(json!({"name":key,"in":if is_path{"path"}else{"query"},"required":is_path,"schema":{"type":ty}}));
+        if op["parameters"].is_null() {
+            op["parameters"] = json!([]);
         }
+        let is_path = loc == "path_params";
+        op["parameters"].as_array_mut().context("parameter map")?.push(json!({"name":key,"in":if is_path{"path"}else{"query"},"required":is_path,"schema":{"type":ty}}));
     }
     // Load docs only once the evidence-derived draft is complete.
     let docs = req.docs.as_deref().map(document).transpose()?;
@@ -260,7 +341,7 @@ fn api(req: &Research, rows: Vec<Value>) -> Result<(Value, Value)> {
             let resp = &op["responses"][&status];
             let resolved = openapi::resolve(doc, resp, 0, &mut 50000)?;
             let schema = &resolved["content"]["application/json"]["schema"];
-            declared(schema, "", &mut expected);
+            declared(schema, "", &mut expected, 0);
             if op.is_null() {
                 diff.push(json!({"issue":"operation_absent_from_docs"}));
             } else if resp.is_null() {
@@ -369,13 +450,38 @@ fn investigate(req: Research, dry: bool) -> Result<Value> {
             Provider::Desktop => "inspect-desktop-application",
         };
         let path = fs::canonicalize(&req.target)?;
-        let result = Command::new("timeout")
-            .args(["180", "rea", sub])
+        let mut rea_cmd = Command::new("rea");
+        rea_cmd
+            .arg(sub)
             .arg(path)
-            .args(["--detail", "complete", "--json"])
-            .stdin(Stdio::null())
-            .output()
-            .context("install REA and GNU timeout")?;
+            .args(["--detail", "complete", "--json"]);
+        let result = run_with_timeout(
+            &mut rea_cmd,
+            Duration::from_secs(180),
+            16 * 1024 * 1024,
+            256 * 1024,
+        )
+        .map_err(|e| {
+            if e.downcast_ref::<std::io::Error>()
+                .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
+            {
+                anyhow::Error::new(TypedError(AppError::not_found(
+                    "REA_NOT_FOUND",
+                    "REA executable ('rea') not found on PATH",
+                    "Install Reverse Engineer Anything (rea) before using --rea.",
+                )))
+            } else {
+                e
+            }
+        })?;
+        if result.timed_out {
+            return Err(TypedError(AppError::transient(
+                "REA_TIMEOUT",
+                format!("REA {sub} timed out after 180s"),
+                "Retry on a smaller artifact or inspect REA provider availability.",
+            ))
+            .into());
+        }
         ensure!(
             result.status.success(),
             "REA {sub} failed, check provider availability and target type"

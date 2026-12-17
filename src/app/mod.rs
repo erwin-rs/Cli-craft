@@ -17,9 +17,12 @@ const MAX_CAPTURE_BYTES: usize = 1024 * 1024;
 const MAX_STDERR_SNIPPET_BYTES: usize = 512;
 const POLL_INTERVAL_MS: u64 = 10;
 
-const SUPPORTED_PARAM_TYPES: &[&str] = &["path", "enum", "string", "integer", "number", "boolean"];
-const SUPPORTED_MAGIC_FORMATS: &[&str] =
-    &["png", "pdf", "zip", "jpeg", "jpg", "gif", "webp", "svg"];
+const SUPPORTED_PARAM_TYPES: &[&str] = &[
+    "path", "enum", "string", "integer", "number", "boolean", "array", "object",
+];
+const SUPPORTED_MAGIC_FORMATS: &[&str] = &[
+    "png", "pdf", "zip", "jpeg", "jpg", "gif", "webp", "svg", "blend",
+];
 
 #[derive(Debug, Clone, Deserialize)]
 struct AppManifest {
@@ -61,7 +64,7 @@ struct ParamSpec {
     #[serde(default)]
     allowed: Vec<String>,
     #[serde(default)]
-    default: Option<String>,
+    default: Option<Value>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -172,7 +175,12 @@ pub fn cmd_run(
 
     for (pname, pspec) in &cmd.params {
         let raw_val = match params_obj.get(pname) {
-            Some(v) if !v.is_null() => Some(scalar_to_string(v, pname, schema_cmd)?),
+            Some(v) if !v.is_null() => Some(param_value_to_string(
+                v,
+                &pspec.param_type,
+                pname,
+                schema_cmd,
+            )?),
             _ => {
                 if pspec.required {
                     return Err(AppError::validation(
@@ -189,7 +197,15 @@ pub fn cmd_run(
                     }))
                     .with_next_actions(vec![schema_cmd.to_string()]));
                 }
-                pspec.default.clone()
+                match &pspec.default {
+                    Some(v) if !v.is_null() => Some(param_value_to_string(
+                        v,
+                        &pspec.param_type,
+                        pname,
+                        schema_cmd,
+                    )?),
+                    _ => None,
+                }
             }
         };
 
@@ -276,11 +292,14 @@ pub fn cmd_run(
                 }
                 rendered_params.insert(pname.clone(), val_str);
             }
+            "array" | "object" => {
+                rendered_params.insert(pname.clone(), val_str);
+            }
             other => {
                 return Err(AppError::validation(
                     "INVALID_APP_MANIFEST",
                     format!("Unsupported parameter type '{other}' for '{pname}'"),
-                    "Use a supported parameter type (path, enum, string, integer, number, boolean).",
+                    "Use a supported parameter type (path, enum, string, integer, number, boolean, array, object).",
                 )
                 .with_next_actions(vec![schema_cmd.to_string()]));
             }
@@ -491,7 +510,7 @@ fn load_and_validate_manifest(
                         "Unsupported parameter type '{}' for '{pname}' in command '{cmd_name}'",
                         pspec.param_type
                     ),
-                    "Use one of: path, enum, string, integer, number, boolean.",
+                    "Use one of: path, enum, string, integer, number, boolean, array, object.",
                 )
                 .with_next_actions(vec![schema_cmd.to_string()]));
             }
@@ -553,7 +572,7 @@ fn load_and_validate_manifest(
                         "Unsupported verify_output.expected_magic '{}' in command '{cmd_name}'",
                         vo.expected_magic
                     ),
-                    "Use one of: png, pdf, zip, jpeg, gif, webp, svg.",
+                    "Use one of: png, pdf, zip, jpeg, gif, webp, svg, blend.",
                 )
                 .with_next_actions(vec![schema_cmd.to_string()]));
             }
@@ -602,18 +621,45 @@ fn validate_binary_name(binary: &str, schema_cmd: &str) -> Result<(), AppError> 
     Ok(())
 }
 
-fn scalar_to_string(val: &Value, pname: &str, schema_cmd: &str) -> Result<String, AppError> {
-    match val {
-        Value::String(s) => Ok(s.clone()),
-        Value::Number(n) => Ok(n.to_string()),
-        Value::Bool(b) => Ok(b.to_string()),
-        _ => Err(AppError::validation(
-            "INVALID_PARAM_VALUE",
-            format!("Parameter '{pname}' must be a scalar JSON value"),
-            format!("Pass a string, number, or boolean for '{pname}'."),
-        )
-        .with_details(json!({ "param": pname }))
-        .with_next_actions(vec![schema_cmd.to_string()])),
+fn param_value_to_string(
+    val: &Value,
+    param_type: &str,
+    pname: &str,
+    schema_cmd: &str,
+) -> Result<String, AppError> {
+    match param_type {
+        "array" => match val {
+            Value::Array(_) => Ok(val.to_string()),
+            _ => Err(AppError::validation(
+                "INVALID_PARAM_VALUE",
+                format!("Parameter '{pname}' must be a JSON array"),
+                format!("Pass a JSON array for '{pname}'."),
+            )
+            .with_details(json!({ "param": pname }))
+            .with_next_actions(vec![schema_cmd.to_string()])),
+        },
+        "object" => match val {
+            Value::Object(_) => Ok(val.to_string()),
+            _ => Err(AppError::validation(
+                "INVALID_PARAM_VALUE",
+                format!("Parameter '{pname}' must be a JSON object"),
+                format!("Pass a JSON object for '{pname}'."),
+            )
+            .with_details(json!({ "param": pname }))
+            .with_next_actions(vec![schema_cmd.to_string()])),
+        },
+        _ => match val {
+            Value::String(s) => Ok(s.clone()),
+            Value::Number(n) => Ok(n.to_string()),
+            Value::Bool(b) => Ok(b.to_string()),
+            _ => Err(AppError::validation(
+                "INVALID_PARAM_VALUE",
+                format!("Parameter '{pname}' must be a scalar JSON value"),
+                format!("Pass a string, number, or boolean for '{pname}'."),
+            )
+            .with_details(json!({ "param": pname }))
+            .with_next_actions(vec![schema_cmd.to_string()])),
+        },
     }
 }
 
@@ -920,7 +966,8 @@ fn matches_magic_bytes(bytes: &[u8], expected_magic: &str) -> bool {
         "zip" => bytes.starts_with(b"PK\x03\x04"),
         "jpeg" | "jpg" => bytes.starts_with(b"\xff\xd8\xff"),
         "gif" => bytes.starts_with(b"GIF8"),
-        "webp" => bytes.starts_with(b"RIFF"),
+        "webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
+        "blend" => bytes.starts_with(b"BLENDER"),
         "svg" => {
             let head_len = bytes.len().min(512);
             let head = String::from_utf8_lossy(&bytes[..head_len]);

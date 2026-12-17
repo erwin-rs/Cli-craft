@@ -41,7 +41,7 @@ use cli_craft::preview::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const BARE_HELP: &str = "\
-cli-craft 0.2.0 — Generate standalone Rust CLIs for APIs, MCP and software
+cli-craft 0.3.0 — Generate standalone Rust CLIs for APIs, MCP and software
 
 Usage: cli-craft [OPTIONS] <COMMAND>
 
@@ -527,7 +527,8 @@ fn main() {
                 }
                 _ => {
                     let force_json = raw_args.iter().any(|a| a == "--json");
-                    let fmt = resolve_format(force_json, None);
+                    let explicit_fmt = parse_explicit_format_flag(&raw_args);
+                    let fmt = resolve_format(force_json, explicit_fmt);
                     let app_err = from_clap_error(&err, &raw_args);
                     emit_error(&app_err, fmt);
                     process::exit(app_err.exit_code.as_i32());
@@ -1090,6 +1091,27 @@ fn command_name_for_describe(cmd: Option<&Commands>) -> Option<&'static str> {
     }
 }
 
+fn parse_explicit_format_flag(raw_args: &[String]) -> Option<OutputFormat> {
+    let mut iter = raw_args.iter().skip(1);
+    while let Some(arg) = iter.next() {
+        let val = if arg == "--format" {
+            iter.next().map(String::as_str)
+        } else {
+            arg.strip_prefix("--format=")
+        };
+        if let Some(raw) = val {
+            return match raw.trim().to_ascii_lowercase().as_str() {
+                "json" => Some(OutputFormat::Json),
+                "ndjson" | "jsonl" => Some(OutputFormat::Ndjson),
+                "toon" => Some(OutputFormat::Toon),
+                "plain" => Some(OutputFormat::Plain),
+                _ => None,
+            };
+        }
+    }
+    None
+}
+
 fn emit_error(err: &AppError, format: OutputFormat) {
     match format {
         OutputFormat::Plain => eprintln!("{}", err.render_plain()),
@@ -1110,6 +1132,91 @@ fn finish(res: Result<String, AppError>, ok_code: ExitCode, format: OutputFormat
         Err(err) => {
             emit_error(&err, format);
             process::exit(err.exit_code.as_i32());
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use clap::CommandFactory;
+    use std::collections::BTreeSet;
+
+    #[test]
+    fn registry_stays_in_sync_with_clap_commands_and_flags() {
+        const GLOBAL_ARG_IDS: &[&str] = &[
+            "json",
+            "format",
+            "fields",
+            "limit",
+            "cursor",
+            "max_bytes",
+            "full",
+            "dry_run",
+            "idempotency_key",
+            "no_input",
+            "quiet",
+            "verbose",
+            "describe",
+            "version_flag",
+            "mcp_daemon_serve",
+            "help",
+            "version",
+        ];
+
+        fn collect_leaves(
+            cmd: &clap::Command,
+            prefix: &[String],
+            out: &mut Vec<(String, Vec<String>)>,
+        ) {
+            let subs: Vec<&clap::Command> = cmd
+                .get_subcommands()
+                .filter(|s| s.get_name() != "help")
+                .collect();
+            if subs.is_empty() {
+                let mut args = Vec::new();
+                for arg in cmd.get_arguments() {
+                    let id = arg.get_id().as_str().replace('-', "_");
+                    if !GLOBAL_ARG_IDS.contains(&id.as_str()) {
+                        args.push(id);
+                    }
+                }
+                out.push((prefix.join("."), args));
+                return;
+            }
+            for sub in subs {
+                let mut next = prefix.to_vec();
+                next.push(sub.get_name().to_string());
+                collect_leaves(sub, &next, out);
+            }
+        }
+
+        let root = Cli::command();
+        let mut clap_leaves = Vec::new();
+        collect_leaves(&root, &[], &mut clap_leaves);
+
+        let specs = cli_craft::introspect::registry::all_command_specs();
+        let spec_names: BTreeSet<String> = specs
+            .iter()
+            .filter_map(|s| s["command"].as_str().map(ToString::to_string))
+            .collect();
+        let clap_names: BTreeSet<String> = clap_leaves.iter().map(|(n, _)| n.clone()).collect();
+        assert_eq!(
+            clap_names, spec_names,
+            "clap subcommands and introspect registry diverged"
+        );
+
+        for (cmd_name, clap_args) in clap_leaves {
+            let spec = find_command_spec(&cmd_name).expect("spec exists for clap command");
+            let props = spec["input_schema"]["properties"]
+                .as_object()
+                .expect("input_schema.properties object");
+            for arg in clap_args {
+                assert!(
+                    props.contains_key(&arg),
+                    "clap arg '{arg}' on '{cmd_name}' is missing from introspect::registry"
+                );
+            }
         }
     }
 }

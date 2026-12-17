@@ -256,11 +256,55 @@ pub fn render_paginated_list(
             Ok(full_str)
         }
         OutputFormat::Ndjson => {
+            if slice.is_empty() {
+                return to_compact_json(&json!({
+                    "items": [],
+                    "total": total,
+                    "has_more": has_more,
+                    "next_cursor": next_cursor,
+                }));
+            }
             let mut lines = Vec::with_capacity(slice.len());
             for item in &slice {
                 lines.push(to_compact_json(item)?);
             }
-            Ok(lines.join("\n"))
+            let full = lines.join("\n");
+            if !opts.full
+                && let Some(max_bytes) = opts.max_bytes
+                && full.len() > max_bytes
+            {
+                let full_bytes = full.len();
+                let mut kept = Vec::new();
+                let mut used = 0usize;
+                for line in &lines {
+                    let add = if kept.is_empty() {
+                        line.len()
+                    } else {
+                        line.len() + 1
+                    };
+                    if used + add > max_bytes {
+                        break;
+                    }
+                    kept.push(line.clone());
+                    used += add;
+                }
+                let notice = to_compact_json(&json!({
+                    "truncated": true,
+                    "shown_items": kept.len(),
+                    "total": total,
+                    "size_hint": {
+                        "max_bytes": max_bytes,
+                        "full_bytes": full_bytes,
+                    },
+                    "recovery_hint": "Pass --full to bypass truncation or narrow with --fields / --limit.",
+                }))?;
+                if kept.is_empty() {
+                    return Ok(notice);
+                }
+                kept.push(notice);
+                return Ok(kept.join("\n"));
+            }
+            Ok(full)
         }
         OutputFormat::Toon => {
             let columns: Vec<String> = if let Some(ref f) = opts.fields {
@@ -270,14 +314,44 @@ pub fn render_paginated_list(
             } else {
                 allowed_fields.iter().map(|s| (*s).to_string()).collect()
             };
-            Ok(encode_toon_list(
+            let full = encode_toon_list(
                 "items",
                 &columns,
                 &slice,
                 total,
                 has_more,
                 next_cursor.as_deref(),
-            ))
+            );
+            if !opts.full
+                && let Some(max_bytes) = opts.max_bytes
+                && full.len() > max_bytes
+            {
+                let full_bytes = full.len();
+                for count in (0..=slice.len()).rev() {
+                    let sub_next = offset.saturating_add(count);
+                    let sub_has_more = sub_next < total;
+                    let sub_cursor = if sub_has_more {
+                        Some(format!("offset:{sub_next}"))
+                    } else {
+                        None
+                    };
+                    let mut candidate = encode_toon_list(
+                        "items",
+                        &columns,
+                        &slice[..count],
+                        total,
+                        sub_has_more,
+                        sub_cursor.as_deref(),
+                    );
+                    candidate.push_str(&format!(
+                        "\ntruncated: true\nfull_bytes: {full_bytes}\nmax_bytes: {max_bytes}\nrecovery_hint: Pass --full or narrow with --fields / --limit."
+                    ));
+                    if candidate.len() <= max_bytes || count == 0 {
+                        return Ok(candidate);
+                    }
+                }
+            }
+            Ok(full)
         }
         OutputFormat::Plain => {
             if slice.is_empty() {
@@ -301,7 +375,17 @@ pub fn render_paginated_list(
                     out.push(row.join("\t"));
                 }
             }
-            Ok(out.join("\n"))
+            let full = out.join("\n");
+            if !opts.full
+                && let Some(max_bytes) = opts.max_bytes
+                && full.len() > max_bytes
+            {
+                let full_bytes = full.len();
+                return Ok(format!(
+                    "truncated: true (full_bytes={full_bytes}, max_bytes={max_bytes})\nhint: Pass --full or narrow with --fields / --limit."
+                ));
+            }
+            Ok(full)
         }
     }
 }
@@ -318,13 +402,16 @@ pub fn render_value(
             Value::Object(project_object(map, fields, allowed, schema_cmd)?)
         }
         (Some(fields), Value::Object(map), None) => {
-            let mut out = Map::new();
-            for f in fields {
-                if let Some(v) = map.get(f) {
-                    out.insert(f.clone(), v.clone());
-                }
-            }
-            Value::Object(out)
+            let allowed: Vec<&str> = map.keys().map(String::as_str).collect();
+            Value::Object(project_object(map, fields, &allowed, schema_cmd)?)
+        }
+        (Some(_), _, _) => {
+            return Err(AppError::validation(
+                "INVALID_FIELD_MASK",
+                "Cannot apply --fields mask to a non-object value",
+                format!("Omit --fields or run '{schema_cmd}' to inspect output shape."),
+            )
+            .with_next_actions(vec![schema_cmd.to_string()]));
         }
         _ => value.clone(),
     };
@@ -348,8 +435,32 @@ pub fn render_value(
             }
             Ok(s)
         }
-        OutputFormat::Toon => Ok(encode_toon_object(&projected)),
-        OutputFormat::Plain => Ok(encode_plain_object(&projected)),
+        OutputFormat::Toon => {
+            let rendered = encode_toon_object(&projected);
+            if !opts.full
+                && let Some(max_bytes) = opts.max_bytes
+                && rendered.len() > max_bytes
+            {
+                return Ok(format!(
+                    "truncated: true\nfull_bytes: {}\nmax_bytes: {max_bytes}\nrecovery_hint: Pass --full to bypass truncation or narrow with --fields.",
+                    rendered.len()
+                ));
+            }
+            Ok(rendered)
+        }
+        OutputFormat::Plain => {
+            let rendered = encode_plain_object(&projected);
+            if !opts.full
+                && let Some(max_bytes) = opts.max_bytes
+                && rendered.len() > max_bytes
+            {
+                return Ok(format!(
+                    "truncated: true (full_bytes={}, max_bytes={max_bytes})\nhint: Pass --full to bypass truncation or narrow with --fields.",
+                    rendered.len()
+                ));
+            }
+            Ok(rendered)
+        }
     }
 }
 

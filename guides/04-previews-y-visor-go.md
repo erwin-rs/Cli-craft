@@ -64,11 +64,11 @@ cd ..
 
 ### Encender el visor apuntando a una carpeta de previews
 
-Podés probarlo ahora mismo usando la carpeta de ejemplo que ya trae el proyecto (`viewer-go/fixtures/bundle`):
+Podés probarlo ahora mismo usando la carpeta de ejemplo que ya trae el proyecto (`viewer-go/fixtures/sample-bundle`):
 
 **Qué escribís:**
 ```bash
-./viewer-go/cli-craft-viewer --root ./viewer-go/fixtures/bundle --port 8088 --verbose
+./viewer-go/cli-craft-viewer --root ./viewer-go/fixtures/sample-bundle --port 8088 --verbose
 ```
 **Qué pasa cuando apretás Enter:**
 1. En la primera línea de salida imprime el puerto asignado (`8088`).
@@ -88,13 +88,14 @@ Podés probarlo ahora mismo usando la carpeta de ejemplo que ya trae el proyecto
 | `GET /healthz` | Estado de salud en JSON: `{"status":"ok","protocol":"preview-bundle/v1","viewer":"cli-craft-viewer"}`. |
 | `GET /api/manifest` | Manifiesto oficial del paquete `preview-bundle/v1`. |
 | `GET /api/summary` | Resumen compacto de la sesión y sus artefactos. |
-| `GET /api/trajectory` | Línea de tiempo de pasos (`trajectory.json`). |
-| `GET /artifacts/<archivo>` | Descarga o vista segura del archivo verificado. |
+| `GET /api/trajectory` | Línea de tiempo de pasos (`trajectory.json`, soporta tanto arreglos como `{entries:[...]}`). |
+| `GET /api/session` | Estado de sesión en vivo (`session.json`) cuando apuntás `--root` a una carpeta `--session`. |
+| `GET /artifacts/<archivo>` | Descarga o vista segura del archivo verificado (con encabezado `Content-Security-Policy: sandbox`). |
 
 ### Seguridad incorporada en el visor Go
 - **Solo local (`127.0.0.1`):** no expone tus archivos a internet ni a tu red Wi-Fi.
 - **Bloqueo anti-escape:** revisa la ruta cruda antes de normalizarla y rechaza `\`, `%2e`, `%2f`, `%5c`, `%25`, `%00` y enlaces simbólicos (*symlinks*) que salgan de `--root`.
-- **Encabezados seguros:** siempre agrega `X-Content-Type-Options: nosniff` y `Cache-Control: no-store`.
+- **Encabezados seguros:** siempre agrega `X-Content-Type-Options: nosniff`, `Cache-Control: no-store` y `Content-Security-Policy: sandbox` en `/artifacts/`.
 
 ---
 

@@ -138,5 +138,115 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
     assert seen == [("/pets?limit=2", "Bearer demo-value")]
     assert run("petstore", "pets", "create", "--stdin", "--base-url", url,
                stdin='{"body":{"name":"Firulais"}}') == {"name": "Firulais"}
+
+    # Verify RFC 9457 error envelope & cleartext bearer guard on non-loopback HTTP
+    insecure = run("petstore", "pets", "list", "--auth-env", "EXAMPLE_TOKEN",
+                   "--base-url", "http://example.com", ok=False)
+    assert insecure["ok"] is False
+    assert insecure["error"]["code"] == "INSECURE_AUTH_URL"
+    assert insecure["error"]["next_actions"]
+
+    # Verify --format ndjson and progressive --max-bytes truncation on standalone CLI
+    ndjson_proc = subprocess.run(
+        ["petstore", "schema", "--format", "ndjson"],
+        env=env, cwd=work, text=True, capture_output=True, check=True, timeout=30
+    )
+    nd_lines = [json.loads(line) for line in ndjson_proc.stdout.strip().splitlines()]
+    assert len(nd_lines) == 3
+    trunc = run("petstore", "schema", "--max-bytes", "120")
+    assert trunc["truncated"] is True and "size_hint" in trunc and trunc["recovery_hint"]
+
+    # Verify generated standalone CLI passes cli-craft audit run at Gold (8/8 gates)
+    audit_pet = invoke(CRAFT, "audit", "run", "--bin", str(binaries / "petstore"), "--runs", "3", "--json")
+    assert audit_pet["band"] == "Gold", audit_pet
+    assert audit_pet["gates_passed"] == 8, audit_pet
+    assert audit_pet["score"] >= 95, audit_pet
+
+    # Verify /usr/bin/ls does NOT get a false positive on Gate G7
+    ls_bin = shutil.which("ls")
+    if ls_bin:
+        ls_proc = subprocess.run(
+            [str(CRAFT), "audit", "run", "--bin", ls_bin, "--runs", "2", "--json"],
+            cwd=work, text=True, capture_output=True, timeout=60
+        )
+        assert ls_proc.returncode == 3
+        ls_report = json.loads(ls_proc.stdout)
+        g7 = next(g for g in ls_report["gates"] if g["id"] == "G7")
+        assert g7["passed"] is False, g7
+
+    # Verify real BLENDER magic byte check (regression test for b"BLENDER" fix)
+    blend_manifest = work / "blend-test.json"
+    blend_script = work / "blend-test.py"
+    blend_script.write_text(
+        "import json, sys\n"
+        "params = json.loads(sys.argv[2])\n"
+        "open(params['output'], 'wb').write(params['header'].encode())\n"
+        "print(json.dumps({'ok': True}))\n"
+    )
+    blend_manifest.write_text(json.dumps({
+        "binary": "python3",
+        "commands": {
+            "write-blend": {
+                "summary": "Write file and verify BLENDER magic",
+                "argv": ["write-blend"],
+                "params": {
+                    "output": {"type": "path", "required": True},
+                    "header": {"type": "string", "required": True}
+                },
+                "verify_output": {"param": "output", "expected_magic": "blend"}
+            }
+        }
+    }))
+    build("blend-check", "--app", blend_manifest, "--script", blend_script)
+    good_blend = work / "good.blend"
+    bad_blend = work / "bad.blend"
+    ok_res = run("blend-check", "write-blend", "--output", str(good_blend), "--header", "BLENDER-v403")
+    assert ok_res["bytes"] == 12
+    bad_res = run("blend-check", "write-blend", "--output", str(bad_blend), "--header", "ADAPTER-v000", ok=False)
+    assert bad_res["error"]["code"] == "UNEXPECTED_OUTPUT_FORMAT"
+
+    # Verify live Rust preview capture --session -> Go viewer-go HTTP integration when Go is available
+    go_bin = shutil.which("go")
+    if go_bin:
+        import time
+        import urllib.request
+        viewer_bin = work / "cli-craft-viewer"
+        subprocess.run([go_bin, "build", "-o", str(viewer_bin), "."],
+                       cwd=ROOT / "viewer-go", check=True, timeout=120)
+        preview_work = work / "preview-e2e"
+        preview_work.mkdir()
+        shutil.copyfile(ROOT / "spec/cases/30-preview-capture-dry-run.in/frame.png",
+                        preview_work / "frame.png")
+        cap = subprocess.run(
+            [str(CRAFT), "preview", "capture", "--app", "demo", "--recipe", "hero",
+             "--artifact", "frame.png", "--summary", "E2E preview",
+             "--session", "live", "--out-root", "bundles", "--json"],
+            cwd=preview_work, text=True, capture_output=True, check=True, timeout=30
+        )
+        assert json.loads(cap.stdout)["protocol"] == "preview-bundle/v1"
+        vproc = subprocess.Popen(
+            [str(viewer_bin), "--root", str(preview_work / "live"), "--port", "0"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True
+        )
+        try:
+            port_line = vproc.stdout.readline().strip()
+            assert port_line.isdigit(), f"unexpected viewer port output: {port_line!r}"
+            vbase = f"http://127.0.0.1:{port_line}"
+            for route, needle in [
+                ("/api/manifest", "frame.png"),
+                ("/api/session", "demo"),
+                ("/api/trajectory", "hero"),
+            ]:
+                with urllib.request.urlopen(vbase + route, timeout=10) as resp:
+                    assert resp.status == 200
+                    assert needle in resp.read().decode()
+            with urllib.request.urlopen(vbase + "/artifacts/frame.png", timeout=10) as resp:
+                assert resp.status == 200
+                assert resp.headers.get("Content-Security-Policy") == "sandbox"
+                assert resp.read().startswith(b"\x89PNG\r\n\x1a\n")
+        finally:
+            vproc.terminate()
+            vproc.wait(timeout=5)
+
     server.shutdown()
-    print("Nine independent executables passed. Failed verification prevented installation.")
+    print("Ten independent executables + Gold audit + BLENDER magic + Rust->Go preview passed.")

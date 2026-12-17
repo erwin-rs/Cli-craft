@@ -3,7 +3,8 @@ use crate::{
     core::storage::XdgPaths,
     mcp::{self, McpServerProfile, McpTransport},
 };
-use std::process::{Command, Stdio};
+use std::process::Command;
+use std::time::Duration;
 
 fn executable(s: &str) -> Result<String> {
     ensure!(
@@ -99,18 +100,20 @@ pub(super) fn mcp(source: &str) -> Result<Value> {
             );
         }
     }
-    let tools = mcp::client::fetch_tools_list(&profile)
-        .map_err(|e| anyhow::anyhow!("MCP discovery failed ({})", e.code))?;
+    let tools = mcp::client::fetch_tools_list(&profile).map_err(TypedError)?;
     let mut commands = vec![];
     let mut names = BTreeSet::new();
     for tool in tools {
         let name = tool["name"].as_str().context("missing tool name")?;
         let input = tool.get("inputSchema").context("missing inputSchema")?;
         let mut schema = openapi::resolve(input, input, 0, &mut 50000)?;
-        ensure!(schema["type"] == "object", "expected MCP object schema");
         if let Some(o) = schema.as_object_mut() {
+            if !o.contains_key("type") && o.contains_key("properties") {
+                o.insert("type".into(), json!("object"));
+            }
             o.entry("additionalProperties").or_insert(json!(false));
         }
+        ensure!(schema["type"] == "object", "expected MCP object schema");
         let mut base = name.to_kebab_case();
         if matches!(base.as_str(), "help" | "version" | "schema") {
             base = format!("tool-{base}");
@@ -121,7 +124,17 @@ pub(super) fn mcp(source: &str) -> Result<Value> {
             command = format!("{base}-{suffix}");
             suffix += 1;
         }
-        commands.push(json!({"command":command,"id":name,"summary":summary(&tool["description"]),"input_schema":schema,"destructive":tool["annotations"]["destructiveHint"]==true}));
+        let mut entry = json!({
+            "command": command,
+            "id": name,
+            "summary": summary(&tool["description"]),
+            "input_schema": schema,
+            "destructive": tool["annotations"]["destructiveHint"] == true,
+        });
+        if tool.get("annotations").is_some_and(Value::is_object) {
+            entry["annotations"] = tool["annotations"].clone();
+        }
+        commands.push(entry);
     }
     Ok(json!({"backend":"mcp","profile":profile,"commands":commands}))
 }
@@ -203,6 +216,31 @@ pub(super) fn app(doc: Value) -> Result<Value> {
             .map_or(Some(15000), Value::as_u64)
             .context("invalid timeout")?;
         ensure!((1..=3600000).contains(&timeout), "invalid timeout");
+        if let Some(verify) = spec.get("verify_output").filter(|v| !v.is_null()) {
+            let obj = verify
+                .as_object()
+                .context("verify_output must be an object")?;
+            let param = obj
+                .get("param")
+                .and_then(Value::as_str)
+                .filter(|s| !s.is_empty())
+                .context("verify_output requires non-empty param")?;
+            ensure!(
+                properties.get(param).is_some(),
+                "verify_output.param references undeclared parameter {param}"
+            );
+            let magic = obj
+                .get("expected_magic")
+                .and_then(Value::as_str)
+                .context("verify_output requires expected_magic")?;
+            ensure!(
+                matches!(
+                    magic,
+                    "png" | "pdf" | "zip" | "jpeg" | "jpg" | "gif" | "svg" | "webp" | "blend"
+                ),
+                "unsupported verify_output.expected_magic: {magic}"
+            );
+        }
         let command = name
             .split_whitespace()
             .map(ToKebabCase::to_kebab_case)
@@ -216,16 +254,26 @@ pub(super) fn app(doc: Value) -> Result<Value> {
 pub(super) fn cli(source: &str) -> Result<Value> {
     let binary = executable(source)?;
     let dir = tempfile::tempdir()?;
-    let result = Command::new("timeout")
-        .args(["-k", "1", "--", "20"])
-        .arg(&binary)
-        .arg("--help")
+    let mut cmd = Command::new(&binary);
+    cmd.arg("--help")
         .current_dir(dir.path())
         .env("HOME", dir.path())
         .env("NO_COLOR", "1")
-        .env("LC_ALL", "C")
-        .stdin(Stdio::null())
-        .output()?;
+        .env("LC_ALL", "C");
+    let result = run_with_timeout(
+        &mut cmd,
+        Duration::from_secs(20),
+        2 * 1024 * 1024,
+        2 * 1024 * 1024,
+    )?;
+    if result.timed_out {
+        return Err(TypedError(AppError::transient(
+            "HELP_PROBE_TIMEOUT",
+            format!("'{binary} --help' timed out after 20s"),
+            "Supply a reviewed --app manifest instead of probing --help.",
+        ))
+        .into());
+    }
     ensure!(
         result.status.success(),
         "--help probe failed, supply a reviewed --app manifest"
@@ -276,9 +324,28 @@ pub(super) fn cli(source: &str) -> Result<Value> {
                             | "main commands"
                     )
                     || (text == text.to_ascii_uppercase() && text.ends_with(" COMMANDS"))
-                    || (matches!(basename, "hyperframes" | "vercel")
-                        && text.ends_with(':')
-                        && !matches!(heading.as_str(), "examples" | "global options" | "options"));
+                    || (text.ends_with(':')
+                        && !heading.is_empty()
+                        && heading.split_whitespace().count() <= 4
+                        && !matches!(
+                            heading.as_str(),
+                            "usage"
+                                | "examples"
+                                | "example"
+                                | "options"
+                                | "global options"
+                                | "flags"
+                                | "global flags"
+                                | "arguments"
+                                | "args"
+                                | "environment"
+                                | "env"
+                                | "environment variables"
+                                | "exit codes"
+                                | "notes"
+                                | "see also"
+                                | "learn more"
+                        ));
             continue;
         } else if section && line.starts_with("  ") && !line.starts_with("     ") {
             text
@@ -320,13 +387,25 @@ pub(super) fn repository(source: &str) -> Result<Value> {
         );
         temp = tempfile::tempdir()?;
         let dest = temp.path().join("source");
-        let status = Command::new("timeout")
-            .args(["120", "git", "clone", "--depth=1", "--quiet", "--", source])
+        let mut clone = Command::new("git");
+        clone
+            .args(["clone", "--depth=1", "--quiet", "--", source])
             .arg(&dest)
-            .env("GIT_TERMINAL_PROMPT", "0")
-            .stdin(Stdio::null())
-            .status()?;
-        ensure!(status.success(), "repository clone failed");
+            .env("GIT_TERMINAL_PROMPT", "0");
+        let capture =
+            run_with_timeout(&mut clone, Duration::from_secs(120), 256 * 1024, 256 * 1024)?;
+        if capture.timed_out || !capture.status.success() {
+            return Err(TypedError(AppError::transient(
+                "REPO_CLONE_FAILED",
+                if capture.timed_out {
+                    "repository clone timed out after 120s".to_string()
+                } else {
+                    "repository clone failed".to_string()
+                },
+                "Check network connectivity and repository accessibility, then retry.",
+            ))
+            .into());
+        }
         dest
     } else {
         PathBuf::from(source)

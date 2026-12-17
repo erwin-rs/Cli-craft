@@ -78,7 +78,7 @@
         },
         "author": {"@id": "https://fedeclavero.github.io/Cli-craft/#author"},
         "datePublished": "2026-12-12",
-        "dateModified": "2026-12-16"
+        "dateModified": "2026-12-17"
       },
       {
         "@type": ["SoftwareApplication", "SoftwareSourceCode"],
@@ -92,26 +92,26 @@
         "releaseNotes": "https://github.com/fedeclavero/Cli-craft/releases",
         "image": "https://fedeclavero.github.io/Cli-craft/og-image.png",
         "author": {"@id": "https://fedeclavero.github.io/Cli-craft/#author"},
-        "softwareVersion": "0.2.0",
-        "dateModified": "2026-12-16",
+        "softwareVersion": "0.3.0",
+        "dateModified": "2026-12-17",
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": "Command-Line Interface Generator",
         "operatingSystem": "Linux",
         "runtimePlatform": "Linux",
-        "softwareRequirements": "Linux, stable Rust toolchain, C compiler, CMake, Git, GNU coreutils",
+        "softwareRequirements": "Linux, stable Rust toolchain (1.89+), C compiler, Git",
         "programmingLanguage": ["Rust", "Go"],
         "license": "https://github.com/fedeclavero/Cli-craft/blob/main/LICENSE",
         "codeRepository": "https://github.com/fedeclavero/Cli-craft",
         "softwareHelp": {"@type": "CreativeWork", "url": "https://github.com/fedeclavero/Cli-craft/blob/main/README.md"},
         "keywords": "Rust CLI generator, AI agent tools, MCP to CLI, OpenAPI to CLI, standalone executables, CLI audit, Model Context Protocol",
         "featureList": [
-          "Generate standalone Rust CLI executables from OpenAPI 3.x specifications",
+          "Generate standalone Rust CLI executables from OpenAPI 3.x JSON and YAML specifications with tolerant gap tracking",
           "Convert Model Context Protocol (MCP) stdio and Streamable HTTP servers into direct CLI tools",
-          "Wrap existing CLIs, local applications, Blender workflows, websites and game modules",
-          "Evidence-first API research with observed response comparison and coverage.json tracking",
-          "Bounded agent output with --fields, --page-size, --max-bytes, NDJSON and --dry-run",
-          "Each generated package includes Rust source, Cargo.lock, tests, embedded schema and SKILL.md",
-          "Automated CLI conformance audit for prompts, JSON validity and exit codes"
+          "Wrap existing CLIs, local applications, Blender workflows, websites and game modules without CMake or GNU timeout",
+          "Evidence-first API research with nested body inference, observed response comparison and coverage.json tracking",
+          "Bounded agent output with --fields, --page-size, progressive --max-bytes truncation, NDJSON, --dry-run and RFC 9457 JSON errors",
+          "Each generated package includes Rust source, Cargo.lock, tests, embedded schema, SKILL.md and NOTICE, and passes Gold conformance audits",
+          "Agnostic CLI conformance audit (G1-G8 gates and 100-point rubric) in an isolated sandbox"
         ],
         "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
       },
@@ -123,7 +123,7 @@
         "tool": [
           {"@type": "HowToTool", "name": "Git"},
           {"@type": "HowToTool", "name": "Rust toolchain (Cargo)"},
-          {"@type": "HowToTool", "name": "C compiler and CMake"}
+          {"@type": "HowToTool", "name": "C compiler"}
         ],
         "step": [
           {
@@ -199,7 +199,7 @@
             "name": "Can I preview an API request before sending it?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. Use cli-craft openapi inspect to find an operation ID in an OpenAPI 3.x JSON file. Then run cli-craft openapi call with --dry-run to see the method, URL and parameters without contacting the API."
+              "text": "Yes. Use cli-craft openapi inspect to find an operation ID in an OpenAPI 3.x JSON or YAML file. Then run cli-craft openapi call with --dry-run to see the method, URL and parameters without contacting the API."
             }
           },
           {
@@ -207,7 +207,7 @@
             "name": "How can I limit what an agent reads?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Generated CLIs support --fields, --page-size and --max-bytes. Cli-craft itself uses --limit. For example, cli-craft schema --fields command --limit 5 --json returns five command names and a cursor for the next page. NDJSON gives you one record per line and omits the pagination metadata."
+              "text": "Generated CLIs support --fields, --page-size, --format ndjson, progressive --max-bytes truncation and schema --search/--limit. Cli-craft itself uses --limit and --cursor. For example, cli-craft schema --fields command --limit 5 --json returns five command names and a cursor for the next page."
             }
           },
           {
@@ -215,7 +215,7 @@
             "name": "What does the CLI audit test?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Cli-craft runs the target program with temporary home and configuration directories. It checks for prompts, malformed JSON, incorrect exit codes and other problems that can break a script. The audit code defines the checks and the score. Only audit binaries you trust."
+              "text": "Cli-craft runs the target program with temporary home and configuration directories. It evaluates 8 blocking gates (G1-G8) and a 100-point rubric covering prompts, JSON purity, strict input validation, RFC 9457 errors, secret redaction and cold-start speed. Both Cli-craft and its generated standalone CLIs pass at Gold (8/8 gates). Only audit binaries you trust."
             }
           },
           {
@@ -291,7 +291,7 @@
             <p class="command"><code>cli-craft generate --openapi examples/petstore.json --name petstore --install</code></p>
             <h3>Run the new tool</h3>
             <p class="command"><code>petstore pets list --limit 3 --dry-run</code></p>
-            <pre><code>{&quot;dry_run&quot;:true,&quot;command&quot;:&quot;pets list&quot;,&quot;backend&quot;:&quot;openapi&quot;,&quot;params&quot;:{&quot;limit&quot;:3},&quot;method&quot;:&quot;GET&quot;,&quot;path&quot;:&quot;/pets&quot;}</code></pre>
+            <pre><code>{&quot;dry_run&quot;:true,&quot;command&quot;:&quot;pets list&quot;,&quot;backend&quot;:&quot;openapi&quot;,&quot;params&quot;:{&quot;limit&quot;:3},&quot;method&quot;:&quot;GET&quot;,&quot;path&quot;:&quot;/pets&quot;,&quot;planned_actions&quot;:[{&quot;op&quot;:&quot;openapi&quot;,&quot;command&quot;:&quot;pets list&quot;,&quot;method&quot;:&quot;GET&quot;,&quot;path&quot;:&quot;/pets&quot;}]}</code></pre>
             <p class="note">The sample API uses a placeholder address. This command validates the integer limit without making a request.</p>
           </article>
           <article id="mcp" aria-label="MCP server">
@@ -310,7 +310,7 @@ cli-craft generate --mcp example-notes --name notes --install</code></p>
             <p class="command"><code>cli-craft generate --app blender --install</code></p>
             <h3>Run the new tool</h3>
             <p class="command"><code>blender-cli scene create --output first.blend --dry-run</code></p>
-            <pre><code>{&quot;dry_run&quot;:true,&quot;command&quot;:&quot;scene create&quot;,&quot;backend&quot;:&quot;blender&quot;,&quot;params&quot;:{&quot;output&quot;:&quot;first.blend&quot;}}</code></pre>
+            <pre><code>{&quot;dry_run&quot;:true,&quot;command&quot;:&quot;scene create&quot;,&quot;backend&quot;:&quot;blender&quot;,&quot;params&quot;:{&quot;output&quot;:&quot;first.blend&quot;},&quot;planned_actions&quot;:[{&quot;op&quot;:&quot;blender&quot;,&quot;command&quot;:&quot;scene create&quot;}]}</code></pre>
             <p class="note">Install Blender to create, inspect and render scenes. Remove --dry-run to save a new file.</p>
           </article>
           <article id="cli" aria-label="Existing CLI">
@@ -319,7 +319,7 @@ cli-craft generate --mcp example-notes --name notes --install</code></p>
             <p class="command"><code>cli-craft generate --app examples/words.json --name words --install</code></p>
             <h3>Run the new tool</h3>
             <p class="command"><code>words count --file README.md --dry-run</code></p>
-            <pre><code>{&quot;dry_run&quot;:true,&quot;command&quot;:&quot;count&quot;,&quot;backend&quot;:&quot;app&quot;,&quot;params&quot;:{&quot;file&quot;:&quot;README.md&quot;}}</code></pre>
+            <pre><code>{&quot;dry_run&quot;:true,&quot;command&quot;:&quot;count&quot;,&quot;backend&quot;:&quot;app&quot;,&quot;params&quot;:{&quot;file&quot;:&quot;README.md&quot;},&quot;planned_actions&quot;:[{&quot;op&quot;:&quot;app&quot;,&quot;command&quot;:&quot;count&quot;}]}</code></pre>
             <p class="note">This manifest maps one command to wc. For automatic help discovery, try cli-craft generate --cli git.</p>
           </article>
           <article id="research" aria-label="Observed API">
@@ -380,7 +380,7 @@ cli-craft generate --app examples/scoreboard-app.json --script examples/scoreboa
       <div class="installation">
         <div>
           <h3>Install from source</h3>
-          <p>Start with Git and a recent stable <a href="https://rustup.rs/">Rust toolchain</a>. In a Linux shell, clone the repository and install the binary with Cargo.</p>
+          <p>Start with Git and a stable <a href="https://rustup.rs/">Rust toolchain</a> (1.89+). No CMake or GNU coreutils needed: TLS uses <code>ring</code> and timeouts are native Rust. In a Linux shell, clone the repository and install with Cargo.</p>
           <div class="snippet">
             <button class="copy" data-source="install-commands" hidden aria-label="Copy installation commands"><svg aria-hidden="true"><use href="#copy"/></svg></button>
             <pre><code id="install-commands">git clone https://github.com/fedeclavero/Cli-craft.git
@@ -389,7 +389,7 @@ cargo install --path . --locked
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 cli-craft --version</code></pre>
           </div>
-          <p>You should see <code>cli-craft 0.2.0</code>. The examples install tools in <code>~/.local/bin</code>. If your shell can't find the command, check that <code>~/.cargo/bin</code> is on your <code>PATH</code>.</p>
+          <p>You should see <code>cli-craft 0.3.0</code>. The examples install tools in <code>~/.local/bin</code> and share a compiled dependency cache under <code>$XDG_CACHE_HOME/cli-craft/target</code>. If your shell can't find the command, check that <code>~/.cargo/bin</code> is on your <code>PATH</code>.</p>
           <a class="text-link" href="https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md">Browse all 25 commands <svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </div>
         <img src="./images/terminal.webp" width="1080" height="720" loading="lazy" alt="A computer at the radio station displays a terminal prompt.">
@@ -421,15 +421,15 @@ cli-craft --version</code></pre>
         </details>
         <details>
           <summary>Can I preview an API request before sending it?</summary>
-          <p>Yes. Use <code>cli-craft openapi inspect</code> to find an operation ID in an OpenAPI 3.x JSON file. Then run <code>cli-craft openapi call</code> with <code>--dry-run</code> to see the method, URL and parameters without contacting the API.</p>
+          <p>Yes. Use <code>cli-craft openapi inspect</code> to find an operation ID in an OpenAPI 3.x JSON or YAML file. Then run <code>cli-craft openapi call</code> with <code>--dry-run</code> to see the method, URL and parameters without contacting the API.</p>
         </details>
         <details>
           <summary>How can I limit what an agent reads?</summary>
-          <p>Generated CLIs support <code>--fields</code>, <code>--page-size</code> and <code>--max-bytes</code>. Cli-craft itself uses <code>--limit</code>. For example, <code>cli-craft schema --fields command --limit 5 --json</code> returns five command names and a cursor for the next page. NDJSON gives you one record per line and omits the pagination metadata.</p>
+          <p>Generated CLIs support <code>--fields</code>, <code>--page-size</code>, <code>--format ndjson</code>, progressive <code>--max-bytes</code> truncation and <code>schema --search/--limit</code>. Cli-craft itself uses <code>--limit</code> and <code>--cursor</code>. For example, <code>cli-craft schema --fields command --limit 5 --json</code> returns five command names and a cursor for the next page.</p>
         </details>
         <details>
           <summary>What does the CLI audit test?</summary>
-          <p>Cli-craft runs the target program with temporary home and configuration directories. It checks for prompts, malformed JSON, incorrect exit codes and other problems that can break a script. The <a href="https://github.com/fedeclavero/Cli-craft/blob/main/src/audit/runner.rs">audit code</a> defines the checks and the score. Only audit binaries you trust.</p>
+          <p>Cli-craft runs the target program with temporary home and configuration directories. It evaluates 8 blocking gates (G1–G8) and a 100-point rubric covering prompts, JSON purity, strict input validation, RFC 9457 errors, secret redaction and cold-start speed. Both Cli-craft and its generated standalone CLIs pass at Gold. The <a href="https://github.com/fedeclavero/Cli-craft/blob/main/src/audit/runner.rs">audit code</a> defines the checks and the score. Only audit binaries you trust.</p>
         </details>
         <details>
           <summary>Do I need Go to use Cli-craft?</summary>

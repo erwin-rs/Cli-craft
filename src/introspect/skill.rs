@@ -81,18 +81,20 @@ fn build_skill_markdown() -> String {
     let specs = registry::all_command_specs();
     let mut out = String::with_capacity(4096);
 
-    out.push_str(
+    let version = env!("CARGO_PKG_VERSION");
+    let _ = write!(
+        out,
         "---\n\
          name: cli-craft\n\
          description: Generate standalone Rust CLIs from OpenAPI, MCP, applications and repositories.\n\
          ---\n\n\
          # cli-craft\n\n\
-         Rust CLI generator (`0.2.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.\n\n\
+         Rust CLI generator (`{version}`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.\n\n\
          ## Build workflow\n\n\
          For a new target, first observe authorized behavior with research, then compare documentation. Read the generated AGENT.md. Record gaps and use REA for local artifacts when needed. Generate a standalone project and test from outside the project. Run cli-craft schema generate for options.\n\n\
          ## Commands\n\n\
          | Command | Read-Only | Idempotent | Summary |\n\
-         | --- | --- | --- | --- |\n",
+         | --- | --- | --- | --- |\n"
     );
 
     for spec in &specs {

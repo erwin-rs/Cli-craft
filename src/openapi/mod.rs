@@ -363,18 +363,42 @@ fn load_openapi_spec(
         }
     };
 
-    let doc: Value = serde_json::from_str(&raw).map_err(|e| {
-        AppError::validation(
-            "INVALID_OPENAPI_SPEC",
-            format!(
-                "Failed to parse OpenAPI JSON spec '{}': {e}",
-                validated.normalized
-            ),
-            "Provide a valid OpenAPI 3.0 or 3.1 JSON document.",
-        )
-        .with_details(json!({ "spec": validated.normalized }))
-        .with_next_actions(vec![schema_cmd.to_string()])
-    })?;
+    let is_yaml = matches!(
+        validated
+            .resolved
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(str::to_ascii_lowercase)
+            .as_deref(),
+        Some("yaml" | "yml")
+    );
+    let doc: Value = if is_yaml {
+        serde_yaml_ng::from_str(&raw).map_err(|e| {
+            AppError::validation(
+                "INVALID_OPENAPI_SPEC",
+                format!(
+                    "Failed to parse OpenAPI YAML spec '{}': {e}",
+                    validated.normalized
+                ),
+                "Provide a valid OpenAPI 3.0 or 3.1 JSON or YAML document.",
+            )
+            .with_details(json!({ "spec": validated.normalized }))
+            .with_next_actions(vec![schema_cmd.to_string()])
+        })?
+    } else {
+        serde_json::from_str(&raw).map_err(|e| {
+            AppError::validation(
+                "INVALID_OPENAPI_SPEC",
+                format!(
+                    "Failed to parse OpenAPI JSON spec '{}': {e}",
+                    validated.normalized
+                ),
+                "Provide a valid OpenAPI 3.0 or 3.1 JSON or YAML document.",
+            )
+            .with_details(json!({ "spec": validated.normalized }))
+            .with_next_actions(vec![schema_cmd.to_string()])
+        })?
+    };
 
     let Some(root_obj) = doc.as_object() else {
         return Err(AppError::validation(
@@ -433,10 +457,11 @@ fn load_openapi_spec(
 
     let mut operations = Vec::new();
     for (path_template, path_item_val) in paths_obj {
-        let Some(path_item) = path_item_val.as_object() else {
+        let Some(path_item) = resolve_local_ref(&doc, path_item_val).and_then(Value::as_object)
+        else {
             continue;
         };
-        let path_level_params = parse_parameters(path_item.get("parameters"));
+        let path_level_params = parse_parameters(&doc, path_item.get("parameters"));
 
         for &method_lower in HTTP_METHODS {
             let Some(op_obj) = path_item.get(method_lower).and_then(Value::as_object) else {
@@ -469,7 +494,7 @@ fn load_openapi_spec(
                 })
                 .unwrap_or_default();
 
-            let op_level_params = parse_parameters(op_obj.get("parameters"));
+            let op_level_params = parse_parameters(&doc, op_obj.get("parameters"));
             let parameters = merge_parameters(&path_level_params, &op_level_params);
 
             operations.push(OperationDef {
@@ -492,13 +517,25 @@ fn load_openapi_spec(
     })
 }
 
-fn parse_parameters(raw: Option<&Value>) -> Vec<ParameterDef> {
+fn resolve_local_ref<'a>(root: &'a Value, node: &'a Value) -> Option<&'a Value> {
+    let mut current = node;
+    for _ in 0..16 {
+        let Some(ptr) = current.get("$ref").and_then(Value::as_str) else {
+            return Some(current);
+        };
+        let rest = ptr.strip_prefix("#/")?;
+        current = root.pointer(&format!("/{rest}"))?;
+    }
+    None
+}
+
+fn parse_parameters(root: &Value, raw: Option<&Value>) -> Vec<ParameterDef> {
     let Some(arr) = raw.and_then(Value::as_array) else {
         return Vec::new();
     };
     let mut out = Vec::new();
     for item in arr {
-        let Some(obj) = item.as_object() else {
+        let Some(obj) = resolve_local_ref(root, item).and_then(Value::as_object) else {
             continue;
         };
         let Some(name) = obj.get("name").and_then(Value::as_str) else {
@@ -714,7 +751,7 @@ fn substitute_path_template(template: &str, values: &Map<String, Value>) -> Stri
         };
         let key = after_open[..close].trim();
         if let Some(Value::String(replacement)) = values.get(key) {
-            out.push_str(replacement);
+            out.push_str(&percent_encode_segment(replacement));
         } else {
             out.push('{');
             out.push_str(&after_open[..close]);
@@ -724,6 +761,19 @@ fn substitute_path_template(template: &str, values: &Map<String, Value>) -> Stri
     }
     out.push_str(rest);
     out
+}
+
+fn percent_encode_segment(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for b in value.bytes() {
+        if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) {
+            encoded.push(b as char);
+        } else {
+            use std::fmt::Write as _;
+            let _ = write!(encoded, "%{b:02X}");
+        }
+    }
+    encoded
 }
 
 fn execute_http_request(
@@ -741,11 +791,7 @@ fn execute_http_request(
         timeout_ms
     };
 
-    let config = ureq::Agent::config_builder()
-        .timeout_global(Some(Duration::from_millis(effective_timeout_ms)))
-        .http_status_as_error(false)
-        .build();
-    let agent: ureq::Agent = config.into();
+    let agent = crate::core::http::build_agent(Duration::from_millis(effective_timeout_ms), 0);
 
     let response_res = match op.method.as_str() {
         "GET" => send_without_body(agent.get(full_url), wire_headers, query_pairs),
@@ -776,7 +822,7 @@ fn execute_http_request(
         }
     };
 
-    let response = response_res.map_err(|e| map_ureq_error(e, op, full_url, schema_cmd))?;
+    let mut response = response_res.map_err(|e| map_ureq_error(e, op, full_url, schema_cmd))?;
     let status = response.status().as_u16();
     let retry_after_ms = response
         .headers()
@@ -786,7 +832,9 @@ fn execute_http_request(
         .map(|secs| secs.saturating_mul(1_000));
 
     let raw_body = response
-        .into_body()
+        .body_mut()
+        .with_config()
+        .limit(16 * 1024 * 1024)
         .read_to_string()
         .map_err(|e| map_ureq_error(e, op, full_url, schema_cmd))?;
 
@@ -844,7 +892,20 @@ fn execute_http_request(
     }
 
     if status >= 400 {
-        let snippet = truncate_str(&raw_body, MAX_ERROR_BODY_SNIPPET);
+        let mut scrubbed = raw_body.clone();
+        for (_, secret) in wire_headers {
+            let val = secret.expose_for_storage();
+            if !val.is_empty() && scrubbed.contains(val) {
+                scrubbed = scrubbed.replace(val, REDACTED);
+            }
+            if let Some(bare) = val.strip_prefix("Bearer ")
+                && !bare.is_empty()
+                && scrubbed.contains(bare)
+            {
+                scrubbed = scrubbed.replace(bare, REDACTED);
+            }
+        }
+        let snippet = truncate_str(&scrubbed, MAX_ERROR_BODY_SNIPPET);
         return Err(AppError::operational(
             "HTTP_CLIENT_ERROR",
             format!("HTTP {status} error calling '{}'", op.id),

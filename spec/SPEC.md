@@ -1,4 +1,4 @@
-# Cli-craft 0.2.0
+# Cli-craft 0.3.0
 
 The primary deliverable is an independently buildable Rust CLI in a new source directory and an optional executable outside the generator. The original service, program or SDK remains the backend. The existing bridge, preview, routing and audit commands are retained for compatibility.
 
@@ -20,7 +20,7 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 - `-q`, `--quiet`: Suppress non-essential `stderr` diagnostics.
 - `-v`, `--verbose`: Emit structured diagnostic events strictly to `stderr` (never `stdout`).
 - `-h`, `--help`: Concise Level-1 help with examples (`exit 0`). Never hijacked by any subcommand.
-- `-V`, `--version`: Print `cli-craft 0.2.0` (or structured JSON when combined with `--json`).
+- `-V`, `--version`: Print `cli-craft 0.3.0` (or structured JSON when combined with `--json`).
 - `--describe`: Shortcut on any command equivalent to `cli-craft schema <cmd>`.
 
 ### Subcommands (25 compiled commands)
@@ -45,7 +45,7 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 15. `mcp daemon <status|stop> [--server <NAME>]` — Inspect or cleanly shut down persistent MCP session daemons.
 
 #### Milestone 3 — Dynamic OpenAPI 3.x Projector & Local App Manifests (4 commands)
-16. `openapi inspect --spec <FILE> [--search <Q>] [--tag <TAG>]` — Parse any OpenAPI 3.0/3.1 JSON spec (`SafePath`-validated) into paginated Agent-First operation descriptors (`id`, `method`, `path`, `summary`, `read_only`, `destructive`, `tags`).
+16. `openapi inspect --spec <FILE> [--search <Q>] [--tag <TAG>]` — Parse any OpenAPI 3.0/3.1 JSON or YAML spec (`SafePath`-validated) into paginated Agent-First operation descriptors (`id`, `method`, `path`, `summary`, `read_only`, `destructive`, `tags`).
 17. `openapi call --spec <FILE> --operation <OP_ID> [--params <JSON> | --stdin] [--base-url <URL>] [--auth-env <ENV>]` — Validate path/query/body params against traversal & injection, redact auth headers from `--auth-env`, support zero-network `--dry-run` plans, and execute real HTTP calls via `ureq`.
 18. `app validate --manifest <FILE>` — Validate declarative local App Manifests (enforcing `no_shell: true` / forbidding `shell: true`, parameter allowlists, timeouts, and output verification contracts).
 19. `app run --manifest <FILE> --command <CMD> [--params <JSON> | --stdin]` — Execute local app commands via direct `argv[]` (zero `sh -c`), enforce parameter allowlists & `SafePath`, support `--dry-run`, verify real output artifact magic bytes, and fail truthfully with zero mock fallbacks.

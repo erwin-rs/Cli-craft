@@ -2,6 +2,7 @@
 name = "craft-output-placeholder"
 version = "0.1.0"
 edition = "2024"
+rust-version = "1.89"
 license = "Apache-2.0"
 
 [workspace]
@@ -9,13 +10,14 @@ license = "Apache-2.0"
 [dependencies]
 serde_json = { version = "1", features = ["preserve_order"] }
 jsonschema = { version = "0.33", default-features = false }
-ureq = { version = "3", features = ["json"], optional = true }
+ureq = { version = "3", default-features = false, features = ["json", "gzip", "rustls-no-provider", "rustls-webpki-roots"], optional = true }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"], optional = true }
 serde = { version = "1", features = ["derive"], optional = true }
 clap = { version = "4", optional = true }
 
 [features]
 default = ["network", "protocol"]
-network = ["dep:ureq"]
+network = ["dep:ureq", "dep:rustls"]
 protocol = ["network", "dep:serde", "dep:clap"]
 
 [profile.release]

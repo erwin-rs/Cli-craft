@@ -1,1 +1,1 @@
-{"name":"cli-craft","version":"0.2.0","schema_version":"1.0","standard":"agent-first-cli/2026","milestones":["m1-core-introspect-audit","m2-mcp-daemon","m3-openapi-app-manifests","m4-preview-matrix","m5-generation"]}
+{"name":"cli-craft","version":"0.3.0","schema_version":"1.0","standard":"agent-first-cli/2026","milestones":["m1-core-introspect-audit","m2-mcp-daemon","m3-openapi-app-manifests","m4-preview-matrix","m5-generation"]}

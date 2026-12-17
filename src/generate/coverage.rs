@@ -7,6 +7,7 @@ pub(super) fn plan(doc: &Value, file: Option<&Path>) -> Result<Value> {
     let mut rows = vec![];
     if let Some(input) = file {
         let raw = document(input)?;
+        let unsupported = doc["unsupported_operations"].as_array();
         for entry in raw.as_array().context("expected inventory array")? {
             let id = entry["id"]
                 .as_str()
@@ -22,7 +23,15 @@ pub(super) fn plan(doc: &Value, file: Option<&Path>) -> Result<Value> {
             } else {
                 "gap"
             };
-            rows.push(json!({"id":id,"command":entry["command"],"status":status}));
+            let mut row = json!({"id":id,"command":entry["command"],"status":status});
+            if status == "gap"
+                && let Some(reason) = unsupported
+                    .and_then(|arr| arr.iter().find(|u| u["id"] == id))
+                    .and_then(|u| u["reason"].as_str())
+            {
+                row["reason"] = json!(reason);
+            }
+            rows.push(row);
         }
     }
     for op in commands {
@@ -33,6 +42,21 @@ pub(super) fn plan(doc: &Value, file: Option<&Path>) -> Result<Value> {
                 op["command"]
             );
             rows.push(json!({"id":op["command"],"command":op["command"],"status":"mapped"}));
+        }
+    }
+    if file.is_none()
+        && let Some(unsupported) = doc["unsupported_operations"].as_array()
+    {
+        for item in unsupported {
+            let id = item["id"].as_str().unwrap_or("unsupported");
+            if seen.insert(id.to_string()) {
+                rows.push(json!({
+                    "id": id,
+                    "command": null,
+                    "status": "gap",
+                    "reason": item["reason"],
+                }));
+            }
         }
     }
     Ok(

@@ -264,6 +264,15 @@ fn capture_with_xdg(
 
         atomic_write_json(&trajectory_path, &Value::Array(trajectory.clone()))?;
         atomic_write_json(&session_path, &session_doc)?;
+        // Mirror latest head artifact, summary, and manifest so viewer-go --root <session>
+        // can render both the trajectory and the active artifact preview live.
+        atomic_write_bytes(
+            &session.resolved.join("artifacts").join(&filename),
+            &bytes,
+            false,
+        )?;
+        atomic_write_json(&session.resolved.join("summary.json"), &summary_doc)?;
+        atomic_write_json(&session.resolved.join("manifest.json"), &manifest_doc)?;
 
         json!({
             "session_dir": session.normalized,

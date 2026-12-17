@@ -1,6 +1,6 @@
 # Security and trust boundaries
 
-Cli-craft 0.2 targets Linux. It runs with the permissions of the caller. Use a disposable workspace, test accounts and the minimum required permissions. Run untrusted programs only in a separate environment intended for that purpose.
+Cli-craft 0.3 targets Linux. It runs with the permissions of the caller. Use a disposable workspace, test accounts and the minimum required permissions. Run untrusted programs only in a separate environment intended for that purpose.
 
 - `generate --cli` executes a help probe. MCP discovery starts the configured program or contacts the named service. The audit command also executes its target. A temporary working directory does not isolate a process from the operating system.
 - Inspect descriptors, arguments, schemas, repositories, adapter scripts, build directories and verification cases before use. A manifest can run an interpreter. The absence of shell interpolation does not make a malicious program safe.

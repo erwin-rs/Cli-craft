@@ -1,11 +1,11 @@
 use std::collections::BTreeMap;
 
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 
 use crate::core::error::AppError;
 use crate::core::security::{display_value_for_key, validate_identifier};
 use crate::core::storage::{
-    XdgPaths, atomic_write_bytes, lookup_idempotency, read_json_map, record_idempotency,
+    XdgPaths, atomic_update_json_map, lookup_idempotency, read_json_map, record_idempotency,
 };
 
 pub const CONFIG_LIST_ALLOWED_FIELDS: &[&str] = &["key", "value", "redacted"];
@@ -203,7 +203,7 @@ fn set_with_paths(
     }
 
     if let Some(ikey) = idempotency_key
-        && let Some(mut cached) = lookup_idempotency(paths, ikey)?
+        && let Some(mut cached) = lookup_idempotency(paths, "config.set", ikey)?
     {
         if let Value::Object(ref mut obj) = cached {
             obj.insert("replayed".to_string(), Value::Bool(true));
@@ -212,20 +212,13 @@ fn set_with_paths(
     }
 
     let file = paths.config_file();
-    let map = read_json_map(&file)?;
-    let mut sorted: BTreeMap<String, Value> = map.into_iter().collect();
-    sorted.insert(key.clone(), Value::String(value));
-
-    let ordered_map: Map<String, Value> = sorted.into_iter().collect();
-    let bytes = serde_json::to_vec_pretty(&Value::Object(ordered_map)).map_err(|e| {
-        AppError::operational(
-            "SERIALIZE_FAILED",
-            format!("Failed to serialize configuration store: {e}"),
-            "Retry the command.",
-        )
+    let key_for_write = key.clone();
+    atomic_update_json_map(&file, true, |map| {
+        let mut sorted: BTreeMap<String, Value> = std::mem::take(map).into_iter().collect();
+        sorted.insert(key_for_write.clone(), Value::String(value.clone()));
+        *map = sorted.into_iter().collect();
+        Ok(())
     })?;
-
-    atomic_write_bytes(&file, &bytes, true)?;
 
     let response = json!({
         "ok": true,
@@ -236,7 +229,7 @@ fn set_with_paths(
     });
 
     if let Some(ikey) = idempotency_key {
-        record_idempotency(paths, ikey, &response)?;
+        record_idempotency(paths, "config.set", ikey, &response)?;
     }
 
     Ok(response)

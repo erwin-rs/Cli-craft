@@ -104,6 +104,7 @@ func (v *Viewer) registerRoutes() {
 	v.mux.HandleFunc("GET /api/manifest", v.handleManifest)
 	v.mux.HandleFunc("GET /api/summary", v.handleSummary)
 	v.mux.HandleFunc("GET /api/trajectory", v.handleTrajectory)
+	v.mux.HandleFunc("GET /api/session", v.handleSession)
 	v.mux.HandleFunc("GET /artifacts/{file...}", v.handleArtifact)
 	v.mux.HandleFunc("GET /", v.handleNotFound)
 }
@@ -147,6 +148,10 @@ func (v *Viewer) handleSummary(w http.ResponseWriter, r *http.Request) {
 
 func (v *Viewer) handleTrajectory(w http.ResponseWriter, r *http.Request) {
 	v.serveRootJSONFile(w, r, "trajectory.json", emptyTrajectory)
+}
+
+func (v *Viewer) handleSession(w http.ResponseWriter, r *http.Request) {
+	v.serveRootJSONFile(w, r, "session.json", nil)
 }
 
 func (v *Viewer) handleNotFound(w http.ResponseWriter, r *http.Request) {
@@ -255,6 +260,8 @@ func (v *Viewer) handleArtifact(w http.ResponseWriter, r *http.Request) {
 
 	ct := detectContentType(info.Name(), f)
 	w.Header().Set("Content-Type", ct)
+	// Sandbox untrusted rendered artifacts (e.g. HTML/SVG) so scripts cannot run in viewer origin.
+	w.Header().Set("Content-Security-Policy", "sandbox")
 	http.ServeContent(w, r, info.Name(), info.ModTime(), f)
 }
 

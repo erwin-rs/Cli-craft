@@ -5,7 +5,7 @@ description: Generate standalone Rust CLIs from OpenAPI, MCP, applications and r
 
 # cli-craft
 
-Rust CLI generator (`0.2.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
+Rust CLI generator (`0.3.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
 
 ## Build workflow
 

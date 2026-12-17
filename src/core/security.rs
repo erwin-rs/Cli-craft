@@ -1,4 +1,7 @@
+use std::env;
 use std::fmt;
+use std::fs;
+use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use serde::Serialize;
@@ -192,11 +195,18 @@ pub fn validate_safe_path(input: &str, root: &Path) -> Result<ValidatedPath, App
         .with_next_actions(vec!["cli-craft schema validate-path --json".to_string()]));
     }
 
-    // 5. Enforce boundary relative to canonical root
-    let canonical_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    // 5. Enforce boundary relative to canonical root (resolving symlinks even if root does not yet exist)
+    let abs_root = if root.is_absolute() {
+        root.to_path_buf()
+    } else {
+        env::current_dir()
+            .unwrap_or_else(|_| PathBuf::from("."))
+            .join(root)
+    };
+    let canonical_root = resolve_with_symlinks(&abs_root, 0)?;
 
     if raw_path.is_absolute() {
-        let canonical_target = canonicalize_with_nonexistent_tail(raw_path)?;
+        let canonical_target = resolve_with_symlinks(raw_path, 0)?;
         if !canonical_target.starts_with(&canonical_root) {
             return Err(AppError::validation(
                 "ROOT_ESCAPE",
@@ -237,7 +247,7 @@ pub fn validate_safe_path(input: &str, root: &Path) -> Result<ValidatedPath, App
     }
 
     let candidate = canonical_root.join(&clean_rel);
-    let canonical_target = canonicalize_with_nonexistent_tail(&candidate)?;
+    let canonical_target = resolve_with_symlinks(&candidate, 0)?;
     if !canonical_target.starts_with(&canonical_root) {
         return Err(AppError::validation(
             "SYMLINK_ESCAPE",
@@ -258,43 +268,61 @@ pub fn validate_safe_path(input: &str, root: &Path) -> Result<ValidatedPath, App
     })
 }
 
-fn canonicalize_with_nonexistent_tail(path: &Path) -> Result<PathBuf, AppError> {
-    if path.exists() {
-        return path.canonicalize().map_err(|e| {
-            AppError::operational(
-                "PATH_CANONICALIZE_FAILED",
-                format!("Failed to canonicalize path: {e}"),
-                "Verify directory permissions and retry.",
-            )
-        });
+const MAX_SYMLINK_DEPTH: u8 = 40;
+
+/// Resolve a path segment-by-segment using `symlink_metadata` so dangling symlinks,
+/// relative symlink chains, and symlink loops cannot escape the root boundary.
+fn resolve_with_symlinks(path: &Path, depth: u8) -> Result<PathBuf, AppError> {
+    if depth > MAX_SYMLINK_DEPTH {
+        return Err(AppError::validation(
+            "SYMLINK_LOOP",
+            "Too many levels of symbolic links while resolving path",
+            "Remove cyclic symlinks and provide a direct path inside the workspace root.",
+        ));
     }
-    let mut existing = path.to_path_buf();
-    let mut tail = Vec::new();
-    while !existing.exists() {
-        if let Some(name) = existing.file_name() {
-            tail.push(name.to_os_string());
-        } else {
-            break;
+
+    let mut resolved = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::Prefix(p) => resolved.push(p.as_os_str()),
+            Component::RootDir => resolved.push(Component::RootDir.as_os_str()),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                resolved.pop();
+            }
+            Component::Normal(seg) => {
+                resolved.push(seg);
+                match fs::symlink_metadata(&resolved) {
+                    Ok(meta) if meta.file_type().is_symlink() => {
+                        let target = fs::read_link(&resolved).map_err(|e| {
+                            AppError::operational(
+                                "PATH_CANONICALIZE_FAILED",
+                                format!("Failed to read symbolic link: {e}"),
+                                "Verify directory permissions and retry.",
+                            )
+                        })?;
+                        resolved.pop();
+                        let next = if target.is_absolute() {
+                            target
+                        } else {
+                            resolved.join(target)
+                        };
+                        resolved = resolve_with_symlinks(&next, depth + 1)?;
+                    }
+                    Ok(_) => {}
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                    Err(e) => {
+                        return Err(AppError::operational(
+                            "PATH_CANONICALIZE_FAILED",
+                            format!("Failed to inspect path component: {e}"),
+                            "Verify directory permissions and retry.",
+                        ));
+                    }
+                }
+            }
         }
-        if !existing.pop() {
-            break;
-        }
     }
-    let mut base = if existing.exists() {
-        existing.canonicalize().map_err(|e| {
-            AppError::operational(
-                "PATH_CANONICALIZE_FAILED",
-                format!("Failed to canonicalize ancestor directory: {e}"),
-                "Verify directory permissions and retry.",
-            )
-        })?
-    } else {
-        existing
-    };
-    for part in tail.into_iter().rev() {
-        base.push(part);
-    }
-    Ok(base)
+    Ok(resolved)
 }
 
 fn normalize_slashes(path: &Path) -> String {
@@ -349,5 +377,42 @@ mod tests {
         let ok = validate_safe_path("İstanbul/straße-🚀.json", tmp.path()).expect("valid");
         assert_eq!(ok.normalized, "İstanbul/straße-🚀.json");
         assert!(ok.valid && ok.within_root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn rejects_dangling_symlink_escape_and_symlink_loops() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let ws = tmp.path().join("ws");
+        fs::create_dir_all(&ws).expect("ws dir");
+
+        // Absolute dangling symlink escaping workspace
+        symlink(
+            "/tmp/cli-craft-nonexistent-escape-target",
+            ws.join("evil.txt"),
+        )
+        .expect("dangling symlink");
+        let err = validate_safe_path("evil.txt", &ws).expect_err("must reject dangling escape");
+        assert_eq!(err.code, "SYMLINK_ESCAPE");
+
+        // Relative dangling symlink chain escaping workspace
+        let sub = ws.join("sub");
+        fs::create_dir_all(&sub).expect("sub dir");
+        symlink("../../outside-missing.txt", sub.join("rel-evil.txt")).expect("rel symlink");
+        let err_rel =
+            validate_safe_path("sub/rel-evil.txt", &ws).expect_err("must reject relative escape");
+        assert_eq!(err_rel.code, "SYMLINK_ESCAPE");
+
+        // Internal dangling symlink staying inside workspace is allowed
+        symlink("./safe-new.txt", sub.join("internal-link.txt")).expect("internal symlink");
+        let ok = validate_safe_path("sub/internal-link.txt", &ws).expect("internal symlink ok");
+        assert!(ok.valid && ok.within_root);
+
+        // Symlink cycle must fail cleanly without stack overflow
+        symlink("loop-b", ws.join("loop-a")).expect("loop a");
+        symlink("loop-a", ws.join("loop-b")).expect("loop b");
+        let err_loop = validate_safe_path("loop-a", &ws).expect_err("must reject symlink loop");
+        assert_eq!(err_loop.code, "SYMLINK_LOOP");
     }
 }

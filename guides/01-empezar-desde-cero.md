@@ -1,6 +1,6 @@
 # Creá tu primera CLI independiente
 
-En Linux necesitás Git, Rust estable con Cargo, compilador de C, CMake y las utilidades de GNU. La primera compilación descarga dependencias. El proyecto generado queda en tu carpeta personal y podés moverlo a otro repositorio.
+En Linux necesitás Git, Rust estable (1.89+) con Cargo y compilador de C (ya no hace falta CMake ni GNU coreutils). La primera compilación descarga dependencias y las siguientes reutilizan la caché en `$XDG_CACHE_HOME/cli-craft/target`. El proyecto generado queda en tu carpeta personal y podés moverlo a otro repositorio.
 
 ```bash
 git clone https://github.com/fedeclavero/Cli-craft.git

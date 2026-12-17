@@ -48,26 +48,110 @@ pub fn all_command_specs() -> Vec<Value> {
         spec_matrix_can(),
         spec_matrix_preflight(),
         json!({
-            "$schema": JSON_SCHEMA_DRAFT_2020_12, "command":"generate",
-            "summary":"Generate a standalone Rust CLI project, test and install it.",
-            "annotations":{"read_only":false,"destructive":false,"idempotent":false,"requires_network":false},
-            "input_schema":{"type":"object","additionalProperties":false,
-              "properties":{"target":{"type":"string"},"from":{"enum":["openapi","mcp","app","cli","repo"]},"source":{"type":"string"},"openapi":{"type":"string"},"mcp":{"type":"string"},"cli":{"type":"string"},"app":{"type":"string"},"name":{"type":"string"},"output":{"type":"string"},"check":{"type":"boolean"},"install":{"type":"boolean"},"bin_dir":{"type":"string"},"adapter":{"type":"string"},"evidence":{"type":"string"},"inventory":{"type":"string"},"script":{"type":"string"},"verify":{"type":"boolean"},"strict":{"type":"boolean"}},
-              "oneOf":[{"required":["target"]},{"required":["from","source"]},{"required":["openapi"]},{"required":["mcp"]},{"required":["cli"]},{"required":["app"]}],
-              "dependentRequired":{"bin_dir":["install"],"verify":["inventory"],"strict":["verify"],"from":["source"],"source":["from"]}},
-            "output_schema":{"type":"object","required":["name","project","checked","dry_run"]},
-            "exit_codes":{"0":"ok","2":"usage","3":"generation failed"},
-            "input_examples":["cli-craft generate --openapi examples/petstore.json --name petstore --install"],
-            "next_actions":["cli-craft generate --help"]
+            "$schema": JSON_SCHEMA_DRAFT_2020_12,
+            "command": "generate",
+            "summary": "Generate a standalone Rust CLI project, test and install it.",
+            "annotations": {
+                "read_only": false,
+                "destructive": false,
+                "idempotent": false,
+                "requires_network": true
+            },
+            "input_schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                    "target": { "type": "string", "description": "Repository directory, GitHub HTTPS URL or descriptor file" },
+                    "from": { "enum": ["openapi", "mcp", "app", "cli", "repo"], "description": "Explicit input kind for --source" },
+                    "source": { "type": "string", "description": "Explicit input path, name or URL paired with --from" },
+                    "openapi": { "type": "string", "description": "OpenAPI 3 JSON or YAML file" },
+                    "mcp": { "type": "string", "description": "Trusted MCP profile file or registered server name" },
+                    "cli": { "type": "string", "description": "Trusted executable to probe with --help" },
+                    "app": { "type": "string", "description": "Local app manifest, 'blender', or trusted executable" },
+                    "name": { "type": "string", "description": "Lowercase executable and package name" },
+                    "output": { "type": "string", "description": "Destination project directory (default ~/cli-projects/NAME)" },
+                    "check": { "type": "boolean", "default": false, "description": "Compile and run offline contract tests" },
+                    "install": { "type": "boolean", "default": false, "description": "Test, build and install binary into --bin-dir" },
+                    "bin_dir": { "type": "string", "description": "Binary installation directory (default ~/.local/bin)" },
+                    "adapter": { "type": "string", "description": "Reviewed app manifest adapter for a repository or app" },
+                    "evidence": { "type": "string", "description": "Local research evidence file whose SHA-256 is recorded" },
+                    "inventory": { "type": "string", "description": "Capability inventory JSON for coverage reconciliation" },
+                    "script": { "type": "string", "description": "Reviewed Python (.py) or Node (.js) adapter script to embed" },
+                    "verify": { "type": "boolean", "default": false, "description": "Run inventory backend checks before installation" },
+                    "strict": { "type": "boolean", "default": false, "description": "Require a passing check for every inventory entry" }
+                },
+                "oneOf": [
+                    { "required": ["target"] },
+                    { "required": ["from", "source"] },
+                    { "required": ["openapi"] },
+                    { "required": ["mcp"] },
+                    { "required": ["cli"] },
+                    { "required": ["app"] }
+                ],
+                "dependentRequired": {
+                    "bin_dir": ["install"],
+                    "verify": ["inventory"],
+                    "strict": ["verify"],
+                    "from": ["source"],
+                    "source": ["from"]
+                }
+            },
+            "output_schema": {
+                "type": "object",
+                "required": ["name", "project", "checked", "dry_run"]
+            },
+            "exit_codes": {
+                "0": "ok",
+                "1": "operational",
+                "2": "usage",
+                "3": "validation",
+                "4": "auth",
+                "5": "transient",
+                "6": "not_found"
+            },
+            "input_examples": [
+                "cli-craft generate --openapi examples/petstore.json --name petstore --install"
+            ],
+            "next_actions": ["cli-craft generate --help"]
         }),
         json!({
-            "$schema": JSON_SCHEMA_DRAFT_2020_12,"command":"research","summary":"Observe responses, analyze local artifacts with REA and compare documentation.",
-            "annotations":{"read_only":false,"destructive":false,"idempotent":false,"requires_network":false},
-            "input_schema":{"type":"object","required":["target","output"],"additionalProperties":false,
-            "properties":{"target":{"type":"string"},"output":{"type":"string"},"observations":{"type":"string"},"docs":{"type":"string"},"get":{"type":"array","items":{"type":"string"}},"auth_env":{"type":"string"},"rea":{"enum":["javascript","contract","desktop"]}}},
-            "output_schema":{"type":"object"},"exit_codes":{"0":"ok","2":"usage","3":"research failed"},
-            "input_examples":["cli-craft research examples/scoreboard --rea javascript --output study"],
-            "next_actions":["cli-craft generate --help"]
+            "$schema": JSON_SCHEMA_DRAFT_2020_12,
+            "command": "research",
+            "summary": "Observe responses, analyze local artifacts with REA and compare documentation.",
+            "annotations": {
+                "read_only": false,
+                "destructive": false,
+                "idempotent": false,
+                "requires_network": true
+            },
+            "input_schema": {
+                "type": "object",
+                "required": ["target", "output"],
+                "additionalProperties": false,
+                "properties": {
+                    "target": { "type": "string", "description": "API root URL or local artifact path" },
+                    "output": { "type": "string", "description": "New private investigation workspace directory" },
+                    "observations": { "type": "string", "description": "Reviewed JSON array of observed requests/responses" },
+                    "docs": { "type": "string", "description": "Local OpenAPI spec compared after observing responses" },
+                    "get": { "type": "array", "items": { "type": "string" }, "description": "Authorized literal GET path(s) to sample" },
+                    "auth_env": { "type": "string", "description": "Environment variable holding bearer token for --get" },
+                    "rea": { "enum": ["javascript", "contract", "desktop"], "description": "Local REA provider for artifact analysis" }
+                }
+            },
+            "output_schema": { "type": "object" },
+            "exit_codes": {
+                "0": "ok",
+                "1": "operational",
+                "2": "usage",
+                "3": "validation",
+                "4": "auth",
+                "5": "transient",
+                "6": "not_found"
+            },
+            "input_examples": [
+                "cli-craft research examples/scoreboard --rea javascript --output study"
+            ],
+            "next_actions": ["cli-craft generate --help"]
         }),
     ]
 }
@@ -734,8 +818,8 @@ fn spec_audit_run() -> Value {
                 "runs": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 20,
-                    "default": 3,
+                    "maximum": 50,
+                    "default": 5,
                     "description": "Number of cold-start benchmark iterations"
                 },
                 "timeout_ms": {
@@ -869,7 +953,8 @@ fn spec_mcp_call() -> Value {
             "properties": {
                 "server": { "type": "string" },
                 "tool": { "type": "string" },
-                "params": { "type": "object" }
+                "params": { "type": "object" },
+                "stdin": { "type": "boolean", "default": false }
             }
         },
         "output_schema": { "type": "object" },
@@ -935,8 +1020,10 @@ fn spec_openapi_call() -> Value {
                 "spec": { "type": "string" },
                 "operation": { "type": "string" },
                 "params": { "type": "object" },
+                "stdin": { "type": "boolean", "default": false },
                 "base_url": { "type": "string" },
-                "auth_env": { "type": "string" }
+                "auth_env": { "type": "string" },
+                "timeout_ms": { "type": "integer", "default": 15000 }
             }
         },
         "output_schema": { "type": "object" },
@@ -972,7 +1059,8 @@ fn spec_app_run() -> Value {
             "properties": {
                 "manifest": { "type": "string" },
                 "command": { "type": "string" },
-                "params": { "type": "object" }
+                "params": { "type": "object" },
+                "stdin": { "type": "boolean", "default": false }
             }
         },
         "output_schema": { "type": "object" },
@@ -996,7 +1084,8 @@ fn spec_preview_capture() -> Value {
                 "recipe": { "type": "string" },
                 "artifact": { "type": "string" },
                 "summary": { "type": "string" },
-                "session": { "type": "string" }
+                "session": { "type": "string" },
+                "out_root": { "type": "string" }
             }
         },
         "output_schema": { "type": "object" },

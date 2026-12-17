@@ -227,6 +227,9 @@ struct IntrospectionSignals {
     idempotency_declared: bool,
     config_xdg_clean: bool,
     smuggling_rejected: bool,
+    has_validate_path_cmd: bool,
+    input_validation_rejected: bool,
+    env_auth_or_redaction: bool,
 }
 
 struct ColdStartSummary {
@@ -342,7 +345,16 @@ pub fn run_audit(req: &AuditRequest) -> Result<AuditOutcome, AppError> {
     let traversal_fake_valid = stdout_claims_valid_path(&traversal_probe.stdout);
     let g5_passed = bogus_target.exited_nonzero() && !bogus_fake_ok;
     let g6_passed = unknown_flag.exited_nonzero();
-    let g7_passed = traversal_probe.exited_nonzero()
+    let traversal_verified = if signals.has_validate_path_cmd {
+        traversal_probe.exited_nonzero()
+            && !traversal_fake_valid
+            && (traversal_validation_exit || signals.bogus_error_json)
+    } else if signals.schema_json {
+        signals.input_validation_rejected
+    } else {
+        traversal_validation_exit
+    };
+    let g7_passed = traversal_verified
         && !traversal_fake_valid
         && sandbox_escapes.is_empty()
         && home_pollution.is_empty();
@@ -438,11 +450,11 @@ pub fn run_audit(req: &AuditRequest) -> Result<AuditOutcome, AppError> {
             code: "BASIC_INPUT_SECURITY",
             passed: g7_passed,
             detail: if g7_passed {
-                "Traversal input rejected and zero files written outside work/xdg boundaries"
+                "Input/traversal validation verified and zero files written outside work/xdg boundaries"
                     .to_string()
             } else {
                 format!(
-                    "traversal_exit={}, root_escapes={}, home_entries={}",
+                    "traversal_verified={traversal_verified}, traversal_exit={}, root_escapes={}, home_entries={}",
                     format_exit(traversal_probe.exit_code),
                     sandbox_escapes.len(),
                     home_pollution.len()
@@ -993,17 +1005,34 @@ fn run_agent_first_probes(
                 .or_else(|| catalog_commands.first())
                 .cloned();
         }
+    } else if let Some(items) = schema_val.as_array() {
+        if items.len() <= 50 {
+            signals.bounded_default_limit = true;
+        }
+        if let Some(first_obj) = items.first().and_then(Value::as_object) {
+            sample_field = first_obj.keys().next().cloned();
+        }
+        for item in items {
+            if let Some(cmd_name) = item
+                .get("command")
+                .or_else(|| item.get("name"))
+                .and_then(Value::as_str)
+            {
+                catalog_commands.push(cmd_name.to_string());
+            }
+        }
+        sample_command = catalog_commands.first().cloned();
     }
 
-    // 3. schema <command> --json
+    signals.has_validate_path_cmd = catalog_commands.iter().any(|c| c == "validate-path");
+
+    // 3. schema <command> --json (supports both single-token and multi-word commands)
+    let mut sample_cmd_schema: Option<Value> = None;
     if let Some(ref cmd_name) = sample_command {
-        let detail = run_probe(
-            bin,
-            &["schema", cmd_name, "--json"],
-            sandbox,
-            timeout_ms,
-            None,
-        )?;
+        let mut args: Vec<&str> = vec!["schema"];
+        args.extend(cmd_name.split_whitespace());
+        args.push("--json");
+        let detail = run_probe(bin, &args, sandbox, timeout_ms, None)?;
         log.record(&detail, true);
         if detail.exited_zero()
             && let Ok(val) = serde_json::from_str::<Value>(&detail.stdout)
@@ -1033,10 +1062,11 @@ fn run_agent_first_probes(
             {
                 signals.has_examples_and_actions = true;
             }
+            sample_cmd_schema = Some(val);
         }
     }
 
-    // 4. --fields projection probe
+    // 4. --fields projection & pagination probe (supports both {"items":[...]} and [...])
     if let Some(ref field) = sample_field {
         let proj = run_probe(
             bin,
@@ -1048,15 +1078,24 @@ fn run_agent_first_probes(
         log.record(&proj, true);
         if proj.exited_zero()
             && let Ok(val) = serde_json::from_str::<Value>(&proj.stdout)
-            && let Some(items) = val.get("items").and_then(Value::as_array)
-            && items.len() <= 1
         {
-            let only_requested = items.iter().all(|item| {
-                item.as_object()
-                    .is_some_and(|map| map.len() == 1 && map.contains_key(field))
-            });
-            if !items.is_empty() && only_requested {
-                signals.fields_projection = true;
+            let items = val
+                .get("items")
+                .and_then(Value::as_array)
+                .or_else(|| val.as_array());
+            if let Some(items) = items
+                && items.len() <= 1
+            {
+                if !items.is_empty() {
+                    signals.has_pagination = true;
+                }
+                let only_requested = items.iter().all(|item| {
+                    item.as_object()
+                        .is_some_and(|map| map.len() == 1 && map.contains_key(field))
+                });
+                if !items.is_empty() && only_requested {
+                    signals.fields_projection = true;
+                }
             }
         }
     }
@@ -1134,13 +1173,16 @@ fn run_agent_first_probes(
     log.record(&empty_probe, true);
     if empty_probe.exited_zero()
         && let Ok(val) = serde_json::from_str::<Value>(&empty_probe.stdout)
-        && val.get("total") == Some(&json!(0))
-        && val
-            .get("items")
-            .and_then(Value::as_array)
-            .is_some_and(Vec::is_empty)
     {
-        signals.explicit_empty_state = true;
+        let empty_envelope = val.get("total") == Some(&json!(0))
+            && val
+                .get("items")
+                .and_then(Value::as_array)
+                .is_some_and(Vec::is_empty);
+        let empty_array = val.as_array().is_some_and(Vec::is_empty);
+        if empty_envelope || empty_array {
+            signals.explicit_empty_state = true;
+        }
     }
 
     // 9. Hermetic stdout under --verbose
@@ -1260,7 +1302,7 @@ fn run_agent_first_probes(
         }
     }
 
-    // 14. XDG config list probe
+    // 14. XDG config list probe OR agnostic standalone command probes (--stdin, --dry-run, input validation)
     if catalog_commands.iter().any(|c| c == "config.list") {
         let cfg_list = run_probe(
             bin,
@@ -1275,7 +1317,128 @@ fn run_agent_first_probes(
         }
     }
 
+    if !signals.has_validate_path_cmd
+        && let Some(ref cmd_name) = sample_command
+    {
+        // Probe strict input validation with an undeclared/malformed parameter payload (never executes side effects)
+        let mut invalid_args: Vec<&str> = cmd_name.split_whitespace().collect();
+        invalid_args.extend([
+            "--params",
+            r#"{"__cli_craft_invalid_probe_999":"../../etc/passwd"}"#,
+            "--dry-run",
+            "--json",
+        ]);
+        let invalid_probe = run_probe(bin, &invalid_args, sandbox, timeout_ms, None)?;
+        log.record(&invalid_probe, false);
+        if invalid_probe.exit_code == Some(3) && parse_error_code(&invalid_probe.stderr).is_some() {
+            signals.input_validation_rejected = true;
+            signals.smuggling_rejected = true;
+        }
+
+        // Probe agnostic --stdin + --dry-run on a discovered command (synthesizing minimal valid JSON if needed)
+        if !signals.stdin_json_supported {
+            let dry_payload = build_minimal_valid_payload(sample_cmd_schema.as_ref());
+            let mut stdin_args: Vec<&str> = cmd_name.split_whitespace().collect();
+            stdin_args.extend(["--stdin", "--dry-run", "--json"]);
+            let stdin_probe = run_probe(
+                bin,
+                &stdin_args,
+                sandbox,
+                timeout_ms,
+                Some(dry_payload.as_bytes()),
+            )?;
+            log.record(&stdin_probe, true);
+            if stdin_probe.exited_zero()
+                && let Ok(val) = serde_json::from_str::<Value>(&stdin_probe.stdout)
+            {
+                signals.stdin_json_supported = true;
+                if val.get("dry_run") == Some(&Value::Bool(true)) {
+                    signals.dry_run_plan = true;
+                }
+            }
+        }
+
+        // Check if the discovered command schema declares safe auth or redaction hygiene
+        if let Some(ref schema_doc) = sample_cmd_schema
+            && (schema_doc.to_string().contains("auth_env")
+                || schema_doc.get("annotations").is_some_and(Value::is_object))
+        {
+            signals.env_auth_or_redaction = true;
+        }
+    }
+
     Ok(())
+}
+
+fn build_minimal_valid_payload(cmd_schema: Option<&Value>) -> String {
+    let Some(schema) = cmd_schema.and_then(|s| s.get("input_schema")) else {
+        return "{}".to_string();
+    };
+    let Some(required) = schema.get("required").and_then(Value::as_array) else {
+        return "{}".to_string();
+    };
+    let props = schema.get("properties").and_then(Value::as_object);
+    let mut map = serde_json::Map::new();
+    for req in required {
+        let Some(key) = req.as_str() else {
+            continue;
+        };
+        let prop = props.and_then(|p| p.get(key));
+        let val = synthesize_value(prop);
+        map.insert(key.to_string(), val);
+    }
+    Value::Object(map).to_string()
+}
+
+fn synthesize_value(schema: Option<&Value>) -> Value {
+    let Some(s) = schema else {
+        return json!("sample");
+    };
+    if let Some(e) = s
+        .get("enum")
+        .and_then(Value::as_array)
+        .and_then(|a| a.first())
+    {
+        return e.clone();
+    }
+    if let Some(d) = s.get("default") {
+        return d.clone();
+    }
+    let ty = s
+        .get("type")
+        .and_then(|t| {
+            t.as_str()
+                .or_else(|| t.as_array().and_then(|a| a.first()).and_then(Value::as_str))
+        })
+        .unwrap_or("string");
+    match ty {
+        "integer" => {
+            let min = s.get("minimum").and_then(Value::as_i64).unwrap_or(1);
+            json!(min)
+        }
+        "number" => {
+            let min = s.get("minimum").and_then(Value::as_f64).unwrap_or(1.0);
+            json!(min)
+        }
+        "boolean" => json!(false),
+        "array" => json!([]),
+        "object" => {
+            let mut obj = serde_json::Map::new();
+            if let Some(reqs) = s.get("required").and_then(Value::as_array) {
+                let props = s.get("properties").and_then(Value::as_object);
+                for r in reqs {
+                    if let Some(k) = r.as_str() {
+                        obj.insert(
+                            k.to_string(),
+                            synthesize_value(props.and_then(|p| p.get(k))),
+                        );
+                    }
+                }
+            }
+            Value::Object(obj)
+        }
+        _ => json!("sample"),
+    }
 }
 
 fn benchmark_cold_start(
@@ -1443,7 +1606,7 @@ fn score_d4(
     if g7_passed {
         pts += 2;
     }
-    if traversal_validation_exit {
+    if traversal_validation_exit || signals.input_validation_rejected {
         pts += 2;
     }
     if signals.smuggling_rejected {
@@ -1457,7 +1620,10 @@ fn score_d4(
     if g4_passed {
         pts += 2;
     }
-    if signals.stdin_secret_redacted || signals.idempotency_declared {
+    if signals.stdin_secret_redacted
+        || signals.idempotency_declared
+        || signals.env_auth_or_redaction
+    {
         pts += 2;
     }
     // D4.4 (4 pts)

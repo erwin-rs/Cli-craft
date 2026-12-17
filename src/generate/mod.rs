@@ -13,9 +13,132 @@ use heck::ToKebabCase;
 use serde_json::{Value, json};
 use std::{
     collections::BTreeSet,
-    fs,
+    fmt, fs,
+    io::Read,
     path::{Path, PathBuf},
+    process::{Command, ExitStatus, Stdio},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
 };
+
+#[derive(Debug)]
+pub(super) struct TypedError(pub(super) AppError);
+
+impl fmt::Display for TypedError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0.message)
+    }
+}
+
+impl std::error::Error for TypedError {}
+
+pub(super) fn map_error(err: anyhow::Error, default_code: &str, default_hint: &str) -> AppError {
+    if let Some(typed) = err.downcast_ref::<TypedError>() {
+        return typed.0.clone();
+    }
+    if let Some(io_err) = err.downcast_ref::<std::io::Error>() {
+        match io_err.kind() {
+            std::io::ErrorKind::NotFound => {
+                return AppError::not_found("SOURCE_NOT_FOUND", format!("{err:#}"), default_hint);
+            }
+            std::io::ErrorKind::PermissionDenied => {
+                return AppError::auth("PERMISSION_DENIED", format!("{err:#}"), default_hint);
+            }
+            std::io::ErrorKind::TimedOut
+            | std::io::ErrorKind::ConnectionRefused
+            | std::io::ErrorKind::ConnectionReset
+            | std::io::ErrorKind::BrokenPipe => {
+                return AppError::transient("TRANSIENT_IO_ERROR", format!("{err:#}"), default_hint);
+            }
+            _ => {}
+        }
+    }
+    AppError::validation(default_code, format!("{err:#}"), default_hint)
+}
+
+pub(super) struct CommandCapture {
+    pub(super) status: ExitStatus,
+    pub(super) stdout: Vec<u8>,
+    pub(super) stderr: Vec<u8>,
+    pub(super) timed_out: bool,
+}
+
+pub(super) fn run_with_timeout(
+    cmd: &mut Command,
+    timeout: Duration,
+    max_stdout: usize,
+    max_stderr: usize,
+) -> Result<CommandCapture> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd.spawn()?;
+
+    fn spawn_drain<R: Read + Send + 'static>(
+        pipe: Option<R>,
+        limit: usize,
+    ) -> mpsc::Receiver<Vec<u8>> {
+        let (tx, rx) = mpsc::channel();
+        if let Some(mut reader) = pipe {
+            thread::spawn(move || {
+                let mut out = Vec::new();
+                let mut buf = [0_u8; 8192];
+                while let Ok(n) = reader.read(&mut buf) {
+                    if n == 0 {
+                        break;
+                    }
+                    let rem = limit.saturating_sub(out.len());
+                    if rem > 0 {
+                        out.extend_from_slice(&buf[..n.min(rem)]);
+                    }
+                }
+                let _ = tx.send(out);
+            });
+        } else {
+            let _ = tx.send(Vec::new());
+        }
+        rx
+    }
+
+    let out_rx = spawn_drain(child.stdout.take(), max_stdout);
+    let err_rx = spawn_drain(child.stderr.take(), max_stderr);
+
+    let start = Instant::now();
+    let mut timed_out = false;
+    let status = loop {
+        if let Some(status) = child.try_wait()? {
+            break status;
+        }
+        let elapsed = start.elapsed();
+        if elapsed >= timeout {
+            timed_out = true;
+            let _ = child.kill();
+            break child.wait()?;
+        }
+        let step = if elapsed < Duration::from_millis(50) {
+            Duration::from_millis(2)
+        } else {
+            Duration::from_millis(15)
+        };
+        thread::sleep(step.min(timeout.saturating_sub(elapsed)));
+    };
+
+    let drain_wait = if timed_out {
+        Duration::from_millis(200)
+    } else {
+        Duration::from_secs(2)
+    };
+    let stdout = out_rx.recv_timeout(drain_wait).unwrap_or_default();
+    let stderr = err_rx.recv_timeout(drain_wait).unwrap_or_default();
+
+    Ok(CommandCapture {
+        status,
+        stdout,
+        stderr,
+        timed_out,
+    })
+}
 
 #[derive(Debug, Clone, Copy, ValueEnum, PartialEq)]
 pub enum Kind {
@@ -84,6 +207,14 @@ pub struct Generate {
 }
 
 fn read(path: &Path) -> Result<Vec<u8>> {
+    if !path.exists() {
+        return Err(TypedError(AppError::not_found(
+            "SOURCE_NOT_FOUND",
+            format!("File not found: {}", path.display()),
+            "Verify the file path and try again.",
+        ))
+        .into());
+    }
     ensure!(
         path.is_file() && fs::metadata(path)?.len() <= 16 * 1024 * 1024,
         "expected a regular file of at most 16 MiB: {}",
@@ -122,9 +253,9 @@ fn valid_name(s: &str) -> bool {
 
 pub fn run(req: Generate, dry: bool) -> Result<Value, AppError> {
     generate(req, dry).map_err(|e| {
-        AppError::validation(
+        map_error(
+            e,
             "GENERATION_FAILED",
-            format!("{e:#}"),
             "Check the input, choose unused output paths and consult cli-craft generate --help.",
         )
     })
@@ -288,8 +419,12 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
                 if matches!(
                     flag.as_str(),
                     "json"
+                        | "format"
                         | "help"
                         | "version"
+                        | "verbose"
+                        | "quiet"
+                        | "full"
                         | "fields"
                         | "max-bytes"
                         | "dry-run"
@@ -297,6 +432,7 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
                         | "params"
                         | "base-url"
                         | "auth-env"
+                        | "allow-insecure-http"
                         | "stdin"
                         | "no-input"
                         | "page-size"

@@ -62,13 +62,7 @@ fn schema(root: &Value, node: &Value) -> Result<Value> {
     let mut resolved = resolve(root, node, 0, &mut 50000)?;
     fn clean(v: &mut Value) {
         if let Some(o) = v.as_object_mut() {
-            for key in [
-                "example",
-                "examples",
-                "default",
-                "externalDocs",
-                "description",
-            ] {
+            for key in ["example", "examples", "externalDocs"] {
                 o.remove(key);
             }
             if o.remove("nullable") == Some(json!(true))
@@ -100,6 +94,156 @@ fn schema(root: &Value, node: &Value) -> Result<Value> {
     }
     clean(&mut resolved);
     Ok(resolved)
+}
+
+fn resolve_server_url(op: &Value, item: &Value, doc: &Value) -> Result<String> {
+    let server = [op, item, doc]
+        .iter()
+        .find_map(|obj| obj["servers"].as_array().and_then(|arr| arr.first()));
+    let Some(server) = server else {
+        return Ok(String::new());
+    };
+    let mut base = server["url"].as_str().unwrap_or("").to_string();
+    if let Some(vars) = server.get("variables").and_then(Value::as_object) {
+        for (name, var_spec) in vars {
+            if let Some(def) = var_spec.get("default").and_then(Value::as_str) {
+                base = base.replace(&format!("{{{name}}}"), def);
+            }
+        }
+    }
+    ensure!(
+        !base.contains(['@', '?', '#']) && !base.chars().any(char::is_whitespace),
+        "remove credentials, queries or fragments from server URL"
+    );
+    ensure!(
+        !base.contains('{') && !base.contains('}'),
+        "unresolved variable in server URL: {base}"
+    );
+    Ok(base)
+}
+
+fn compile_operation(
+    doc: &Value,
+    path: &str,
+    item: &Value,
+    method: &str,
+    op: &Value,
+    names: &mut BTreeSet<String>,
+) -> Result<Value> {
+    ensure!(op.is_object(), "invalid {method} operation");
+    let id = op["operationId"].as_str().unwrap_or("");
+    let mut cmd = command(path, method, id);
+    if names.contains(&cmd) {
+        cmd = if id.is_empty() {
+            format!("{method}-{}", path.to_kebab_case())
+        } else {
+            id.to_kebab_case()
+        };
+    }
+    ensure!(!names.contains(&cmd), "duplicate operation name {cmd}");
+    let mut props = json!({});
+    let mut locations = json!({});
+    let mut required = BTreeSet::new();
+    for block in [item, op] {
+        if let Some(arr) = block.get("parameters") {
+            for raw in arr.as_array().context("parameters must be an array")? {
+                let param = reference(doc, raw)?;
+                let key = param["name"].as_str().context("parameter without name")?;
+                let location = param["in"].as_str().context("missing parameter location")?;
+                ensure!(
+                    matches!(location, "query" | "header" | "path"),
+                    "unsupported {location} parameter"
+                );
+                ensure!(
+                    locations.get(key).is_none() || locations[key] == location,
+                    "duplicate parameter across locations: {key}"
+                );
+                let mut spec = schema(
+                    doc,
+                    param.get("schema").context("parameter schema required")?,
+                )?;
+                if let Some(desc) = param.get("description").and_then(Value::as_str)
+                    && let Some(obj) = spec.as_object_mut()
+                {
+                    obj.entry("description").or_insert_with(|| json!(desc));
+                }
+                ensure!(
+                    spec["type"] != "object"
+                        && (spec["type"] != "array"
+                            || location == "query" && param["explode"] != false),
+                    "unsupported parameter encoding for {key}"
+                );
+                ensure!(
+                    param.get("style").is_none_or(|v| v
+                        == if location == "query" {
+                            "form"
+                        } else {
+                            "simple"
+                        }),
+                    "unsupported parameter style"
+                );
+                locations[key] = json!(location);
+                props[key] = spec;
+                if location == "path" || param["required"] == true {
+                    required.insert(key.to_owned());
+                } else {
+                    required.remove(key);
+                }
+            }
+        }
+    }
+    for component in path.split('{').skip(1) {
+        let (key, _) = component.split_once('}').context("malformed path")?;
+        ensure!(locations[key] == "path", "missing path parameter {key}");
+    }
+    if let Some(raw) = op.get("requestBody") {
+        let body = reference(doc, raw)?;
+        let content = body["content"]
+            .as_object()
+            .context("requestBody missing content")?;
+        let media = content
+            .get("application/json")
+            .or_else(|| {
+                content
+                    .iter()
+                    .find(|(k, _)| k.ends_with("+json"))
+                    .map(|(_, v)| v)
+            })
+            .context("only application/json bodies supported")?;
+        ensure!(
+            props.get("body").is_none(),
+            "body parameter conflicts with JSON body"
+        );
+        let mut body_schema = schema(doc, media.get("schema").unwrap_or(&json!({})))?;
+        if let Some(desc) = body.get("description").and_then(Value::as_str)
+            && let Some(obj) = body_schema.as_object_mut()
+        {
+            obj.entry("description").or_insert_with(|| json!(desc));
+        }
+        props["body"] = body_schema;
+        locations["body"] = json!("body");
+        if body["required"] == true {
+            required.insert("body".into());
+        }
+    }
+    let base = resolve_server_url(op, item, doc)?;
+    names.insert(cmd.clone());
+    Ok(json!({
+        "command": cmd,
+        "id": id,
+        "summary": summary(op.get("summary").filter(|v| v.is_string()).unwrap_or(&op["description"])),
+        "method": method.to_ascii_uppercase(),
+        "path": path,
+        "base": base,
+        "locations": locations,
+        "destructive": method == "delete",
+        "input_schema": {
+            "type": "object",
+            "properties": props,
+            "required": required,
+            "additionalProperties": false
+        }
+    }))
 }
 fn command(path: &str, method: &str, id: &str) -> String {
     let resource = path
@@ -138,6 +282,7 @@ pub(super) fn compile(doc: &Value) -> Result<Value> {
         "expected OpenAPI 3.x"
     );
     let mut commands = vec![];
+    let mut unsupported = vec![];
     let mut names = BTreeSet::new();
     for (path, item) in doc["paths"].as_object().context("missing paths")? {
         ensure!(
@@ -151,93 +296,29 @@ pub(super) fn compile(doc: &Value) -> Result<Value> {
             "get", "post", "put", "patch", "delete", "head", "options", "trace",
         ] {
             let Some(op) = item.get(method) else { continue };
-            ensure!(op.is_object(), "invalid {method} operation");
-            let id = op["operationId"].as_str().unwrap_or("");
-            let mut cmd = command(path, method, id);
-            if names.contains(&cmd) {
-                cmd = if id.is_empty() {
-                    format!("{method}-{}", path.to_kebab_case())
-                } else {
-                    id.to_kebab_case()
-                };
-            }
-            ensure!(names.insert(cmd.clone()), "duplicate operation name {cmd}");
-            let mut props = json!({});
-            let mut locations = json!({});
-            let mut required = BTreeSet::new();
-            for block in [item, op] {
-                if let Some(arr) = block.get("parameters") {
-                    for raw in arr.as_array().context("parameters must be an array")? {
-                        let param = reference(doc, raw)?;
-                        let key = param["name"].as_str().context("parameter without name")?;
-                        let location =
-                            param["in"].as_str().context("missing parameter location")?;
-                        ensure!(
-                            matches!(location, "query" | "header" | "path"),
-                            "unsupported {location} parameter"
-                        );
-                        ensure!(
-                            locations.get(key).is_none() || locations[key] == location,
-                            "duplicate parameter across locations: {key}"
-                        );
-                        let spec = schema(
-                            doc,
-                            param.get("schema").context("parameter schema required")?,
-                        )?;
-                        ensure!(
-                            spec["type"] != "object"
-                                && (spec["type"] != "array"
-                                    || location == "query" && param["explode"] != false),
-                            "unsupported parameter encoding for {key}"
-                        );
-                        ensure!(
-                            param.get("style").is_none_or(|v| v
-                                == if location == "query" {
-                                    "form"
-                                } else {
-                                    "simple"
-                                }),
-                            "unsupported parameter style"
-                        );
-                        locations[key] = json!(location);
-                        props[key] = spec;
-                        if location == "path" || param["required"] == true {
-                            required.insert(key.to_owned());
-                        } else {
-                            required.remove(key);
-                        }
-                    }
+            match compile_operation(doc, path, item, method, op, &mut names) {
+                Ok(compiled) => commands.push(compiled),
+                Err(err) => {
+                    let upper = method.to_ascii_uppercase();
+                    unsupported.push(json!({
+                        "id": format!("{upper} {path}"),
+                        "method": upper,
+                        "path": path,
+                        "reason": format!("{err:#}"),
+                    }));
                 }
             }
-            for component in path.split('{').skip(1) {
-                let (key, _) = component.split_once('}').context("malformed path")?;
-                ensure!(locations[key] == "path", "missing path parameter {key}");
-            }
-            if let Some(raw) = op.get("requestBody") {
-                let body = reference(doc, raw)?;
-                let media = body["content"]
-                    .get("application/json")
-                    .context("only application/json bodies supported")?;
-                ensure!(
-                    props.get("body").is_none(),
-                    "body parameter conflicts with JSON body"
-                );
-                props["body"] = schema(doc, media.get("schema").unwrap_or(&json!({})))?;
-                locations["body"] = json!("body");
-                if body["required"] == true {
-                    required.insert("body".into());
-                }
-            }
-            let base = [op, item, doc]
-                .iter()
-                .find_map(|obj| obj["servers"][0]["url"].as_str())
-                .unwrap_or("");
-            ensure!(
-                !base.contains(['@', '?', '#']) && !base.chars().any(char::is_whitespace),
-                "remove credentials, queries or fragments from server URL"
-            );
-            commands.push(json!({"command":cmd,"id":id,"summary":summary(&op["summary"]),"method":method.to_ascii_uppercase(),"path":path,"base":base,"locations":locations,"destructive":method=="delete","input_schema":{"type":"object","properties":props,"required":required,"additionalProperties":false}}));
         }
     }
-    Ok(json!({"backend":"openapi","commands":commands}))
+    if commands.is_empty() && !unsupported.is_empty() {
+        let first_reason = unsupported[0]["reason"]
+            .as_str()
+            .unwrap_or("no supported operations");
+        bail!("{first_reason}");
+    }
+    let mut out = json!({"backend":"openapi","commands":commands});
+    if !unsupported.is_empty() {
+        out["unsupported_operations"] = json!(unsupported);
+    }
+    Ok(out)
 }
