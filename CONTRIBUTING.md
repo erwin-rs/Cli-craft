@@ -17,7 +17,7 @@
 ### 1. Prepará tu copia local
 
 ```bash
-git clone https://github.com/fedeclavero/Cli-craft.git
+git clone https://github.com/erwin-rs/Cli-craft.git
 cd Cli-craft
 git checkout -b mi-mejora
 ```

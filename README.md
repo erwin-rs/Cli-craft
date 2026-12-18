@@ -2,14 +2,14 @@
 
 Build an independent Rust CLI for an API, MCP server or application. Each tool has its own source project, executable, typed arguments, JSON output, tests and agent instructions. The installed client can run after you remove Cli-craft. It still needs its actual backend.
 
-[Interactive examples](https://fedeclavero.github.io/Cli-craft/) · [Generation guide](guides/generation.md) · [Agent workflow](guides/agent-workflow.md) · [Guía en español](guides/01-empezar-desde-cero.md) · [Command reference](SKILL.md)
+[Interactive examples](https://erwin-rs.github.io/Cli-craft/) · [Generation guide](guides/generation.md) · [Agent workflow](guides/agent-workflow.md) · [Guía en español](guides/01-empezar-desde-cero.md) · [Command reference](SKILL.md)
 
 ## Build your first tool
 
 On Linux, use stable Rust (1.89+), a C compiler and Git. CMake and GNU coreutils are not required (`ring` TLS and native Rust timeouts are built in). Cargo fetches dependencies on the first build and reuses a shared target cache under `$XDG_CACHE_HOME/cli-craft/target`. Run from a trusted working directory.
 
 ```sh
-git clone https://github.com/fedeclavero/Cli-craft.git
+git clone https://github.com/erwin-rs/Cli-craft.git
 cd Cli-craft
 cargo install --path . --locked
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
@@ -34,9 +34,9 @@ The project goes to `~/cli-projects/petstore` and the executable to `~/.local/bi
 
 ## Let an agent build it
 
-Give a terminal-capable agent this [setup guide](https://fedeclavero.github.io/Cli-craft/get-started.md) or copy the following prompt.
+Give a terminal-capable agent this [setup guide](https://erwin-rs.github.io/Cli-craft/get-started.md) or copy the following prompt.
 
-> Read https://fedeclavero.github.io/Cli-craft/get-started.md and install Cli-craft. Generate a local example, then verify the new CLI outside the project without Cli-craft on PATH.
+> Read https://erwin-rs.github.io/Cli-craft/get-started.md and install Cli-craft. Generate a local example, then verify the new CLI outside the project without Cli-craft on PATH.
 
 For your own target, give the agent the [builder skill](skills/cli-craft/SKILL.md), the workflows you want to cover and a test environment. The agent can write a dedicated adapter when discovery alone is insufficient.
 

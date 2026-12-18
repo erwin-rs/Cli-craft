@@ -112,8 +112,8 @@ Use Blender on PATH. The integration starts in background mode with factory sett
 
 ```sh
 cli-craft generate --app examples/page-app.json --script examples/page-adapter.py --name web-reader --install
-web-reader page title --url https://fedeclavero.github.io/Cli-craft/
-web-reader page headings --url https://fedeclavero.github.io/Cli-craft/ --fields text
+web-reader page title --url https://erwin-rs.github.io/Cli-craft/
+web-reader page headings --url https://erwin-rs.github.io/Cli-craft/ --fields text
 ```
 
 This Python example reads server-rendered HTML from a selected URL. It does not execute browser JavaScript. For interactive web workflows, use a permitted test account, observe actual behavior, then implement a dedicated integration against the supported interface. Keep credentials and session files out of contracts and command arguments.

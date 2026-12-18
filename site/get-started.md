@@ -16,7 +16,7 @@ command -v cli-craft && cli-craft --version
 If version 0.3.0 is installed, use it. Respect existing worktrees and custom installations. Clone into a fresh directory if you need the source or the examples.
 
 ```sh
-git clone --depth 1 https://github.com/fedeclavero/Cli-craft.git
+git clone --depth 1 https://github.com/erwin-rs/Cli-craft.git
 cd Cli-craft
 cargo install --path . --locked
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
@@ -45,4 +45,4 @@ Expect a JSON plan for `GET /pets` with an integer `limit` of `3`, and a `Gold` 
 
 ## Build a real target
 
-Read https://github.com/fedeclavero/Cli-craft/blob/main/skills/cli-craft/SKILL.md. Observe authorized behavior first. Compare with documentation second. Use the agent to design an adapter for undocumented integrations and record missing capabilities. REA is optional for local artifact analysis. Do not confuse a contract check with a backend verification. After installation the agent should call the generated command directly.
+Read https://github.com/erwin-rs/Cli-craft/blob/main/skills/cli-craft/SKILL.md. Observe authorized behavior first. Compare with documentation second. Use the agent to design an adapter for undocumented integrations and record missing capabilities. REA is optional for local artifact analysis. Do not confuse a contract check with a backend verification. After installation the agent should call the generated command directly.

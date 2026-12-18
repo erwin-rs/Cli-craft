@@ -6,20 +6,20 @@ Each generated CLI is compiled as an independent Rust package (`Cargo.toml`, `Ca
 
 ## Documentation
 
-- [Cli-craft homepage](https://fedeclavero.github.io/Cli-craft/): Interactive examples, evidence-first workflow, installation and FAQ.
-- [Setup and isolated demo](https://fedeclavero.github.io/Cli-craft/get-started.md): Step-by-step Linux installation and standalone verification guide for agents and developers.
-- [Command reference (SKILL.md)](https://github.com/fedeclavero/Cli-craft/blob/main/SKILL.md): Complete reference for all 25 Cli-craft commands.
-- [Generator and research reference](https://github.com/fedeclavero/Cli-craft/blob/main/guides/generation.md): Package boundary, manifest mappings, tolerant OpenAPI compilation, backend checks and strict coverage verification.
-- [Builder skill](https://github.com/fedeclavero/Cli-craft/blob/main/skills/cli-craft/SKILL.md): Agent instructions for researching, building and verifying a standalone CLI for a real target.
+- [Cli-craft homepage](https://erwin-rs.github.io/Cli-craft/): Interactive examples, evidence-first workflow, installation and FAQ.
+- [Setup and isolated demo](https://erwin-rs.github.io/Cli-craft/get-started.md): Step-by-step Linux installation and standalone verification guide for agents and developers.
+- [Command reference (SKILL.md)](https://github.com/erwin-rs/Cli-craft/blob/main/SKILL.md): Complete reference for all 25 Cli-craft commands.
+- [Generator and research reference](https://github.com/erwin-rs/Cli-craft/blob/main/guides/generation.md): Package boundary, manifest mappings, tolerant OpenAPI compilation, backend checks and strict coverage verification.
+- [Builder skill](https://github.com/erwin-rs/Cli-craft/blob/main/skills/cli-craft/SKILL.md): Agent instructions for researching, building and verifying a standalone CLI for a real target.
 
 ## Examples and Source
 
-- [GitHub repository](https://github.com/fedeclavero/Cli-craft): Source code, issues, releases and README.
-- [Examples directory](https://github.com/fedeclavero/Cli-craft/tree/main/examples): OpenAPI Petstore, local MCP notes server, GNU wc manifest, observed API samples, Python page adapter and Node scoreboard adapter.
-- [CLI audit runner](https://github.com/fedeclavero/Cli-craft/blob/main/src/audit/runner.rs): Agnostic conformance checks (G1-G8 gates and 100-point rubric) for prompts, JSON output, input validation and exit codes.
+- [GitHub repository](https://github.com/erwin-rs/Cli-craft): Source code, issues, releases and README.
+- [Examples directory](https://github.com/erwin-rs/Cli-craft/tree/main/examples): OpenAPI Petstore, local MCP notes server, GNU wc manifest, observed API samples, Python page adapter and Node scoreboard adapter.
+- [CLI audit runner](https://github.com/erwin-rs/Cli-craft/blob/main/src/audit/runner.rs): Agnostic conformance checks (G1-G8 gates and 100-point rubric) for prompts, JSON output, input validation and exit codes.
 
 ## Optional
 
-- [Full plain-text reference](https://fedeclavero.github.io/Cli-craft/llms-full.txt): Consolidated single-file text containing setup, skill, generation guide and command reference.
-- [Security and trust boundaries](https://github.com/fedeclavero/Cli-craft/blob/main/SECURITY.md): Security model and isolation boundaries.
-- [Apache 2.0 License](https://github.com/fedeclavero/Cli-craft/blob/main/LICENSE): Open-source licensing terms.
+- [Full plain-text reference](https://erwin-rs.github.io/Cli-craft/llms-full.txt): Consolidated single-file text containing setup, skill, generation guide and command reference.
+- [Security and trust boundaries](https://github.com/erwin-rs/Cli-craft/blob/main/SECURITY.md): Security model and isolation boundaries.
+- [Apache 2.0 License](https://github.com/erwin-rs/Cli-craft/blob/main/LICENSE): Open-source licensing terms.

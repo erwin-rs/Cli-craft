@@ -3,7 +3,7 @@
 En Linux necesitás Git, Rust estable (1.89+) con Cargo y compilador de C (ya no hace falta CMake ni GNU coreutils). La primera compilación descarga dependencias y las siguientes reutilizan la caché en `$XDG_CACHE_HOME/cli-craft/target`. El proyecto generado queda en tu carpeta personal y podés moverlo a otro repositorio.
 
 ```bash
-git clone https://github.com/fedeclavero/Cli-craft.git
+git clone https://github.com/erwin-rs/Cli-craft.git
 cd Cli-craft
 cargo install --path . --locked
 export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"

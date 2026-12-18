@@ -10,4 +10,4 @@ Cli-craft 0.3 targets Linux. It runs with the permissions of the caller. Use a d
 - Only run checks in a permitted environment. Verification executes declared operations with real effects. The --yes guard covers operations marked destructive. Missing or inaccurate annotations and passthrough arguments cannot be classified automatically.
 - Generation uses a staging directory and publishes without overwriting existing destinations. Generated commands may change data through their original backend. Keep backups. The integration cannot guarantee rollback of external actions.
 
-Report sensitive findings privately via [GitHub Security Advisories](https://github.com/fedeclavero/Cli-craft/security/advisories/new). Include the affected version, a sanitized reproduction and the expected outcome. Do not post secrets or private evidence in public issues.
+Report sensitive findings privately via [GitHub Security Advisories](https://github.com/erwin-rs/Cli-craft/security/advisories/new). Include the affected version, a sanitized reproduction and the expected outcome. Do not post secrets or private evidence in public issues.

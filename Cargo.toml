@@ -5,8 +5,8 @@ edition = "2024"
 rust-version = "1.89"
 description = "Generate standalone Rust CLIs for APIs, MCP servers and local software."
 license = "Apache-2.0"
-homepage = "https://fedeclavero.github.io/Cli-craft/"
-repository = "https://github.com/fedeclavero/Cli-craft"
+homepage = "https://erwin-rs.github.io/Cli-craft/"
+repository = "https://github.com/erwin-rs/Cli-craft"
 
 [dependencies]
 anyhow = "1"
