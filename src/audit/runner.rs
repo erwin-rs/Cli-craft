@@ -1153,6 +1153,7 @@ fn run_agent_first_probes(
     )?;
     log.record(&trunc_probe, true);
     if trunc_probe.exited_zero()
+        && trunc_probe.stdout.len() <= 120
         && let Ok(val) = serde_json::from_str::<Value>(&trunc_probe.stdout)
         && val.get("truncated") == Some(&Value::Bool(true))
         && val.get("size_hint").is_some_and(Value::is_object)
@@ -2049,7 +2050,7 @@ case "$*" in
         exit 0
         ;;
     "schema --max-bytes 120 --json")
-        printf '{"items":[],"total":4,"shown_items":0,"truncated":true,"size_hint":{"max_bytes":120,"full_bytes":300},"has_more":true,"next_cursor":"offset:0","recovery_hint":"Pass --full"}\n'
+        printf '{"truncated":true,"size_hint":{"max_bytes":120,"full_bytes":300},"recovery_hint":"Pass --full"}\n'
         exit 0
         ;;
     "schema --search zzzz_no_match_99999 --json")

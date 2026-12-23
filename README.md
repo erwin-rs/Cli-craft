@@ -97,3 +97,7 @@ Existing `mcp`, `openapi`, `app`, `matrix`, `audit` and `preview` commands remai
 ### Installing an SDK artifact
 
 The native CI matrix prepares OS-specific artifacts. On Linux or macOS, extract a trusted matching build, check the provenance and run `sh install-local.sh` from its directory. The installer checks the bundled SHA-256 and refuses to overwrite an existing executable. Pass an absolute bin directory for side-by-side testing. On Windows verify `cli-craft.exe` against SHA256SUMS before placing it on PATH. Source generation and compilation remain separate steps. The installed client does not need the builder, compiler or a shared Cli-craft runtime.
+
+### 0.4.1
+
+[Stage an update](guides/generation.md#updating-a-client-in-041) to keep local adapters and tests. The SDK counts metadata and the final newline in output budgets. An agent that receives `OUTPUT_AFTER_SUCCESS` should look up the completed operation before doing anything else.

@@ -30,7 +30,12 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(b'{"ok":true}' if code == 200 else b'demo-only')
 
-    do_POST = do_GET
+    def do_POST(self):
+        requests.append(self.path)
+        self.send_response(201)
+        self.end_headers()
+        self.wfile.write(json.dumps({"id":27,"message":"ok"*200}).encode())
+
     do_PATCH = do_GET
     do_DELETE = do_GET
     do_PUT = do_GET
@@ -71,7 +76,27 @@ with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0),
     run(client, "status", env=dict(env, DEMO_KEY=""), status=4)
     for method in spec["paths"]["/write"]:
         run(client, "do-" + method, env=env, status=3)
+    for bad in (["--max-bytes","10"],["--max-bytes","63"],["--items-path","bad"],["--fields",","]):
+        run(client,"do-post","--yes",*bad,env=env,status=3)
     assert not requests
+    for flag,value in [("--items-path","/missing"),("--fields","missing")]:
+        error=run(client,"do-post","--yes",flag,value,env=env,status=1)["error"]
+        assert error["code"]=="OUTPUT_AFTER_SUCCESS" and not error["retryable"]
+        assert error["details"]["backend_succeeded"] and error["details"]["id"]==27
+        assert not error["next_actions"]
+    receipt=run(client,"do-post","--yes","--max-bytes","80",env=env)
+    assert receipt["backend_succeeded"] and receipt["id"]==27 and not receipt["retryable"]
+    assert requests==["/write"]*3
+    requests.clear()
+    for args in (["schema"],["schema","generate"],["--describe"]):
+        for fmt in ("json","ndjson","plain","toon"):
+            for size in (19,80,120,320,512):
+                p=subprocess.run([generator,*args,"--format",fmt,"--max-bytes",str(size)],capture_output=True,check=True)
+                assert 0<len(p.stdout)<=size
+                if fmt in ("json","ndjson"):
+                    for line in p.stdout.splitlines():json.loads(line)
+    assert run(generator,"schema","--max-bytes","18",status=3)["error"]["code"]=="OUTPUT_BUDGET_TOO_SMALL"
+
     assert run(client, "status", env=env)["ok"]
     for name in ("basic", "query", "bearer"):
         assert run(client, name, "--auth-env", "DEMO_BASIC" if name == "basic" else "DEMO_KEY", env=env)["ok"]
@@ -100,6 +125,8 @@ else:print(json.dumps({'items':list(range(600)), 'cursor':'abc','size':len(p['da
         assert error["details"]["stderr_tail"].endswith("LAST_EXCEPTION")
     assert run(adapter, "sample", "--n", "8", "--deadline-ms", "100", env=env, status=5)["error"]["code"] == "BACKEND_TIMEOUT"
     assert run(adapter, "sample", "--n", "9", env=env, status=1)["error"]["code"] == "OUTPUT_TOO_LARGE"
+    large=run(adapter,"sample","--n","9","--capture-bytes","18000000","--result-file","large.json","--max-bytes","80",env=env)
+    assert large["saved"] and len(json.loads((root/"large.json").read_bytes())["stdout"])==17000000
     data = json.dumps({"data": "x" * 200000, "n": 0})
     assert run(adapter, "sample", "--stdin", "--page-size", "2", stdin=data, env=env) == {
         "items": [0, 1], "cursor": "abc", "size": 200000}
@@ -128,11 +155,18 @@ else:
     names = [op["command"] for op in run(bounded, "schema", env=env)]
     assert "last" in names and "brew" not in names
     assert run(bounded, "run", "--native", "--", "first", env=env)["ok"]
+    (root/"bounded/src/adapter.py").write_text("# local implementation")
+    manifest=root/"bounded/Cargo.toml"
+    manifest.write_text(manifest.read_text().replace('version = "0.1.0"','version = "1.7.9"'))
     previous = (root / "bounded/commands.json").read_bytes()
     run(generator, "generate", "--update", "bounded", "--output", "refresh")
     assert (root / "bounded/commands.json").read_bytes() == previous
     assert (root / "refresh/commands.json").read_bytes() == previous
 
+    assert (root/"refresh/src/adapter.py").read_text()=="# local implementation"
+    assert (root/"refresh/Cargo.toml").read_bytes()==manifest.read_bytes()
+    run(generator, "generate", "--update","bounded","--output","bounded/nested",status=3)
+    assert not (root/"bounded/nested").exists()
     pages = root / "pages.py"
     pages.write_text("""import json,sys
 for line in sys.stdin:

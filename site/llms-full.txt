@@ -1,6 +1,6 @@
 # Cli-craft
 
-> Open-source build-time SDK (Apache 2.0, v0.4.0) that generates standalone Rust command-line executables for AI agents from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local desktop apps, Blender, websites and game modules.
+> Open-source build-time SDK (Apache 2.0, v0.4.1) that generates standalone Rust command-line executables for AI agents from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local desktop apps, Blender, websites and game modules.
 
 Each generated CLI is compiled as an independent Rust package (`Cargo.toml`, `Cargo.lock`, embedded `commands.json`, tests, `SKILL.md`, `coverage.json` and `NOTICE`) with zero CMake dependency (`ring` TLS) and keeps running after Cli-craft is removed. Cli-craft 0.4 adds OpenAPI `securitySchemes`/`security` mapping (`--credential-env`), write confirmation gates (`POST`/`PUT`/`PATCH`/`DELETE`), strict `--max-bytes` budgets counting metadata and final newline (`OUTPUT_BUDGET_TOO_SMALL`), `--items-path`, `--result-file`, `--deadline-ms`, `--native` passthrough, stdin adapter transport, real `stderr_tail` with semantic exit codes, fail-loud partial discovery, and staged updates (`generate --update`). Check `offline_checks` and actual backend behavior (`--verify`) separately from interface audits. Cli-craft itself provides 25 commands including `research`, `generate`, `mcp`, `openapi`, `app`, `audit` and `preview`.
 
@@ -39,7 +39,7 @@ cc --version
 command -v cli-craft && cli-craft --version
 ```
 
-If version 0.4.0 is installed, use it. Respect existing worktrees and custom installations. Clone into a fresh directory if you need the source or the examples.
+If version 0.4.1 is installed, use it. Respect existing worktrees and custom installations. Clone into a fresh directory if you need the source or the examples.
 
 ```sh
 git clone --depth 1 https://github.com/erwin-rs/Cli-craft.git
@@ -90,6 +90,8 @@ Work on the user's authorized target. The deliverable is a separate source proje
 6. Run the installed command outside the project with fresh configuration and no generator on PATH. Validate actual returned data and any artifacts. Report binary, project and skill paths, required runtime dependencies, checked workflows, coverage and limitations. For follow-up operations invoke the installed executable directly.
 
 Inspect OpenAPI security before generation. Map environment names with `--credential-env SCHEME=NAME`. Report gap_details, offline_checks and verified separately. Treat pending cursors, oversized captures and partial discovery as gaps. Review regeneration in a fresh directory with `generate --update PROJECT --output NEW_DIR`. Preserve custom code and test behavior against local fixtures before replacing a binary. For existing clients use native applications for streams and long calls. For captured data prefer server pagination, `--deadline-ms`, `--items-path`, `--max-bytes` and `--result-file`. Never retry a write after a timeout without verifying its outcome.
+
+In 0.4.1, stage trusted 0.4.x projects outside the original directory. Compare customization files and previously_verified before rebuilding. After OUTPUT_AFTER_SUCCESS or a truncated success receipt, reconcile the result by reading its state. Never repeat a successful write to adjust output. Use at least 64 bytes for write receipts.
 
 # Generation reference
 
@@ -260,7 +262,13 @@ POST, PUT, PATCH and DELETE require `--yes` after a dry run and authorization. O
 
 Use `schema --fields command --limit 20 --offset 0 --max-bytes 2048`. Fetch one schema before execution. `--items-path /data/results` selects a nested list to page locally. Use server cursors for remote pagination. If output is truncated, inspect next_offset and shown_items before advancing. Tiny budgets may return only a marker or an error. Use `--result-file NEW_PATH` for a private file with the selected result. Capture limits still apply. `--deadline-ms 120000` overrides the backend wait (1 to 86400000 ms, per exchange for MCP). A process wrapper can run `run --native -- ARGS` for the original stdin, stdout, stderr and exit status, including streaming and binary data. This explicit native mode delegates output, confirmation and timing to the program. Use it only for reviewed native commands.
 
-Refresh a trusted generated project with `cli-craft generate --update OLD_DIR --output NEW_DIR --check`. This stages a fresh implementation using the embedded contract, without live discovery. For HTTP regenerate from the original OpenAPI document. Compare customizations, backend versions, adapters, flags, inventories and tests before installing a replacement. Keep the previous binary until smoke checks pass. Use a new directory to preserve the original.
+## Updating a client in 0.4.1
+
+Use `cli-craft generate --update OLD_DIR --output NEW_DIR` on a trusted 0.4.x project. Put NEW_DIR outside OLD_DIR. Review the staged diff before using `--check` because Cargo will build the project's own source and tests. The SDK patches the 0.4.0 response code in place in the **new copy**, without changing the application version, command definitions, adapter, flags or backend. It stops on conflicting edits, links or unsupported versions. Current projects can be staged again. To change the service contract, regenerate from its original source separately. The update copies project files except revision control, build output, dependency caches, dotenv files and the coverage lock. Inspect `skipped_paths` and keep the copy private. `previously_verified` describes saved evidence. Only `--verify --inventory FILE` runs checks again.
+
+The SDK and generated clients reserve the final newline in `--max-bytes`. Allow at least 19 bytes, or 64 for a possible write or a file receipt. If an operation succeeds but a filter or output write fails, `OUTPUT_AFTER_SUCCESS` carries `details.backend_succeeded` and a short result ID when available. Reconcile the result by reading its state. Never repeat a mutation to fix presentation. To retain the full response use `--result-file NEW_PATH` without filters before you run it.
+
+The display budget is optional. Omitting `--max-bytes` returns the selected data in full within the capture limit. The default capture limit protects memory. If you expect a larger payload, set `--capture-bytes 67108864 --result-file response.json` before the call for up to 64 MiB. JSON parsing needs additional memory. Omit field and page selectors to keep the complete redacted response. For large streams, use the native application's file output directly. A native stream bypasses client capture and redaction.
 
 ---
 name: cli-craft
@@ -269,7 +277,7 @@ description: Generate standalone Rust CLIs from OpenAPI, MCP, applications and r
 
 # cli-craft
 
-Rust CLI generator (`0.4.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
+Rust CLI generator (`0.4.1`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
 
 ## Build workflow
 
@@ -362,3 +370,5 @@ cli-craft research examples/scoreboard --rea javascript --output study
 ## Client lifecycle
 
 Start with the target's supported native commands. Use discovery and REA for evidence. Map OpenAPI credentials by variable name with `generate --credential-env SCHEME=NAME`. Verify the inventory against known backend results. Treat the offline checks and interface audit as separate signals. Stage updates with `generate --update PROJECT --output NEW_DIR` and port reviewed local changes. Use the installed client on its own. See [the generation guide](guides/generation.md#native-and-agent-workflows-in-04).
+
+In 0.4.1, stage trusted 0.4.x projects outside the original directory. Compare customization files and previously_verified before rebuilding. After OUTPUT_AFTER_SUCCESS or a truncated success receipt, reconcile the result by reading its state. Never repeat a successful write to adjust output. Use at least 64 bytes for write receipts.

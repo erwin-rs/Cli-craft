@@ -238,7 +238,7 @@ pub(super) fn run(_: &Value, op: &Value, params: &Value, opts: &Options) -> Resu
     let body = response
         .body_mut()
         .with_config()
-        .limit(16 * 1024 * 1024)
+        .limit(crate::capture_bytes() as u64)
         .read_to_string()
         .map_err(|_| {
             failure_code(

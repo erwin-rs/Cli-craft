@@ -160,6 +160,8 @@ struct Options {
     deadline: Option<u64>,
     items_path: Option<String>,
     result_file: Option<String>,
+    completion: Option<Value>,
+    capture: Option<usize>,
 }
 impl Options {
     #[allow(dead_code)]
@@ -258,6 +260,15 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
             "--base-url" => opts.base = Some(value()?),
             "--auth-env" => opts.auth = Some(value()?),
             "--fields" => opts.fields = Some(value()?),
+            "--capture-bytes" => {
+                opts.capture = Some(
+                    value()?
+                        .parse::<usize>()
+                        .ok()
+                        .filter(|n| *n > 0 && *n < isize::MAX as usize)
+                        .ok_or_else(|| invalid("expected a positive capture size"))?,
+                );
+            }
             "--max-bytes" => {
                 opts.bytes = Some(
                     value()?
@@ -430,6 +441,7 @@ fn descriptor(op: &Value, data: &Value) -> Value {
         "passthrough": op["passthrough"] == true,
     });
     out["native_supported"] = json!(data["backend"] == "cli" && op["passthrough"] == true);
+    out["capture_bytes"] = json!(capture_bytes());
     out["deadline_ms"] = json!(op["timeout_ms"].as_u64().unwrap_or(30000));
     if data["backend"] == "openapi" {
         out["auth_env_supported"] = json!(true);
@@ -464,7 +476,7 @@ fn print_help(data: &Value, list: &[&Value], path: &str) {
         }
     }
     println!(
-        "Options: --json --format json|ndjson --describe --params JSON --stdin --dry-run --yes --fields a,b --page-size N --offset N --items-path /items --max-bytes N --result-file FILE --deadline-ms MS --native --verbose --quiet"
+        "Options: --json --format json|ndjson --describe --params JSON --stdin --dry-run --yes --fields a,b --page-size N --offset N --items-path /items --max-bytes N --capture-bytes N --result-file FILE --deadline-ms MS --native --verbose --quiet"
     );
     if data["backend"] == "openapi" {
         println!("HTTP: --base-url URL --auth-env BEARER_VARIABLE [--allow-insecure-http]");
@@ -625,11 +637,17 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
     if opts.verbose && !opts.quiet {
         eprintln!("[{NAME}] executing '{path}'");
     }
+    let may_write = op["destructive"] == true
+        || !(matches!(op["method"].as_str(), Some("GET" | "HEAD" | "OPTIONS"))
+            || op["annotations"]["readOnlyHint"] == true);
+    if may_write && !opts.full && opts.bytes.is_some_and(|n| n < 64) {
+        return Err(invalid_code(
+            "OUTPUT_BUDGET_TOO_SMALL",
+            "Allow at least 64 bytes for the operation receipt.",
+        ));
+    }
     let mut result = backend::run(&data, op, &params, opts).map_err(|mut e| {
-        if e.exit == 5
-            && !(matches!(op["method"].as_str(), Some("GET" | "HEAD" | "OPTIONS"))
-                || op["annotations"]["readOnlyHint"] == true)
-        {
+        if e.exit == 5 && may_write {
             e.retryable = false;
             e.hint =
                 "Outcome uncertain. Check operation status before retrying or changing transport."
@@ -638,7 +656,23 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         e
     })?;
     redact(&mut result);
+    if may_write {
+        let mut receipt = json!({"backend_succeeded":true,"retryable":false});
+        if let Some(id) = result
+            .get("id")
+            .filter(|v| v.is_number() || v.as_str().is_some_and(|s| s.len() <= 128))
+        {
+            receipt["id"] = id.clone();
+        }
+        opts.completion = Some(receipt);
+    }
     Ok(Some(result))
+}
+
+// A standalone process performs one call. The MCP reader thread shares this limit.
+static CAPTURE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+fn capture_bytes() -> usize {
+    CAPTURE.get().copied().unwrap_or(16 * 1024 * 1024)
 }
 
 fn budget_error() -> CliError {
@@ -756,6 +790,31 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
     if out.len() < limit {
         return Ok(out);
     }
+    if let Some(receipt) = &opts.completion {
+        let mut short = receipt.clone();
+        short["truncated"] = json!(true);
+        if short.to_string().len() >= limit
+            && let Some(map) = short.as_object_mut()
+        {
+            map.remove("id");
+        }
+        for key in [
+            "cursor",
+            "nextCursor",
+            "next_cursor",
+            "next",
+            "nextPageToken",
+        ] {
+            if let Some(cursor) = v.get(key) {
+                let mut candidate = short.clone();
+                candidate[key] = cursor.clone();
+                if candidate.to_string().len() < limit {
+                    short = candidate;
+                }
+            }
+        }
+        return Ok(short.to_string());
+    }
     let total = v.as_array().map(Vec::len);
     let mut meta = json!({"truncated":true,"size_hint":{"max_bytes":limit,"full_bytes":out.len()+1},"recovery_hint":"Raise --max-bytes or use --result-file."});
     if let Some(n) = total {
@@ -830,6 +889,34 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
 fn start() -> Result<()> {
     use std::io::Write;
     let (cmd, mut opts) = parse(env::args().skip(1).collect())?;
+    if let Some(size) = opts.capture {
+        if opts.native {
+            return Err(invalid(
+                "--native streams directly without a capture budget",
+            ));
+        }
+        let _ = CAPTURE.set(size);
+    }
+    if !opts.full && opts.bytes.is_some_and(|n| n < 19) {
+        return Err(budget_error());
+    }
+    if opts
+        .fields
+        .as_deref()
+        .is_some_and(|s| s.split(',').all(|part| part.trim().is_empty()))
+    {
+        return Err(invalid_code(
+            "INVALID_FIELD_MASK",
+            "empty --fields selector",
+        ));
+    }
+    if opts
+        .items_path
+        .as_deref()
+        .is_some_and(|p| !p.starts_with('/'))
+    {
+        return Err(invalid("expected a JSON pointer starting with /"));
+    }
     let mut file = None;
     if !opts.dry
         && !cmd.is_empty()
@@ -850,7 +937,7 @@ fn start() -> Result<()> {
             invalid_code("OUTPUT_PATH_EXISTS", "choose a new writable result path")
         })?);
     }
-    let result = (|| {
+    let result: Result<()> = (|| {
         if let Some(v) = execute(&cmd, &mut opts)? {
             let rendered = if let Some(f) = file.as_mut() {
                 let limit = opts.bytes.take();
@@ -873,7 +960,20 @@ fn start() -> Result<()> {
         drop(file);
         let _ = std::fs::remove_file(opts.result_file.unwrap());
     }
-    result
+    result.map_err(|error| {
+        let Some(mut receipt) = opts.completion else {
+            return error;
+        };
+        receipt["cause"] = json!(error.code);
+        let mut report = failure_code(
+            "OUTPUT_AFTER_SUCCESS",
+            "Backend succeeded but output processing failed.",
+        )
+        .with_hint("Do not repeat the operation. Reconcile its result using a read-only lookup.")
+        .with_details(receipt);
+        report.next_actions.clear();
+        report
+    })
 }
 
 fn main() {

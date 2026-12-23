@@ -13,7 +13,7 @@ cc --version
 command -v cli-craft && cli-craft --version
 ```
 
-If version 0.4.0 is installed, use it. Respect existing worktrees and custom installations. Clone into a fresh directory if you need the source or the examples.
+If version 0.4.1 is installed, use it. Respect existing worktrees and custom installations. Clone into a fresh directory if you need the source or the examples.
 
 ```sh
 git clone --depth 1 https://github.com/erwin-rs/Cli-craft.git

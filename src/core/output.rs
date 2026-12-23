@@ -26,6 +26,37 @@ pub struct OutputOptions {
     pub verbose: bool,
 }
 
+impl OutputOptions {
+    pub fn validate_budget(&self) -> Result<(), AppError> {
+        if !self.full && self.max_bytes.is_some_and(|n| n < 19) {
+            return Err(AppError::validation(
+                "OUTPUT_BUDGET_TOO_SMALL",
+                "The minimum output budget is 19 bytes including the final newline.",
+                "Raise --max-bytes before running the command.",
+            ));
+        }
+        Ok(())
+    }
+
+    // Reserve the final newline even for raw text commands and empty lists.
+    pub fn bounded(&self, value: String) -> String {
+        let Some(max) = self.max_bytes.filter(|&n| !self.full && value.len() >= n) else {
+            return value;
+        };
+        if matches!(self.format, OutputFormat::Plain | OutputFormat::Toon) {
+            return "truncated: true".into();
+        }
+        let notice =
+            json!({"truncated":true,"size_hint":{"max_bytes":max},"recovery_hint":"Raise limit"})
+                .to_string();
+        if notice.len() < max {
+            notice
+        } else {
+            r#"{"truncated":true}"#.into()
+        }
+    }
+}
+
 /// Resolve output format with strict 2026 precedence:
 /// 1. Explicit `--json` (highest priority, infallible switch)
 /// 2. Explicit `--format`
@@ -220,7 +251,7 @@ pub fn render_paginated_list(
             let full_str = to_compact_json(&full_payload)?;
             if !opts.full
                 && let Some(max_bytes) = opts.max_bytes
-                && full_str.len() > max_bytes
+                && full_str.len() >= max_bytes
             {
                 let full_bytes = full_str.len();
                 let mut best: Option<String> = None;
@@ -246,7 +277,7 @@ pub fn render_paginated_list(
                         "recovery_hint": "Pass --full to bypass truncation or narrow with --fields / --limit.",
                     });
                     let rendered = to_compact_json(&candidate)?;
-                    if rendered.len() <= max_bytes || count == 0 {
+                    if rendered.len() < max_bytes || count == 0 {
                         best = Some(rendered);
                         break;
                     }
@@ -271,38 +302,28 @@ pub fn render_paginated_list(
             let full = lines.join("\n");
             if !opts.full
                 && let Some(max_bytes) = opts.max_bytes
-                && full.len() > max_bytes
+                && full.len() >= max_bytes
             {
                 let full_bytes = full.len();
-                let mut kept = Vec::new();
-                let mut used = 0usize;
-                for line in &lines {
-                    let add = if kept.is_empty() {
-                        line.len()
-                    } else {
-                        line.len() + 1
-                    };
-                    if used + add > max_bytes {
-                        break;
+                let mut count = lines.len();
+                let mut used = full_bytes;
+                loop {
+                    let next = offset.saturating_add(count);
+                    let notice = to_compact_json(&json!({
+                        "truncated":true,"shown_items":count,"total":total,
+                        "next_cursor":format!("offset:{next}"),
+                        "size_hint":{"max_bytes":max_bytes,"full_bytes":full_bytes},
+                        "recovery_hint":"Raise --max-bytes or narrow --fields."
+                    }))?;
+                    if count == 0 {
+                        return Ok(opts.bounded(notice));
                     }
-                    kept.push(line.clone());
-                    used += add;
+                    if used + 1 + notice.len() < max_bytes {
+                        return Ok(format!("{}\n{notice}", lines[..count].join("\n")));
+                    }
+                    count -= 1;
+                    used = used.saturating_sub(lines[count].len() + 1);
                 }
-                let notice = to_compact_json(&json!({
-                    "truncated": true,
-                    "shown_items": kept.len(),
-                    "total": total,
-                    "size_hint": {
-                        "max_bytes": max_bytes,
-                        "full_bytes": full_bytes,
-                    },
-                    "recovery_hint": "Pass --full to bypass truncation or narrow with --fields / --limit.",
-                }))?;
-                if kept.is_empty() {
-                    return Ok(notice);
-                }
-                kept.push(notice);
-                return Ok(kept.join("\n"));
             }
             Ok(full)
         }
@@ -324,7 +345,7 @@ pub fn render_paginated_list(
             );
             if !opts.full
                 && let Some(max_bytes) = opts.max_bytes
-                && full.len() > max_bytes
+                && full.len() >= max_bytes
             {
                 let full_bytes = full.len();
                 for count in (0..=slice.len()).rev() {
@@ -346,7 +367,7 @@ pub fn render_paginated_list(
                     candidate.push_str(&format!(
                         "\ntruncated: true\nfull_bytes: {full_bytes}\nmax_bytes: {max_bytes}\nrecovery_hint: Pass --full or narrow with --fields / --limit."
                     ));
-                    if candidate.len() <= max_bytes || count == 0 {
+                    if candidate.len() < max_bytes || count == 0 {
                         return Ok(candidate);
                     }
                 }
@@ -378,7 +399,7 @@ pub fn render_paginated_list(
             let full = out.join("\n");
             if !opts.full
                 && let Some(max_bytes) = opts.max_bytes
-                && full.len() > max_bytes
+                && full.len() >= max_bytes
             {
                 let full_bytes = full.len();
                 return Ok(format!(
@@ -421,7 +442,7 @@ pub fn render_value(
             let s = to_compact_json(&projected)?;
             if !opts.full
                 && let Some(max_bytes) = opts.max_bytes
-                && s.len() > max_bytes
+                && s.len() >= max_bytes
             {
                 let truncated = json!({
                     "truncated": true,
@@ -439,7 +460,7 @@ pub fn render_value(
             let rendered = encode_toon_object(&projected);
             if !opts.full
                 && let Some(max_bytes) = opts.max_bytes
-                && rendered.len() > max_bytes
+                && rendered.len() >= max_bytes
             {
                 return Ok(format!(
                     "truncated: true\nfull_bytes: {}\nmax_bytes: {max_bytes}\nrecovery_hint: Pass --full to bypass truncation or narrow with --fields.",
@@ -452,7 +473,7 @@ pub fn render_value(
             let rendered = encode_plain_object(&projected);
             if !opts.full
                 && let Some(max_bytes) = opts.max_bytes
-                && rendered.len() > max_bytes
+                && rendered.len() >= max_bytes
             {
                 return Ok(format!(
                     "truncated: true (full_bytes={}, max_bytes={max_bytes})\nhint: Pass --full to bypass truncation or narrow with --fields.",

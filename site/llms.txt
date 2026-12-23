@@ -1,6 +1,6 @@
 # Cli-craft
 
-> Open-source build-time SDK (Apache 2.0, v0.4.0) that generates standalone Rust command-line executables for AI agents from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local desktop apps, Blender, websites and game modules.
+> Open-source build-time SDK (Apache 2.0, v0.4.1) that generates standalone Rust command-line executables for AI agents from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local desktop apps, Blender, websites and game modules.
 
 Each generated CLI is compiled as an independent Rust package (`Cargo.toml`, `Cargo.lock`, embedded `commands.json`, tests, `SKILL.md`, `coverage.json` and `NOTICE`) with zero CMake dependency (`ring` TLS) and keeps running after Cli-craft is removed. Cli-craft 0.4 adds OpenAPI `securitySchemes`/`security` mapping (`--credential-env`), write confirmation gates (`POST`/`PUT`/`PATCH`/`DELETE`), strict `--max-bytes` budgets counting metadata and final newline (`OUTPUT_BUDGET_TOO_SMALL`), `--items-path`, `--result-file`, `--deadline-ms`, `--native` passthrough, stdin adapter transport, real `stderr_tail` with semantic exit codes, fail-loud partial discovery, and staged updates (`generate --update`). Check `offline_checks` and actual backend behavior (`--verify`) separately from interface audits. Cli-craft itself provides 25 commands including `research`, `generate`, `mcp`, `openapi`, `app`, `audit` and `preview`.
 

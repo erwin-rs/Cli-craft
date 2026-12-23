@@ -41,7 +41,7 @@ use cli_craft::preview::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const BARE_HELP: &str = "\
-cli-craft 0.4.0 — Generate standalone Rust CLIs for APIs, MCP and software
+cli-craft 0.4.1 — Generate standalone Rust CLIs for APIs, MCP and software
 
 Usage: cli-craft [OPTIONS] <COMMAND>
 
@@ -557,11 +557,15 @@ fn main() {
         verbose: cli.global.verbose,
     };
 
+    if let Err(err) = opts.validate_budget() {
+        emit_error(&err, format);
+        process::exit(err.exit_code.as_i32());
+    }
     if cli.version_flag {
         if cli.global.json || matches!(cli.global.format, Some(OutputFormat::Json)) {
             match render_value(&version_payload(), None, "cli-craft schema version", &opts) {
                 Ok(out) => {
-                    println!("{out}");
+                    println!("{}", opts.bounded(out));
                     process::exit(ExitCode::Ok.as_i32());
                 }
                 Err(err) => {
@@ -570,7 +574,7 @@ fn main() {
                 }
             }
         }
-        println!("cli-craft {VERSION}");
+        println!("{}", opts.bounded(format!("cli-craft {VERSION}")));
         process::exit(ExitCode::Ok.as_i32());
     }
 
@@ -589,18 +593,22 @@ fn main() {
                 )
             }
         };
-        finish(res, ExitCode::Ok, format);
+        finish(res.map(|s| opts.bounded(s)), ExitCode::Ok, format);
     }
 
     let Some(command) = cli.command else {
-        let _ = writeln!(io::stdout().lock(), "{BARE_HELP}");
+        let _ = writeln!(
+            io::stdout().lock(),
+            "{}",
+            opts.bounded(BARE_HELP.to_owned())
+        );
         process::exit(ExitCode::Ok.as_i32());
     };
 
     match dispatch(command, &cli.global, &opts) {
         Ok((output, code)) => {
             if !output.is_empty() {
-                let _ = writeln!(io::stdout().lock(), "{output}");
+                let _ = writeln!(io::stdout().lock(), "{}", opts.bounded(output));
             }
             process::exit(code.as_i32());
         }

@@ -185,7 +185,7 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
         let mut bytes = Vec::new();
         let mut pipe = stdout;
         let result = (&mut pipe)
-            .take(16777217)
+            .take(crate::capture_bytes() as u64 + 1)
             .read_to_end(&mut bytes)
             .and_then(|_| {
                 std::io::copy(&mut pipe, &mut std::io::sink())?;
@@ -254,9 +254,9 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
         .recv_timeout(timeout.saturating_sub(start.elapsed()))
         .map_err(|_| transient_err("STDOUT_TIMEOUT", "stdout timeout"))?
         .map_err(|_| failure("stdout read failed"))?;
-    if bytes.len() > 16777216 {
+    if bytes.len() > crate::capture_bytes() {
         return Err(
-            failure_code("OUTPUT_TOO_LARGE", "output exceeds 16 MiB").with_hint(
+            failure_code("OUTPUT_TOO_LARGE", "output exceeds --capture-bytes").with_hint(
                 "Page at source or use --native with the original program output options.",
             ),
         );

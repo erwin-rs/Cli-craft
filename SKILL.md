@@ -5,7 +5,7 @@ description: Generate standalone Rust CLIs from OpenAPI, MCP, applications and r
 
 # cli-craft
 
-Rust CLI generator (`0.4.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
+Rust CLI generator (`0.4.1`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
 
 ## Build workflow
 
@@ -98,3 +98,5 @@ cli-craft research examples/scoreboard --rea javascript --output study
 ## Client lifecycle
 
 Start with the target's supported native commands. Use discovery and REA for evidence. Map OpenAPI credentials by variable name with `generate --credential-env SCHEME=NAME`. Verify the inventory against known backend results. Treat the offline checks and interface audit as separate signals. Stage updates with `generate --update PROJECT --output NEW_DIR` and port reviewed local changes. Use the installed client on its own. See [the generation guide](guides/generation.md#native-and-agent-workflows-in-04).
+
+In 0.4.1, stage trusted 0.4.x projects outside the original directory. Compare customization files and previously_verified before rebuilding. After OUTPUT_AFTER_SUCCESS or a truncated success receipt, reconcile the result by reading its state. Never repeat a successful write to adjust output. Use at least 64 bytes for write receipts.

@@ -1,4 +1,4 @@
-# Cli-craft 0.4.0
+# Cli-craft 0.4.1
 
 The primary deliverable is an independently buildable Rust CLI in a new source directory and an optional executable outside the generator. The original service, program or SDK remains the backend. The existing bridge, preview, routing and audit commands are retained for compatibility.
 
@@ -20,7 +20,7 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 - `-q`, `--quiet`: Suppress non-essential `stderr` diagnostics.
 - `-v`, `--verbose`: Emit structured diagnostic events strictly to `stderr` (never `stdout`).
 - `-h`, `--help`: Concise Level-1 help with examples (`exit 0`). Never hijacked by any subcommand.
-- `-V`, `--version`: Print `cli-craft 0.4.0` (or structured JSON when combined with `--json`).
+- `-V`, `--version`: Print `cli-craft 0.4.1` (or structured JSON when combined with `--json`).
 - `--describe`: Shortcut on any command equivalent to `cli-craft schema <cmd>`.
 
 ### Subcommands (25 compiled commands)

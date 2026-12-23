@@ -5,6 +5,7 @@ pub use research::{Research, research};
 mod discover;
 mod emit;
 mod openapi;
+mod update;
 
 use crate::core::error::AppError;
 use anyhow::{Context, Result, bail, ensure};
@@ -312,13 +313,31 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         kind != Kind::Update || req.update.is_some(),
         "use --update PROJECT --output NEW_DIR"
     );
-    let name = req.name.clone().unwrap_or_else(|| {
-        if kind == Kind::Update {
-            stem.clone()
-        } else {
-            format!("{stem}-cli")
-        }
-    });
+    let previous = if kind == Kind::Update {
+        ensure!(
+            req.credential_env.is_empty()
+                && req.read_only_post.is_empty()
+                && req.evidence.is_none(),
+            "update preserves the original contract. Use a fresh source for contract changes"
+        );
+        let doc = document(&Path::new(source).join("commands.json"))?;
+        let current = doc["name"]
+            .as_str()
+            .context("missing original project name")?;
+        ensure!(
+            req.name.as_deref().is_none_or(|s| s == current),
+            "update preserves the project name"
+        );
+        Some(doc)
+    } else {
+        None
+    };
+    let name = previous
+        .as_ref()
+        .and_then(|d| d["name"].as_str())
+        .map(str::to_owned)
+        .or_else(|| req.name.clone())
+        .unwrap_or_else(|| format!("{stem}-cli"));
     ensure!(
         valid_name(&name),
         "invalid executable name, use lowercase ASCII letters, digits and hyphens starting with a letter"
@@ -381,27 +400,19 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         }
         return Ok(result);
     }
-    let mut catalog = if let Some(path) = &req.adapter {
+    let mut catalog = if let Some(old) = previous {
+        result["previous_sdk"] = old["generator_version"].clone();
+        result["review_required"] = json!([
+            "preserved local source",
+            "prior verification evidence",
+            "backend drift"
+        ]);
+        old
+    } else if let Some(path) = &req.adapter {
         discover::app(document(path)?)?
     } else {
         match kind {
-            Kind::Update => {
-                let old = document(&Path::new(source).join("commands.json"))?;
-                ensure!(
-                    matches!(
-                        old["backend"].as_str(),
-                        Some("cli" | "app" | "blender" | "script" | "mcp")
-                    ),
-                    "refresh HTTP clients from their original OpenAPI document to retain security requirements"
-                );
-                result["review_required"] = json!([
-                    "local source edits",
-                    "custom adapters",
-                    "coverage and checks",
-                    "backend drift"
-                ]);
-                old
-            }
+            Kind::Update => bail!("missing update project"),
             Kind::Openapi => openapi::compile(&document(Path::new(source))?)?,
             Kind::Mcp => discover::mcp(source)?,
             Kind::Cli => discover::cli(source)?,
@@ -458,11 +469,7 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         ensure!(found, "unknown authentication scheme or header");
     }
     catalog["generator_version"] = json!(env!("CARGO_PKG_VERSION"));
-    let script = if kind == Kind::Update && catalog["backend"] == "script" {
-        Some(String::from_utf8(read(
-            &Path::new(source).join("src/adapter.txt"),
-        )?)?)
-    } else if let Some(path) = &req.script {
+    let script = if let Some(path) = &req.script {
         ensure!(
             catalog["backend"] == "app",
             "--script requires a local app manifest"
@@ -506,6 +513,9 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             "invalid or reserved command: {cmd}"
         );
         ensure!(names.insert(cmd.to_owned()), "ambiguous command: {cmd}");
+        if kind == Kind::Update {
+            continue;
+        }
         let mut flags = json!({});
         if let Some(params) = op["input_schema"]["properties"].as_object() {
             for param in params.keys() {
@@ -538,6 +548,7 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
                         | "yes"
                         | "native"
                         | "deadline-ms"
+                        | "capture-bytes"
                         | "items-path"
                         | "credential-env"
                         | "result-file"
@@ -555,7 +566,17 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
     }
     result["command_count"] = json!(commands.len());
     result["backend"] = catalog["backend"].clone();
-    let report = coverage::plan(&catalog, req.inventory.as_deref())?;
+    let report = if kind == Kind::Update && req.inventory.is_none() {
+        let old = document(&Path::new(source).join("coverage.json"))?;
+        let rows = old["capabilities"]
+            .as_array()
+            .context("invalid prior coverage")?;
+        result["previously_verified"] =
+            json!(rows.iter().filter(|r| r["status"] == "verified").count());
+        old
+    } else {
+        coverage::plan(&catalog, req.inventory.as_deref())?
+    };
     result["gaps"] = json!(
         report["capabilities"]
             .as_array()
@@ -573,7 +594,17 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             .collect::<Vec<_>>()
     );
     result["verified"] = json!(0);
-    emit::publish(&output, &name, &catalog, script, &report)?;
+    if kind == Kind::Update {
+        update::stage(
+            Path::new(source),
+            &output,
+            &catalog,
+            req.inventory.as_ref().map(|_| &report),
+            &mut result,
+        )?;
+    } else {
+        emit::publish(&output, &name, &catalog, script, &report)?;
+    }
     if req.check || req.install || req.verify {
         let artifact = emit::build(&output, &name)
             .with_context(|| format!("project saved in {}", output.display()))?;
