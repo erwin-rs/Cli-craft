@@ -61,6 +61,9 @@ pub fn all_command_specs() -> Vec<Value> {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
+                    "update":{"type":"string","description":"Refresh a trusted project into a new output directory for review"},
+                    "read_only_post":{"type":"array","items":{"type":"string"},"description":"Reviewed read-only POST paths"},
+                    "credential_env":{"type":"array","items":{"type":"string"},"description":"OpenAPI SCHEME=ENV or HEADER=ENV, names only"},
                     "target": { "type": "string", "description": "Repository directory, GitHub HTTPS URL or descriptor file" },
                     "from": { "enum": ["openapi", "mcp", "app", "cli", "repo"], "description": "Explicit input kind for --source" },
                     "source": { "type": "string", "description": "Explicit input path, name or URL paired with --from" },
@@ -81,6 +84,7 @@ pub fn all_command_specs() -> Vec<Value> {
                     "strict": { "type": "boolean", "default": false, "description": "Require a passing check for every inventory entry" }
                 },
                 "oneOf": [
+                    { "required": ["update"] },
                     { "required": ["target"] },
                     { "required": ["from", "source"] },
                     { "required": ["openapi"] },
@@ -98,7 +102,7 @@ pub fn all_command_specs() -> Vec<Value> {
             },
             "output_schema": {
                 "type": "object",
-                "required": ["name", "project", "checked", "dry_run"]
+                "required": ["name", "project", "offline_checks", "dry_run"]
             },
             "exit_codes": {
                 "0": "ok",

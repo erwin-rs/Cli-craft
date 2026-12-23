@@ -276,7 +276,11 @@ pub(super) fn cli(source: &str) -> Result<Value> {
     }
     ensure!(
         result.status.success(),
-        "--help probe failed, supply a reviewed --app manifest"
+        "--help probe failed in isolated HOME. Use an absolute executable with resolved dependencies or a reviewed --app manifest"
+    );
+    ensure!(
+        result.stdout.len() <= 2 * 1024 * 1024 && result.stderr.len() <= 2 * 1024 * 1024,
+        "incomplete help exceeds 2 MiB, supply a reviewed --app manifest"
     );
     let help = String::from_utf8_lossy(if result.stdout.iter().all(u8::is_ascii_whitespace) {
         &result.stderr
@@ -296,7 +300,7 @@ pub(super) fn cli(source: &str) -> Result<Value> {
     push("run", "Forward arguments after --", vec![]);
     push("backend-help", "Show original help", vec!["--help"]);
     let mut seen = BTreeSet::new();
-    for line in help.lines().take(3000) {
+    for line in help.lines() {
         let text = line.trim();
         let heading = text.trim_end_matches(':').to_ascii_lowercase();
         if line.starts_with('╭') {
@@ -313,6 +317,13 @@ pub(super) fn cli(source: &str) -> Result<Value> {
         } else if line.starts_with('│') {
             continue;
         } else if !line.starts_with(char::is_whitespace) {
+            if matches!(
+                heading.as_str(),
+                "installation" | "install" | "quick start" | "examples" | "getting started"
+            ) {
+                section = false;
+                continue;
+            }
             section =
                 (basename == "git" && !text.starts_with("usage:") && !text.starts_with("See "))
                     || matches!(

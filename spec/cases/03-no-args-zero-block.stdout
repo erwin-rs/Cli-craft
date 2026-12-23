@@ -1,4 +1,4 @@
-cli-craft 0.3.0 — Generate standalone Rust CLIs for APIs, MCP and software
+cli-craft 0.4.0 — Generate standalone Rust CLIs for APIs, MCP and software
 
 Usage: cli-craft [OPTIONS] <COMMAND>
 

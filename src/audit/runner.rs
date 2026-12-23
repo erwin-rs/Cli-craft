@@ -45,6 +45,7 @@ pub struct AuditOutcome {
 /// Allowed projection fields for `cli-craft audit run --fields`.
 pub const AUDIT_RUN_ALLOWED_FIELDS: &[&str] = &[
     "target",
+    "scope",
     "band",
     "score",
     "max_score",
@@ -555,6 +556,7 @@ pub fn run_audit(req: &AuditRequest) -> Result<AuditOutcome, AppError> {
 
     let payload = json!({
         "target": req.bin,
+        "scope": "CLI interface probes only. Authentication, backend behavior and write authorization require integration tests.",
         "band": band,
         "score": score,
         "max_score": max_score,

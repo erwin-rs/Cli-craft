@@ -171,7 +171,7 @@ impl StdioMcpSession {
         let mut all_tools = Vec::new();
         let mut cursor: Option<String> = None;
 
-        for _ in 0..MAX_TOOL_LIST_PAGES {
+        for page in 1..=MAX_TOOL_LIST_PAGES {
             let params = match cursor {
                 Some(ref c) => json!({ "cursor": c }),
                 None => json!({}),
@@ -187,7 +187,16 @@ impl StdioMcpSession {
                 ));
             }
             match result.get("nextCursor").and_then(Value::as_str) {
-                Some(next) if !next.is_empty() => cursor = Some(next.to_string()),
+                Some(next) if !next.is_empty() => {
+                    if page == MAX_TOOL_LIST_PAGES || cursor.as_deref() == Some(next) {
+                        return Err(AppError::operational(
+                            "MCP_INCOMPLETE_DISCOVERY",
+                            "tools/list stopped with a pending cursor",
+                            "Check pagination or split the server catalog before generation.",
+                        ));
+                    }
+                    cursor = Some(next.to_string());
+                }
                 _ => break,
             }
         }
@@ -239,7 +248,7 @@ impl StdioMcpSession {
                         "MCP stdio server timed out waiting for '{method}' after {}ms",
                         timeout.as_millis()
                     ),
-                    "Retry the call or inspect the MCP server health with 'cli-craft mcp daemon status --json'.",
+                    "Check the server and verify any pending write before retrying.",
                 )
                 .with_retry_after_ms(500)
                 .with_details(json!({ "method": method })));
@@ -274,7 +283,7 @@ impl StdioMcpSession {
                             "MCP stdio server timed out waiting for '{method}' after {}ms",
                             timeout.as_millis()
                         ),
-                        "Retry the call or inspect the MCP server health with 'cli-craft mcp daemon status --json'.",
+                        "Check the server and verify any pending write before retrying.",
                     )
                     .with_retry_after_ms(500)
                     .with_details(json!({ "method": method })));
@@ -436,7 +445,7 @@ pub fn fetch_tools_list_http(
     let mut all_tools = Vec::new();
     let mut cursor: Option<String> = None;
 
-    for _ in 0..MAX_TOOL_LIST_PAGES {
+    for page in 1..=MAX_TOOL_LIST_PAGES {
         let params = match cursor {
             Some(ref c) => json!({ "cursor": c }),
             None => json!({}),
@@ -452,7 +461,16 @@ pub fn fetch_tools_list_http(
             ));
         }
         match result.get("nextCursor").and_then(Value::as_str) {
-            Some(next) if !next.is_empty() => cursor = Some(next.to_string()),
+            Some(next) if !next.is_empty() => {
+                if page == MAX_TOOL_LIST_PAGES || cursor.as_deref() == Some(next) {
+                    return Err(AppError::operational(
+                        "MCP_INCOMPLETE_DISCOVERY",
+                        "tools/list stopped with a pending cursor",
+                        "Check pagination or split the server catalog before generation.",
+                    ));
+                }
+                cursor = Some(next.to_string());
+            }
             _ => break,
         }
     }
@@ -516,6 +534,15 @@ pub fn call_tool_direct(
     tool: &str,
     arguments: &Value,
 ) -> Result<Value, AppError> {
+    call_tool_with_timeout(profile, tool, arguments, DEFAULT_RPC_TIMEOUT)
+}
+
+pub fn call_tool_with_timeout(
+    profile: &McpServerProfile,
+    tool: &str,
+    arguments: &Value,
+    timeout: Duration,
+) -> Result<Value, AppError> {
     match profile.transport {
         McpTransport::Stdio => {
             let cmd = profile.command.as_deref().ok_or_else(|| {
@@ -525,8 +552,8 @@ pub fn call_tool_direct(
                     "Re-register the server with --command.",
                 )
             })?;
-            let mut session = StdioMcpSession::connect(cmd, &profile.args, DEFAULT_RPC_TIMEOUT)?;
-            let res = session.call_tool(tool, arguments, DEFAULT_RPC_TIMEOUT)?;
+            let mut session = StdioMcpSession::connect(cmd, &profile.args, timeout)?;
+            let res = session.call_tool(tool, arguments, timeout)?;
             session.shutdown();
             Ok(res)
         }
@@ -538,13 +565,7 @@ pub fn call_tool_direct(
                     "Re-register the server with --url.",
                 )
             })?;
-            call_tool_http(
-                url,
-                &profile.header_env,
-                tool,
-                arguments,
-                DEFAULT_RPC_TIMEOUT,
-            )
+            call_tool_http(url, &profile.header_env, tool, arguments, timeout)
         }
     }
 }
@@ -809,7 +830,7 @@ pub fn map_jsonrpc_error(err_obj: &Value, context: &str, secrets: &[String]) -> 
         _ => (
             ExitCode::Operational,
             "MCP_RPC_ERROR",
-            "Inspect MCP server logs or run 'cli-craft mcp daemon status --json'.",
+            "Inspect the MCP server logs and the configured transport.",
         ),
     };
 

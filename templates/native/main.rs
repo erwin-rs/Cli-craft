@@ -8,6 +8,7 @@ const NAME: &str = env!("CARGO_PKG_NAME");
 #[derive(Debug)]
 struct CliError {
     exit: i32,
+    retryable: bool,
     code: String,
     category: &'static str,
     message: String,
@@ -20,10 +21,16 @@ impl CliError {
     fn new(exit: i32, code: &str, category: &'static str, message: &str) -> Self {
         Self {
             exit,
+            retryable: exit==5,
             code: code.to_owned(),
             category,
             message: message.to_owned(),
-            hint: format!("Run '{NAME} schema' or '{NAME} --help' to inspect valid usage."),
+            hint: match exit {
+                4=>"Check credentials, permissions and account scope.".into(),
+                5=>"Inspect the backend and retry a safe read with backoff or a longer --deadline-ms.".into(),
+                6=>"Check the backend executable, resource identifier and path.".into(),
+                _=>format!("Run '{NAME} schema' or '{NAME} --help' to inspect valid usage."),
+            },
             next_actions: vec![format!("{NAME} schema")],
             details: None,
         }
@@ -149,6 +156,20 @@ struct Options {
     offset: usize,
     params: Option<String>,
     stdin: bool,
+    native: bool,
+    deadline: Option<u64>,
+    items_path: Option<String>,
+    result_file: Option<String>,
+}
+impl Options {
+    #[allow(dead_code)]
+    fn timeout(&self, op: &Value) -> std::time::Duration {
+        std::time::Duration::from_millis(
+            self.deadline
+                .or_else(|| op["timeout_ms"].as_u64())
+                .unwrap_or(30000),
+        )
+    }
 }
 
 fn parse(args: Vec<String>) -> Result<(String, Options)> {
@@ -174,6 +195,7 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
             && matches!(
                 key,
                 "--json"
+                    | "--native"
                     | "--dry-run"
                     | "--yes"
                     | "--describe"
@@ -187,7 +209,10 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
                     | "--allow-insecure-http"
             )
         {
-            return Err(usage("UNEXPECTED_VALUE", &format!("unexpected value for {key}")));
+            return Err(usage(
+                "UNEXPECTED_VALUE",
+                &format!("unexpected value for {key}"),
+            ));
         }
         match key {
             "--" => {
@@ -209,6 +234,18 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
                     }
                 };
             }
+            "--native" => opts.native = true,
+            "--deadline-ms" => {
+                opts.deadline = Some(
+                    value()?
+                        .parse::<u64>()
+                        .ok()
+                        .filter(|n| (1..=86400000).contains(n))
+                        .ok_or_else(|| invalid("expected --deadline-ms 1..86400000"))?,
+                );
+            }
+            "--result-file" => opts.result_file = Some(value()?),
+            "--items-path" => opts.items_path = Some(value()?),
             "--dry-run" => opts.dry = true,
             "--yes" => opts.yes = true,
             "--help" | "-h" => opts.help = true,
@@ -258,7 +295,10 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
 
 fn reject_extra_flags(flags: &BTreeMap<String, String>) -> Result<()> {
     if let Some(first) = flags.keys().next() {
-        return Err(usage("UNKNOWN_OPTION", &format!("unknown option --{first}")));
+        return Err(usage(
+            "UNKNOWN_OPTION",
+            &format!("unknown option --{first}"),
+        ));
     }
     Ok(())
 }
@@ -305,8 +345,7 @@ fn input(op: &Value, opts: &Options) -> Result<Value> {
             } else if ty.is_null() {
                 serde_json::from_str(raw).unwrap_or_else(|_| json!(raw))
             } else {
-                serde_json::from_str(raw)
-                    .map_err(|_| invalid(&format!("--{flag} expects {ty}")))?
+                serde_json::from_str(raw).map_err(|_| invalid(&format!("--{flag} expects {ty}")))?
             };
     }
     if let Some(defaults) = op["defaults"].as_object() {
@@ -319,18 +358,16 @@ fn input(op: &Value, opts: &Options) -> Result<Value> {
     let validator = jsonschema::validator_for(&op["input_schema"])
         .map_err(|_| failure("invalid embedded parameter schema"))?;
     if let Err(e) = validator.validate(&params) {
-        return Err(
-            invalid(&format!(
-                "invalid input at '{}' ({}) — run {NAME} schema {}",
-                e.instance_path,
-                e.schema_path,
-                string(&op["command"])
-            ))
-            .with_hint(&format!(
-                "Inspect the command contract with '{NAME} schema {}'.",
-                string(&op["command"])
-            )),
-        );
+        return Err(invalid(&format!(
+            "invalid input at '{}' ({}) — run {NAME} schema {}",
+            e.instance_path,
+            e.schema_path,
+            string(&op["command"])
+        ))
+        .with_hint(&format!(
+            "Inspect the command contract with '{NAME} schema {}'.",
+            string(&op["command"])
+        )));
     }
     Ok(params)
 }
@@ -349,10 +386,7 @@ fn descriptor(op: &Value, data: &Value) -> Value {
         ));
     let open_world = op["annotations"]["openWorldHint"]
         .as_bool()
-        .unwrap_or(matches!(
-            data["backend"].as_str(),
-            Some("openapi" | "mcp")
-        ));
+        .unwrap_or(matches!(data["backend"].as_str(), Some("openapi" | "mcp")));
     let example = if op["input_schema"]["required"]
         .as_array()
         .is_some_and(|r| !r.is_empty())
@@ -395,8 +429,11 @@ fn descriptor(op: &Value, data: &Value) -> Value {
         "destructive": destructive,
         "passthrough": op["passthrough"] == true,
     });
+    out["native_supported"] = json!(data["backend"] == "cli" && op["passthrough"] == true);
+    out["deadline_ms"] = json!(op["timeout_ms"].as_u64().unwrap_or(30000));
     if data["backend"] == "openapi" {
         out["auth_env_supported"] = json!(true);
+        out["security"] = op["security"].clone();
     }
     out
 }
@@ -406,11 +443,7 @@ fn print_help(data: &Value, list: &[&Value], path: &str) {
         "{NAME} <command> [options]\n  schema [command]    Inspect commands and typed flags (--search, --limit, --fields)\n  version             Show version and schema metadata"
     );
     for op in list {
-        println!(
-            "  {:20} {}",
-            string(&op["command"]),
-            string(&op["summary"])
-        );
+        println!("  {:20} {}", string(&op["command"]), string(&op["summary"]));
         if path == string(&op["command"]) {
             if let Some(flags) = op["flags"].as_object() {
                 for (f, key) in flags {
@@ -431,7 +464,7 @@ fn print_help(data: &Value, list: &[&Value], path: &str) {
         }
     }
     println!(
-        "Options: --json --format json|ndjson --describe --params JSON --stdin --dry-run --yes --fields a,b --page-size N --offset N --max-bytes N --verbose --quiet"
+        "Options: --json --format json|ndjson --describe --params JSON --stdin --dry-run --yes --fields a,b --page-size N --offset N --items-path /items --max-bytes N --result-file FILE --deadline-ms MS --native --verbose --quiet"
     );
     if data["backend"] == "openapi" {
         println!("HTTP: --base-url URL --auth-env BEARER_VARIABLE [--allow-insecure-http]");
@@ -450,6 +483,7 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         return Ok(Some(json!({
             "name": NAME,
             "version": env!("CARGO_PKG_VERSION"),
+            "generator_version": data["generator_version"],
             "schema_version": "1",
             "standard": "agent-first-cli-2026"
         })));
@@ -541,6 +575,23 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
     {
         return Err(invalid("HTTP overrides only apply to OpenAPI"));
     }
+    if opts.native
+        && (data["backend"] != "cli"
+            || op["passthrough"] != true
+            || opts.stdin
+            || opts.deadline.is_some()
+            || opts.bytes.is_some()
+            || opts.result_file.is_some()
+            || opts.items_path.is_some()
+            || opts.fields.is_some()
+            || opts.page.is_some()
+            || opts.offset != 0
+            || opts.format != OutputFormat::Json)
+    {
+        return Err(invalid(
+            "--native requires a passthrough command without capture, deadline or output filters",
+        ));
+    }
     let params = input(op, opts)?;
     if op["destructive"] == true && !opts.dry && !opts.yes {
         return Err(invalid_code(
@@ -565,6 +616,8 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
             action["method"] = op["method"].clone();
             action["path"] = op["path"].clone();
         }
+        plan["requires_confirmation"] = json!(op["destructive"] == true);
+        plan["native"] = json!(opts.native);
         plan["planned_actions"] = json!([action]);
         redact(&mut plan);
         return Ok(Some(plan));
@@ -572,43 +625,45 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
     if opts.verbose && !opts.quiet {
         eprintln!("[{NAME}] executing '{path}'");
     }
-    let mut result = backend::run(&data, op, &params, opts)?;
+    let mut result = backend::run(&data, op, &params, opts).map_err(|mut e| {
+        if e.exit == 5
+            && !(matches!(op["method"].as_str(), Some("GET" | "HEAD" | "OPTIONS"))
+                || op["annotations"]["readOnlyHint"] == true)
+        {
+            e.retryable = false;
+            e.hint =
+                "Outcome uncertain. Check operation status before retrying or changing transport."
+                    .into();
+        }
+        e
+    })?;
     redact(&mut result);
     Ok(Some(result))
 }
 
-fn format_truncated_array(items: &[Value], max_bytes: usize, full_bytes: usize) -> String {
-    let total = items.len();
-    let hint = "Narrow --fields, reduce --page-size, or raise --max-bytes.";
-    let mut kept = Vec::new();
-    for item in items {
-        kept.push(item.clone());
-        let candidate = json!({
-            "items": kept,
-            "shown_items": kept.len(),
-            "total": total,
-            "truncated": true,
-            "size_hint": { "max_bytes": max_bytes, "full_bytes": full_bytes },
-            "recovery_hint": hint
-        })
-        .to_string();
-        if candidate.len() > max_bytes {
-            kept.pop();
-            break;
-        }
-    }
-    json!({
-        "items": kept,
-        "shown_items": kept.len(),
-        "total": total,
-        "truncated": true,
-        "size_hint": { "max_bytes": max_bytes, "full_bytes": full_bytes },
-        "recovery_hint": hint
-    })
-    .to_string()
+fn budget_error() -> CliError {
+    invalid_code(
+        "OUTPUT_BUDGET_TOO_SMALL",
+        "cannot fit continuation metadata within --max-bytes",
+    )
+    .with_hint("Raise --max-bytes or use --result-file FILE.")
 }
-
 fn output(mut v: Value, opts: &Options) -> Result<String> {
+    let path = opts.items_path.as_deref().or_else(|| {
+        if (opts.page.is_some() || opts.offset != 0) && v["items"].is_array() {
+            Some("/items")
+        } else {
+            None
+        }
+    });
+    let mut envelope = None;
+    if let Some(pointer) = path {
+        if !pointer.starts_with('/') || !v.pointer(pointer).is_some_and(Value::is_array) {
+            return Err(invalid("expected JSON pointer to a list for --items-path"));
+        }
+        let items = v.pointer_mut(pointer).unwrap().take();
+        envelope = Some(std::mem::replace(&mut v, items));
+    }
     if let Some(a) = v.as_array_mut() {
         let size = opts.page.unwrap_or(a.len());
         *a = std::mem::take(a)
@@ -616,6 +671,10 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
             .skip(opts.offset)
             .take(size)
             .collect();
+    } else if opts.page.is_some() || opts.offset != 0 {
+        return Err(invalid(
+            "pagination needs a list or --items-path /path/to/list",
+        ));
     }
     if let Some(fields) = &opts.fields {
         let wanted: Vec<&str> = fields
@@ -657,9 +716,9 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
                 }
             }
         } else {
-            let obj = v
-                .as_object_mut()
-                .ok_or_else(|| invalid_code("INVALID_FIELD_MASK", "field selection needs an object"))?;
+            let obj = v.as_object_mut().ok_or_else(|| {
+                invalid_code("INVALID_FIELD_MASK", "field selection needs an object")
+            })?;
             for f in &wanted {
                 if !obj.contains_key(*f) {
                     return Err(invalid_code(
@@ -672,71 +731,149 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
         }
     }
 
-    if opts.format == OutputFormat::Ndjson {
-        if let Some(items) = v.as_array() {
-            if items.is_empty() {
-                return Ok(json!({"items": [], "total": 0}).to_string());
+    if let Some(mut outer) = envelope {
+        *outer.pointer_mut(path.unwrap()).unwrap() = v;
+        v = outer;
+    }
+    let nd = opts.format == OutputFormat::Ndjson && v.is_array();
+    let render = |value: &Value| {
+        if nd && let Some(a) = value.as_array() {
+            if a.is_empty() {
+                return json!({"items":[],"total":0}).to_string();
             }
-            let all_lines: Vec<String> = items.iter().map(Value::to_string).collect();
-            let full = all_lines.join("\n");
-            if let Some(max_bytes) = opts.bytes
-                && !opts.full
-                && full.len() > max_bytes
-            {
-                let mut lines = Vec::new();
-                let mut used = 0usize;
-                for line in &all_lines {
-                    let next_len = if lines.is_empty() {
-                        line.len()
-                    } else {
-                        used + 1 + line.len()
-                    };
-                    if next_len > max_bytes {
-                        break;
-                    }
-                    used = next_len;
-                    lines.push(line.clone());
-                }
-                let meta = json!({
-                    "truncated": true,
-                    "shown_items": lines.len(),
-                    "total": items.len(),
-                    "size_hint": { "max_bytes": max_bytes, "full_bytes": full.len() },
-                    "recovery_hint": "Narrow --fields, reduce --page-size, or raise --max-bytes."
-                })
-                .to_string();
-                lines.push(meta);
-                return Ok(lines.join("\n"));
+            return a
+                .iter()
+                .map(Value::to_string)
+                .collect::<Vec<_>>()
+                .join("\n");
+        }
+        value.to_string()
+    };
+    let out = render(&v);
+    let Some(limit) = opts.bytes.filter(|_| !opts.full) else {
+        return Ok(out);
+    };
+    if out.len() < limit {
+        return Ok(out);
+    }
+    let total = v.as_array().map(Vec::len);
+    let mut meta = json!({"truncated":true,"size_hint":{"max_bytes":limit,"full_bytes":out.len()+1},"recovery_hint":"Raise --max-bytes or use --result-file."});
+    if let Some(n) = total {
+        meta["total"] = json!(n);
+    }
+    if let Some(obj) = v.as_object() {
+        for k in [
+            "cursor",
+            "nextCursor",
+            "next_cursor",
+            "next",
+            "nextPageToken",
+            "pagination",
+        ] {
+            if let Some(value) = obj.get(k) {
+                meta[k] = value.clone();
             }
-            return Ok(full);
         }
     }
-
-    let out = v.to_string();
-    if let Some(max_bytes) = opts.bytes
-        && !opts.full
-        && out.len() > max_bytes
-    {
-        if let Some(items) = v.as_array() {
-            return Ok(format_truncated_array(items, max_bytes, out.len()));
+    if let Some(items) = v.as_array() {
+        let mut lo = 0;
+        let mut hi = items.len();
+        let mut best = None;
+        while lo <= hi {
+            let mid = lo + (hi - lo) / 2;
+            meta["shown_items"] = json!(mid);
+            meta["next_offset"] = json!(opts.offset.saturating_add(mid));
+            let candidate = if nd {
+                let mut lines = items[..mid]
+                    .iter()
+                    .map(Value::to_string)
+                    .collect::<Vec<_>>();
+                lines.push(meta.to_string());
+                lines.join("\n")
+            } else {
+                meta["items"] = json!(items[..mid]);
+                meta.to_string()
+            };
+            if candidate.len() < limit {
+                best = Some(candidate);
+                lo = mid + 1;
+            } else if mid == 0 {
+                break;
+            } else {
+                hi = mid - 1;
+            }
         }
-        return Ok(json!({
-            "truncated": true,
-            "size_hint": { "max_bytes": max_bytes, "full_bytes": out.len() },
-            "recovery_hint": "Narrow --fields or raise --max-bytes."
-        })
-        .to_string());
+        if let Some(text) = best {
+            return Ok(text);
+        }
     }
-    Ok(out)
+    let map = meta.as_object_mut().unwrap();
+    for k in ["items", "next_offset", "shown_items", "total"] {
+        map.remove(k);
+    }
+    meta["recovery_hint"] = json!("Raise limit");
+    meta["size_hint"] = json!({"max_bytes":limit});
+    for key in ["recovery_hint", "size_hint"] {
+        let text = meta.to_string();
+        if text.len() < limit {
+            return Ok(text);
+        }
+        meta.as_object_mut().unwrap().remove(key);
+    }
+    if meta.to_string().len() < limit {
+        Ok(meta.to_string())
+    } else {
+        Err(budget_error())
+    }
 }
 
 fn start() -> Result<()> {
+    use std::io::Write;
     let (cmd, mut opts) = parse(env::args().skip(1).collect())?;
-    if let Some(v) = execute(&cmd, &mut opts)? {
-        use std::io::Write;
-        let _ = writeln!(std::io::stdout().lock(), "{}", output(v, &opts)?);
+    let mut file = None;
+    if !opts.dry
+        && !cmd.is_empty()
+        && !opts.help
+        && let Some(path) = &opts.result_file
+    {
+        if !opts.full && opts.bytes.is_some_and(|b| b < 64) {
+            return Err(budget_error());
+        }
+        let mut open = std::fs::OpenOptions::new();
+        open.create_new(true).write(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            open.mode(0o600);
+        }
+        file = Some(open.open(path).map_err(|_| {
+            invalid_code("OUTPUT_PATH_EXISTS", "choose a new writable result path")
+        })?);
     }
-    Ok(())
+    let result = (|| {
+        if let Some(v) = execute(&cmd, &mut opts)? {
+            let rendered = if let Some(f) = file.as_mut() {
+                let limit = opts.bytes.take();
+                let data = output(v, &opts)?;
+                writeln!(f, "{data}")
+                    .and_then(|_| f.sync_all())
+                    .map_err(|_| failure("cannot save result"))?;
+                opts.bytes = limit;
+                json!({"saved":true,"bytes":data.len()+1}).to_string()
+            } else {
+                output(v, &opts)?
+            };
+            file.take();
+            writeln!(std::io::stdout().lock(), "{rendered}")
+                .map_err(|_| failure("stdout write failed"))?;
+        }
+        Ok(())
+    })();
+    if result.is_err() && file.is_some() {
+        drop(file);
+        let _ = std::fs::remove_file(opts.result_file.unwrap());
+    }
+    result
 }
 
 fn main() {
@@ -746,8 +883,8 @@ fn main() {
             "code": e.code,
             "category": e.category,
             "message": e.message,
-            "retryable": e.exit == 5,
-            "retry_after_ms": if e.exit == 5 { Value::from(1000) } else { Value::Null },
+            "retryable": e.retryable,
+            "retry_after_ms": if e.retryable { Value::from(1000) } else { Value::Null },
             "recovery_hint": e.hint,
             "next_actions": e.next_actions,
         });
@@ -831,7 +968,30 @@ mod tests {
         .unwrap();
         assert_eq!(trunc["truncated"], true);
         assert_eq!(trunc["size_hint"]["max_bytes"], 80);
-        assert!(trunc["recovery_hint"].is_string());
+        assert!(trunc.to_string().len() < 80);
+        for format in [OutputFormat::Json, OutputFormat::Ndjson] {
+            let big = json!(vec![json!({"id":123}); 1000]);
+            let text = output(
+                big,
+                &Options {
+                    bytes: Some(512),
+                    format,
+                    ..Default::default()
+                },
+            )
+            .unwrap();
+            assert!(text.len() < 512 && text.contains("truncated"));
+        }
+        assert!(
+            output(
+                json!([1, 2, 3]),
+                &Options {
+                    bytes: Some(1),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
     }
 
     #[test]

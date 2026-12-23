@@ -24,18 +24,60 @@ fn is_loopback_http(base: &str) -> bool {
     matches!(host, "localhost" | "127.0.0.1")
 }
 
-fn sanitize_snippet(raw: &str, secret: Option<&str>) -> String {
-    let scrubbed = match secret {
-        Some(tok) if !tok.is_empty() => raw.replace(tok, "[REDACTED]"),
-        _ => raw.to_owned(),
-    };
-    scrubbed
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .take(240)
-        .collect()
+fn credentials(op: &Value, opts: &Options) -> Result<Vec<(Value, String)>> {
+    let groups = op["security"]
+        .as_array()
+        .ok_or_else(|| invalid("missing security contract"))?;
+    if groups.is_empty() {
+        return match &opts.auth {
+            None => Ok(vec![]),
+            Some(var) => Ok(vec![(
+                json!({"kind":"bearer","name":"Authorization","in":"header"}),
+                read_secret(var)?,
+            )]),
+        };
+    }
+    let mut optional = false;
+    for group in groups {
+        let list = group
+            .as_array()
+            .ok_or_else(|| invalid("invalid security group"))?;
+        if list.is_empty() {
+            optional = true;
+            continue;
+        }
+        if opts.auth.is_some() && (list.len() != 1 || groups.len() != 1) {
+            return Err(invalid(
+                "map compound authentication with --credential-env at generation",
+            ));
+        }
+        let mut values = vec![];
+        for spec in list {
+            let Some(var) = opts.auth.as_deref().or_else(|| spec["env"].as_str()) else {
+                break;
+            };
+            let Ok(secret) = read_secret(var) else { break };
+            values.push((spec.clone(), secret));
+        }
+        if values.len() == list.len() {
+            return Ok(values);
+        }
+    }
+    if optional && opts.auth.is_none() {
+        return Ok(vec![]);
+    }
+    Err(auth_err("MISSING_AUTH_ENV","required credentials unavailable").with_hint("Inspect schema security. Set the mapped variables or use --auth-env NAME for one scheme."))
+}
+fn read_secret(var: &str) -> Result<String> {
+    env::var(var)
+        .ok()
+        .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
+        .ok_or_else(|| {
+            auth_err(
+                "MISSING_AUTH_ENV",
+                "missing or invalid credential environment variable",
+            )
+        })
 }
 
 pub(super) fn run(_: &Value, op: &Value, params: &Value, opts: &Options) -> Result<Value> {
@@ -55,14 +97,14 @@ pub(super) fn run(_: &Value, op: &Value, params: &Value, opts: &Options) -> Resu
             "supply an absolute --base-url without credentials, query or fragments",
         ));
     }
-    if opts.auth.is_some()
+    if (opts.auth.is_some() || op["security"].as_array().is_some_and(|a| !a.is_empty()))
         && base.starts_with("http://")
         && !is_loopback_http(base)
         && !opts.allow_insecure_http
     {
         return Err(invalid_code(
             "INSECURE_AUTH_URL",
-            "refusing to send bearer token over cleartext http:// to a non-loopback host; use https:// or pass --allow-insecure-http",
+            "refusing to send credentials over cleartext http:// to a non-loopback host; use https:// or pass --allow-insecure-http",
         ));
     }
     let mut path = text(&op["path"]);
@@ -111,37 +153,53 @@ pub(super) fn run(_: &Value, op: &Value, params: &Value, opts: &Options) -> Resu
             _ => return Err(invalid("unsupported parameter location")),
         }
     }
+    let mut secrets = vec![];
+    for (spec, raw) in credentials(op, opts)? {
+        let name = string(&spec["name"]);
+        if spec["in"] == "query" {
+            pairs.push(format!("{}={}", encode(name), encode(&raw)));
+            secrets.push(encode(&raw));
+        } else {
+            let value = match string(&spec["kind"]) {
+                "basic" => {
+                    use base64::{Engine, engine::general_purpose::STANDARD};
+                    if !raw.contains(':') {
+                        return Err(auth_err(
+                            "INVALID_BASIC",
+                            "expected user:password in environment",
+                        ));
+                    }
+                    let encoded = STANDARD.encode(&raw);
+                    secrets.push(encoded.clone());
+                    format!("Basic {encoded}")
+                }
+                "bearer" => format!("Bearer {raw}"),
+                _ => raw.clone(),
+            };
+            request = request.header(name, value);
+        }
+        secrets.push(raw);
+    }
     if !pairs.is_empty() {
         path.push('?');
         path.push_str(&pairs.join("&"));
-    }
-    let mut secret = None;
-    if let Some(var) = &opts.auth {
-        let token = env::var(var)
-            .ok()
-            .filter(|s| !s.is_empty())
-            .ok_or_else(|| {
-                auth_err(
-                    "MISSING_AUTH_ENV",
-                    &format!("missing or empty bearer environment variable '{var}'"),
-                )
-            })?;
-        request = request.header("Authorization", format!("Bearer {token}"));
-        secret = Some(token);
     }
     let request = request
         .uri(format!("{base}{path}"))
         .body(body)
         .map_err(|_| invalid("invalid HTTP request"))?;
     let agent: ureq::Agent = ureq::Agent::config_builder()
-        .timeout_global(Some(std::time::Duration::from_secs(30)))
+        .timeout_global(Some(opts.timeout(op)))
         .max_redirects(0)
         .http_status_as_error(false)
         .build()
         .into();
-    let mut response = agent
-        .run(request)
-        .map_err(|e| transient_err("HTTP_TRANSPORT_FAILED", &format!("HTTP transport failed: {e}")))?;
+    let mut response = agent.run(request).map_err(|_| {
+        transient_err(
+            "HTTP_TRANSPORT_FAILED",
+            "HTTP transport failed or timed out",
+        )
+    })?;
     let status = response.status().as_u16();
     if !(200..300).contains(&status) {
         let raw_err = response
@@ -150,7 +208,17 @@ pub(super) fn run(_: &Value, op: &Value, params: &Value, opts: &Options) -> Resu
             .limit(512)
             .read_to_string()
             .unwrap_or_default();
-        let snippet = sanitize_snippet(&raw_err, secret.as_deref());
+        let snippet = if secrets.is_empty() {
+            raw_err
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ")
+                .chars()
+                .take(240)
+                .collect::<String>()
+        } else {
+            String::new()
+        };
         let msg = if snippet.is_empty() {
             format!("HTTP {status}")
         } else {
@@ -172,16 +240,19 @@ pub(super) fn run(_: &Value, op: &Value, params: &Value, opts: &Options) -> Resu
         .with_config()
         .limit(16 * 1024 * 1024)
         .read_to_string()
-        .map_err(|_| failure_code("RESPONSE_READ_FAILED", "unreadable or oversized HTTP response"))?;
+        .map_err(|_| {
+            failure_code(
+                "RESPONSE_READ_FAILED",
+                "unreadable or oversized HTTP response",
+            )
+        })?;
     if body.is_empty() {
         return Ok(json!({"status":status}));
     }
-    if let Some(token) = secret
-        && body.contains(&token)
-    {
+    if secrets.iter().any(|token| body.contains(token)) {
         return Err(failure_code(
             "CREDENTIAL_ECHO_BLOCKED",
-            "withheld response containing bearer credential",
+            "withheld response containing a credential",
         ));
     }
     Ok(serde_json::from_str(&body).unwrap_or_else(|_| json!({"text":body})))

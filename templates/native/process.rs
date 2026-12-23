@@ -69,7 +69,11 @@ fn sanitize_stderr(bytes: &[u8]) -> String {
         .join(" ")
         .chars()
         .filter(|c| !c.is_control())
+        .rev()
         .take(300)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .rev()
         .collect()
 }
 
@@ -92,7 +96,17 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
     }
     if data["backend"] == "script" {
         let switch = if data["binary"] == "node" { "-e" } else { "-c" };
-        cmd.args([switch, ADAPTER, string(&op["command"]), &params.to_string()]);
+        // Restore the legacy adapter arguments inside the interpreter, away from OS argv limits.
+        let launcher = "process.argv.push(require('fs').readFileSync(0,'utf8'));";
+        if switch == "-e" {
+            cmd.args([
+                switch,
+                &format!("{launcher}\n{ADAPTER}"),
+                string(&op["command"]),
+            ]);
+        } else {
+            cmd.args([switch,"import sys; source=sys.argv.pop(); sys.argv.append(sys.stdin.buffer.read().decode()); exec(compile(source,'<adapter>','exec'))",string(&op["command"]),ADAPTER]);
+        }
     } else {
         for template in op["argv"]
             .as_array()
@@ -124,9 +138,29 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
             "choose a new output path",
         ));
     }
+    cmd.args(&opts.rest);
+    if opts.native {
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            let err = cmd.exec();
+            return Err(failure_code("BACKEND_EXEC_FAILED", &err.to_string()));
+        }
+        #[cfg(not(unix))]
+        {
+            let status = cmd
+                .status()
+                .map_err(|_| failure("cannot start native process"))?;
+            std::process::exit(status.code().unwrap_or(1));
+        }
+    }
+    let script = data["backend"] == "script";
     let mut child = cmd
-        .args(&opts.rest)
-        .stdin(Stdio::null())
+        .stdin(if script {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
         .spawn()
@@ -137,25 +171,45 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
                 failure_code("BACKEND_SPAWN_FAILED", "cannot start backend")
             }
         })?;
+    let input = child.stdin.take().map(|mut pipe| {
+        let bytes = params.to_string();
+        thread::spawn(move || {
+            use std::io::Write;
+            pipe.write_all(bytes.as_bytes())
+        })
+    });
     let stdout = child.stdout.take().ok_or_else(|| failure("missing pipe"))?;
     let stderr = child.stderr.take();
     let (tx, rx) = std::sync::mpsc::channel();
     thread::spawn(move || {
         let mut bytes = Vec::new();
-        let mut pipe = stdout.take(16777217);
-        let result = pipe.read_to_end(&mut bytes).map(|_| bytes);
+        let mut pipe = stdout;
+        let result = (&mut pipe)
+            .take(16777217)
+            .read_to_end(&mut bytes)
+            .and_then(|_| {
+                std::io::copy(&mut pipe, &mut std::io::sink())?;
+                Ok(bytes)
+            });
         let _ = tx.send(result);
     });
     let (err_tx, err_rx) = std::sync::mpsc::channel();
     thread::spawn(move || {
         let mut bytes = Vec::new();
-        if let Some(pipe) = stderr {
-            let _ = pipe.take(MAX_STDERR_BYTES).read_to_end(&mut bytes);
+        if let Some(mut pipe) = stderr {
+            let mut buf = [0; 4096];
+            while let Ok(n) = pipe.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                bytes.extend_from_slice(&buf[..n]);
+                bytes.drain(..bytes.len().saturating_sub(MAX_STDERR_BYTES as usize));
+            }
         }
         let _ = err_tx.send(bytes);
     });
     let start = Instant::now();
-    let timeout = Duration::from_millis(op["timeout_ms"].as_u64().unwrap_or(30000));
+    let timeout = opts.timeout(op);
     let status = loop {
         if let Some(status) = child.try_wait().map_err(|_| failure("wait failed"))? {
             break status;
@@ -177,18 +231,35 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
         } else {
             format!("backend exited with {status}: {tail}")
         };
-        let mut err = failure_code("BACKEND_FAILED", &msg);
+        let mut err = match (script, status.code()) {
+            (true, Some(2)) => usage("ADAPTER_USAGE", &msg),
+            (true, Some(3)) => invalid_code("ADAPTER_INPUT", &msg),
+            (true, Some(4)) => auth_err("ADAPTER_AUTH", &msg),
+            (true, Some(5)) => transient_err("ADAPTER_TRANSIENT", &msg),
+            (true, Some(6)) => not_found_err("ADAPTER_NOT_FOUND", &msg),
+            _ => failure_code("BACKEND_FAILED", &msg),
+        };
         if !tail.is_empty() {
             err = err.with_details(json!({ "stderr_tail": tail }));
         }
         return Err(err);
+    }
+    if input.is_some_and(|t| t.is_finished() && !matches!(t.join(), Ok(Ok(())))) {
+        return Err(failure_code(
+            "ADAPTER_STDIN_FAILED",
+            "adapter closed input early",
+        ));
     }
     let bytes = rx
         .recv_timeout(timeout.saturating_sub(start.elapsed()))
         .map_err(|_| transient_err("STDOUT_TIMEOUT", "stdout timeout"))?
         .map_err(|_| failure("stdout read failed"))?;
     if bytes.len() > 16777216 {
-        return Err(failure_code("OUTPUT_TOO_LARGE", "output exceeds 16 MiB"));
+        return Err(
+            failure_code("OUTPUT_TOO_LARGE", "output exceeds 16 MiB").with_hint(
+                "Page at source or use --native with the original program output options.",
+            ),
+        );
     }
     let s = String::from_utf8(bytes).map_err(|_| failure("expected UTF-8 output"))?;
     let mut result = if data["backend"] == "blender" {

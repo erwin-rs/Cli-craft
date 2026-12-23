@@ -41,7 +41,7 @@ use cli_craft::preview::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const BARE_HELP: &str = "\
-cli-craft 0.3.0 — Generate standalone Rust CLIs for APIs, MCP and software
+cli-craft 0.4.0 — Generate standalone Rust CLIs for APIs, MCP and software
 
 Usage: cli-craft [OPTIONS] <COMMAND>
 

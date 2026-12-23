@@ -88,7 +88,7 @@ pub(super) fn run_with_timeout(
                     if n == 0 {
                         break;
                     }
-                    let rem = limit.saturating_sub(out.len());
+                    let rem = (limit + 1).saturating_sub(out.len());
                     if rem > 0 {
                         out.extend_from_slice(&buf[..n.min(rem)]);
                     }
@@ -129,8 +129,16 @@ pub(super) fn run_with_timeout(
     } else {
         Duration::from_secs(2)
     };
-    let stdout = out_rx.recv_timeout(drain_wait).unwrap_or_default();
-    let stderr = err_rx.recv_timeout(drain_wait).unwrap_or_default();
+    let drain = |rx: mpsc::Receiver<Vec<u8>>| {
+        if timed_out {
+            Ok(Vec::new())
+        } else {
+            rx.recv_timeout(drain_wait)
+                .context("incomplete capture, backend left streams open")
+        }
+    };
+    let stdout = drain(out_rx)?;
+    let stderr = drain(err_rx)?;
 
     Ok(CommandCapture {
         status,
@@ -147,6 +155,7 @@ pub enum Kind {
     App,
     Cli,
     Repo,
+    Update,
 }
 
 #[derive(Args, Debug)]
@@ -171,6 +180,15 @@ pub struct Generate {
     /// Trusted executable. Probes --help.
     #[arg(long)]
     cli: Option<String>,
+    /// Refresh a trusted embedded contract in a new project. Review local source changes separately.
+    #[arg(long, requires="output", conflicts_with_all=["install","adapter","script"])]
+    update: Option<String>,
+    /// Map an OpenAPI header or scheme to an environment variable NAME (repeatable)
+    #[arg(long, alias = "header-env", value_name = "SCHEME=ENV")]
+    credential_env: Vec<String>,
+    /// Exempt one reviewed read-only OpenAPI POST path from confirmation
+    #[arg(long, value_name = "PATH")]
+    read_only_post: Vec<String>,
     /// Output package and command name
     #[arg(long)]
     name: Option<String>,
@@ -263,6 +281,7 @@ pub fn run(req: Generate, dry: bool) -> Result<Value, AppError> {
 
 fn generate(req: Generate, dry: bool) -> Result<Value> {
     let inputs = [
+        (Kind::Update, req.update.as_ref()),
         (Kind::Repo, req.target.as_ref()),
         (Kind::Openapi, req.openapi.as_ref()),
         (Kind::Mcp, req.mcp.as_ref()),
@@ -289,29 +308,47 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         .and_then(|s| s.to_str())
         .unwrap_or("tool")
         .to_kebab_case();
-    let name = req.name.clone().unwrap_or_else(|| format!("{stem}-cli"));
+    ensure!(
+        kind != Kind::Update || req.update.is_some(),
+        "use --update PROJECT --output NEW_DIR"
+    );
+    let name = req.name.clone().unwrap_or_else(|| {
+        if kind == Kind::Update {
+            stem.clone()
+        } else {
+            format!("{stem}-cli")
+        }
+    });
     ensure!(
         valid_name(&name),
         "invalid executable name, use lowercase ASCII letters, digits and hyphens starting with a letter"
     );
     let output = match &req.output {
         Some(path) => path.clone(),
-        None => PathBuf::from(std::env::var_os("HOME").context("set HOME or --output")?)
-            .join("cli-projects")
-            .join(&name),
+        None => PathBuf::from(
+            std::env::var_os("HOME")
+                .or_else(|| std::env::var_os("USERPROFILE"))
+                .context("set HOME or --output")?,
+        )
+        .join("cli-projects")
+        .join(&name),
     };
     ensure!(
         !output.try_exists()? && !output.is_symlink(),
-        "project already exists: {}",
+        "project already exists: {}. Use --update PROJECT --output NEW_DIR for a staged refresh",
         output.display()
     );
     let bin = if req.install {
         let dir = match &req.bin_dir {
             Some(d) => d.clone(),
-            None => PathBuf::from(std::env::var_os("HOME").context("set HOME or --bin-dir")?)
-                .join(".local/bin"),
+            None => PathBuf::from(
+                std::env::var_os("HOME")
+                    .or_else(|| std::env::var_os("USERPROFILE"))
+                    .context("set HOME or --bin-dir")?,
+            )
+            .join(".local/bin"),
         };
-        let dest = dir.join(&name);
+        let dest = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
         ensure!(
             !dest.try_exists()? && !dest.is_symlink(),
             "executable already exists: {}",
@@ -321,8 +358,7 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
     } else {
         None
     };
-    let mut result =
-        json!({"name":name,"project":output,"executable":bin,"dry_run":dry,"checked":false});
+    let mut result = json!({"name":name,"project":output,"executable":bin,"dry_run":dry,"offline_checks":false,"checked":false});
     if dry {
         result["planned_actions"] = json!([{"op":"discover"},{"op":"generate","path":output}]);
         if req.check || req.install || req.verify {
@@ -349,6 +385,23 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         discover::app(document(path)?)?
     } else {
         match kind {
+            Kind::Update => {
+                let old = document(&Path::new(source).join("commands.json"))?;
+                ensure!(
+                    matches!(
+                        old["backend"].as_str(),
+                        Some("cli" | "app" | "blender" | "script" | "mcp")
+                    ),
+                    "refresh HTTP clients from their original OpenAPI document to retain security requirements"
+                );
+                result["review_required"] = json!([
+                    "local source edits",
+                    "custom adapters",
+                    "coverage and checks",
+                    "backend drift"
+                ]);
+                old
+            }
             Kind::Openapi => openapi::compile(&document(Path::new(source))?)?,
             Kind::Mcp => discover::mcp(source)?,
             Kind::Cli => discover::cli(source)?,
@@ -364,7 +417,52 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             Kind::Repo => discover::repository(source)?,
         }
     };
-    let script = if let Some(path) = &req.script {
+    for path in &req.read_only_post {
+        let op = catalog["commands"]
+            .as_array_mut()
+            .context("missing commands")?
+            .iter_mut()
+            .find(|op| op["method"] == "POST" && op["path"] == *path)
+            .context("unknown read-only POST path")?;
+        op["destructive"] = json!(false);
+        op["annotations"] = json!({"readOnlyHint":true});
+    }
+    for mapping in &req.credential_env {
+        let (key, var) = mapping.split_once('=').context("expected SCHEME=ENV")?;
+        ensure!(
+            !key.is_empty()
+                && var.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && var.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'),
+            "expected environment variable name"
+        );
+        let mut found = false;
+        for op in catalog["commands"]
+            .as_array_mut()
+            .context("missing commands")?
+        {
+            if let Some(groups) = op.get_mut("security").and_then(Value::as_array_mut) {
+                for auth in groups.iter_mut().filter_map(Value::as_array_mut).flatten() {
+                    if auth["scheme"] == key
+                        || (auth["in"] == "header"
+                            && auth["name"]
+                                .as_str()
+                                .is_some_and(|s| s.eq_ignore_ascii_case(key)))
+                    {
+                        ensure!(auth.get("env").is_none(), "duplicate credential mapping");
+                        auth["env"] = json!(var);
+                        found = true;
+                    }
+                }
+            }
+        }
+        ensure!(found, "unknown authentication scheme or header");
+    }
+    catalog["generator_version"] = json!(env!("CARGO_PKG_VERSION"));
+    let script = if kind == Kind::Update && catalog["backend"] == "script" {
+        Some(String::from_utf8(read(
+            &Path::new(source).join("src/adapter.txt"),
+        )?)?)
+    } else if let Some(path) = &req.script {
         ensure!(
             catalog["backend"] == "app",
             "--script requires a local app manifest"
@@ -438,6 +536,11 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
                         | "page-size"
                         | "offset"
                         | "yes"
+                        | "native"
+                        | "deadline-ms"
+                        | "items-path"
+                        | "credential-env"
+                        | "result-file"
                 ) {
                     flag = format!("arg-{flag}");
                 }
@@ -461,11 +564,20 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             .filter(|r| r["status"] == "gap")
             .count()
     );
+    result["gap_details"] = json!(
+        report["capabilities"]
+            .as_array()
+            .context("coverage")?
+            .iter()
+            .filter(|r| r["status"] == "gap")
+            .collect::<Vec<_>>()
+    );
     result["verified"] = json!(0);
     emit::publish(&output, &name, &catalog, script, &report)?;
     if req.check || req.install || req.verify {
         let artifact = emit::build(&output, &name)
             .with_context(|| format!("project saved in {}", output.display()))?;
+        result["offline_checks"] = json!(true);
         result["checked"] = json!(true);
         if req.verify {
             result["verified"] = json!(coverage::verify(

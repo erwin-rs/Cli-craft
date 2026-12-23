@@ -4,6 +4,8 @@ Build an independent Rust CLI for an API, MCP server or application. Each tool h
 
 [Interactive examples](https://erwin-rs.github.io/Cli-craft/) · [Generation guide](guides/generation.md) · [Agent workflow](guides/agent-workflow.md) · [Guía en español](guides/01-empezar-desde-cero.md) · [Command reference](SKILL.md)
 
+CLI Craft 0.4 is a build-time SDK. Prefer an existing domain CLI first. [Authentication, reliable output and staged updates](guides/generation.md#native-and-agent-workflows-in-04) cover the agent workflow.
+
 ## Build your first tool
 
 On Linux, use stable Rust (1.89+), a C compiler and Git. CMake and GNU coreutils are not required (`ring` TLS and native Rust timeouts are built in). Cargo fetches dependencies on the first build and reuses a shared target cache under `$XDG_CACHE_HOME/cli-craft/target`. Run from a trusted working directory.
@@ -18,7 +20,7 @@ petstore pets list --limit 3 --dry-run
 ```
 
 ```json
-{"dry_run":true,"command":"pets list","backend":"openapi","params":{"limit":3},"method":"GET","path":"/pets","planned_actions":[{"op":"openapi","command":"pets list","method":"GET","path":"/pets"}]}
+{"dry_run":true,"command":"pets list","backend":"openapi","params":{"limit":3},"method":"GET","path":"/pets","requires_confirmation":false,"native":false,"planned_actions":[{"op":"openapi","command":"pets list","method":"GET","path":"/pets"}]}
 ```
 
 The sample URL is a placeholder. Use a test service with `--base-url` for live requests. The client rejects invalid arguments such as `--limit hello` locally.
@@ -91,3 +93,7 @@ CLI Craft does not automatically infer every feature of an arbitrary site, binar
 Existing `mcp`, `openapi`, `app`, `matrix`, `audit` and `preview` commands remain available. Generated tools emit JSON or `--format ndjson`, RFC 9457 JSON errors with semantic exit codes, `--fields`, `--page-size` and progressive `--max-bytes` truncation, and pass `cli-craft audit run` at Gold (8/8 gates). Token cost depends on the model and workload.
 
 [Testing](tests/TEST.md) · [Security and trust boundaries](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+
+### Installing an SDK artifact
+
+The native CI matrix prepares OS-specific artifacts. On Linux or macOS, extract a trusted matching build, check the provenance and run `sh install-local.sh` from its directory. The installer checks the bundled SHA-256 and refuses to overwrite an existing executable. Pass an absolute bin directory for side-by-side testing. On Windows verify `cli-craft.exe` against SHA256SUMS before placing it on PATH. Source generation and compilation remain separate steps. The installed client does not need the builder, compiler or a shared Cli-craft runtime.

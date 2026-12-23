@@ -122,6 +122,75 @@ fn resolve_server_url(op: &Value, item: &Value, doc: &Value) -> Result<String> {
     Ok(base)
 }
 
+// Each outer entry is an alternative. All schemes in a group are required together.
+fn security(doc: &Value, op: &Value, locations: &Value) -> Result<Value> {
+    let Some(raw) = op.get("security").or_else(|| doc.get("security")) else {
+        return Ok(json!([]));
+    };
+    let mut alternatives = vec![];
+    for requirement in raw.as_array().context("invalid security requirements")? {
+        let mut group = vec![];
+        let mut destinations = BTreeSet::new();
+        for (scheme, scopes) in requirement.as_object().context("invalid security group")? {
+            ensure!(
+                scopes.as_array().is_some_and(Vec::is_empty),
+                "unsupported scopes for {scheme}"
+            );
+            let def = reference(doc, &doc["components"]["securitySchemes"][scheme])?;
+            let (kind, location, name) = match def["type"].as_str() {
+                Some("apiKey") => {
+                    let name = def["name"].as_str().context("missing apiKey name")?;
+                    let location = def["in"].as_str().context("missing apiKey location")?;
+                    ensure!(
+                        matches!(location, "header" | "query")
+                            && !name.is_empty()
+                            && name
+                                .bytes()
+                                .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b)),
+                        "unsupported apiKey name or location for {scheme}"
+                    );
+                    ensure!(
+                        location != "header"
+                            || !matches!(
+                                name.to_ascii_lowercase().as_str(),
+                                "host"
+                                    | "connection"
+                                    | "transfer-encoding"
+                                    | "content-length"
+                                    | "proxy-authorization"
+                            ),
+                        "reserved authentication header"
+                    );
+                    ("apiKey", location, name)
+                }
+                Some("http") => match def["scheme"]
+                    .as_str()
+                    .unwrap_or("")
+                    .to_ascii_lowercase()
+                    .as_str()
+                {
+                    "bearer" => ("bearer", "header", "Authorization"),
+                    "basic" => ("basic", "header", "Authorization"),
+                    _ => bail!("unsupported HTTP authentication for {scheme}"),
+                },
+                _ => bail!("missing or unsupported security scheme {scheme}"),
+            };
+            ensure!(
+                destinations.insert((location, name.to_ascii_lowercase()))
+                    && !locations
+                        .as_object()
+                        .unwrap()
+                        .iter()
+                        .any(|(key, loc)| loc == location && key.eq_ignore_ascii_case(name)),
+                "conflicting credential destination for {scheme}"
+            );
+            group.push(json!({"scheme":scheme,"kind":kind,"in":location,"name":name}));
+        }
+        alternatives.push(group);
+    }
+    Ok(json!(alternatives))
+}
+
 fn compile_operation(
     doc: &Value,
     path: &str,
@@ -227,6 +296,7 @@ fn compile_operation(
         }
     }
     let base = resolve_server_url(op, item, doc)?;
+    let auth = security(doc, op, &locations)?;
     names.insert(cmd.clone());
     Ok(json!({
         "command": cmd,
@@ -236,7 +306,8 @@ fn compile_operation(
         "path": path,
         "base": base,
         "locations": locations,
-        "destructive": method == "delete",
+        "security": auth,
+        "destructive": matches!(method,"post"|"put"|"patch"|"delete"),
         "input_schema": {
             "type": "object",
             "properties": props,
@@ -279,7 +350,7 @@ fn command(path: &str, method: &str, id: &str) -> String {
 pub(super) fn compile(doc: &Value) -> Result<Value> {
     ensure!(
         doc["openapi"].as_str().is_some_and(|s| s.starts_with("3.")),
-        "expected OpenAPI 3.x"
+        "expected OpenAPI 3.x. For Swagger 2.0 convert locally with swagger2openapi input.json -o openapi.json and review servers and security before generation"
     );
     let mut commands = vec![];
     let mut unsupported = vec![];
@@ -311,10 +382,7 @@ pub(super) fn compile(doc: &Value) -> Result<Value> {
         }
     }
     if commands.is_empty() && !unsupported.is_empty() {
-        let first_reason = unsupported[0]["reason"]
-            .as_str()
-            .unwrap_or("no supported operations");
-        bail!("{first_reason}");
+        bail!("no supported operations: {}", json!(unsupported));
     }
     let mut out = json!({"backend":"openapi","commands":commands});
     if !unsupported.is_empty() {

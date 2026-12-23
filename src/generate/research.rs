@@ -486,6 +486,10 @@ fn investigate(req: Research, dry: bool) -> Result<Value> {
             result.status.success(),
             "REA {sub} failed, check provider availability and target type"
         );
+        ensure!(
+            result.stdout.len() <= 16 * 1024 * 1024,
+            "incomplete REA evidence exceeds 16 MiB, split the artifact"
+        );
         let evidence: Value =
             serde_json::from_slice(&result.stdout).context("invalid REA response")?;
         ensure!(

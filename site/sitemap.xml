@@ -3,7 +3,7 @@
         xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://erwin-rs.github.io/Cli-craft/</loc>
-    <lastmod>2026-12-17</lastmod>
+    <lastmod>2026-12-22</lastmod>
     <image:image>
       <image:loc>https://erwin-rs.github.io/Cli-craft/images/relay.webp</image:loc>
     </image:image>
@@ -16,6 +16,6 @@
   </url>
   <url>
     <loc>https://erwin-rs.github.io/Cli-craft/get-started.md</loc>
-    <lastmod>2026-12-17</lastmod>
+    <lastmod>2026-12-22</lastmod>
   </url>
 </urlset>

@@ -226,6 +226,7 @@ dependencies = [
 name = "craft-output-placeholder"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "clap",
  "jsonschema",
  "rustls",

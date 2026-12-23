@@ -44,9 +44,7 @@ pub(super) fn plan(doc: &Value, file: Option<&Path>) -> Result<Value> {
             rows.push(json!({"id":op["command"],"command":op["command"],"status":"mapped"}));
         }
     }
-    if file.is_none()
-        && let Some(unsupported) = doc["unsupported_operations"].as_array()
-    {
+    if let Some(unsupported) = doc["unsupported_operations"].as_array() {
         for item in unsupported {
             let id = item["id"].as_str().unwrap_or("unsupported");
             if seen.insert(id.to_string()) {
@@ -121,7 +119,16 @@ pub(super) fn verify(
         if let Some(key) = check["auth_env"].as_str() {
             action.arg("--auth-env").arg(key);
         }
-        let result = action.output()?;
+        let result = run_with_timeout(
+            &mut action,
+            Duration::from_secs(3605),
+            16 * 1024 * 1024,
+            4096,
+        )?;
+        ensure!(
+            !result.timed_out && result.stdout.len() <= 16 * 1024 * 1024,
+            "incomplete verification output"
+        );
         if result.status.success()
             && serde_json::from_slice::<Value>(&result.stdout)
                 .is_ok_and(|v| matches_expected(&v, expect))

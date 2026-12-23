@@ -44,6 +44,8 @@ jobs:
           ./target/release/cli-craft audit run --bin ./target/release/cli-craft --runs 5 --json
 
       - name: Generate, verify, install and isolate standalone clients
+        run: python3 tests/agent_contract.py ./target/release/cli-craft
+      - name: Standalone client matrix
         run: python3 tests/standalone.py ./target/release/cli-craft
         timeout-minutes: 25
 
@@ -76,3 +78,31 @@ jobs:
 
       - name: Run Go tests with race detector
         run: go test -race ./...
+
+  native-build:
+    name: Native SDK build and checksums
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --locked --release
+      - name: Generate and test an independent client
+        shell: bash
+        run: |
+          exe=cli-craft
+          if [[ "$RUNNER_OS" == Windows ]]; then exe=cli-craft.exe; fi
+          target/release/"$exe" generate --openapi examples/petstore.json --output demo --name example-client --check
+          mkdir dist
+          cp target/release/"$exe" dist/
+          if [[ "$RUNNER_OS" != Windows ]]; then cp scripts/install-local.sh dist/; fi
+          cd dist
+          if command -v sha256sum >/dev/null; then sha256sum "$exe" > SHA256SUMS; else shasum -a 256 "$exe" > SHA256SUMS; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cli-craft-${{ runner.os }}-${{ runner.arch }}
+          path: dist/

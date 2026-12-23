@@ -1,4 +1,4 @@
-# Install Cli-craft 0.3 and verify an independent client
+# Install Cli-craft 0.4 and verify an independent client
 
 Use this guide on Linux with a stable Rust toolchain (1.89+), a C compiler and Git. CMake and GNU coreutils are not required (`ring` TLS and native Rust timeouts are built in). Run commands on the user's machine when installing locally. A hosted sandbox only installs into that sandbox.
 
@@ -13,7 +13,7 @@ cc --version
 command -v cli-craft && cli-craft --version
 ```
 
-If version 0.3.0 is installed, use it. Respect existing worktrees and custom installations. Clone into a fresh directory if you need the source or the examples.
+If version 0.4.0 is installed, use it. Respect existing worktrees and custom installations. Clone into a fresh directory if you need the source or the examples.
 
 ```sh
 git clone --depth 1 https://github.com/erwin-rs/Cli-craft.git

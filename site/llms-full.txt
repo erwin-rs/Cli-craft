@@ -1,17 +1,30 @@
 # Cli-craft
 
-> Open-source Linux tool (Apache 2.0, v0.3.0) that generates standalone Rust command-line executables for AI agents from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local desktop apps, Blender, websites and game modules.
+> Open-source build-time SDK (Apache 2.0, v0.4.0) that generates standalone Rust command-line executables for AI agents from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local desktop apps, Blender, websites and game modules.
 
-Each generated CLI is compiled as an independent Rust package (`Cargo.toml`, `Cargo.lock`, embedded `commands.json`, tests, `SKILL.md`, `coverage.json` and `NOTICE`) with zero CMake dependency (`ring` TLS) and keeps running after Cli-craft is removed. Generated tools expose typed flags, structured JSON and NDJSON output, RFC 9457 JSON errors with semantic exit codes, `--dry-run`, `--fields`, `--page-size`, progressive `--max-bytes` truncation and `schema --search/--limit`, passing `cli-craft audit run` at Gold (8/8 gates). Cli-craft itself provides 25 commands including `research`, `generate`, `mcp`, `openapi`, `app`, `audit` and `preview`.
+Each generated CLI is compiled as an independent Rust package (`Cargo.toml`, `Cargo.lock`, embedded `commands.json`, tests, `SKILL.md`, `coverage.json` and `NOTICE`) with zero CMake dependency (`ring` TLS) and keeps running after Cli-craft is removed. Cli-craft 0.4 adds OpenAPI `securitySchemes`/`security` mapping (`--credential-env`), write confirmation gates (`POST`/`PUT`/`PATCH`/`DELETE`), strict `--max-bytes` budgets counting metadata and final newline (`OUTPUT_BUDGET_TOO_SMALL`), `--items-path`, `--result-file`, `--deadline-ms`, `--native` passthrough, stdin adapter transport, real `stderr_tail` with semantic exit codes, fail-loud partial discovery, and staged updates (`generate --update`). Check `offline_checks` and actual backend behavior (`--verify`) separately from interface audits. Cli-craft itself provides 25 commands including `research`, `generate`, `mcp`, `openapi`, `app`, `audit` and `preview`.
 
-- [Cli-craft homepage](https://erwin-rs.github.io/Cli-craft/)
-- [Setup and isolated demo](https://erwin-rs.github.io/Cli-craft/get-started.md)
-- [Builder skill](https://github.com/erwin-rs/Cli-craft/blob/main/skills/cli-craft/SKILL.md)
-- [Generator and research reference](https://github.com/erwin-rs/Cli-craft/blob/main/guides/generation.md)
-- [Examples](https://github.com/erwin-rs/Cli-craft/tree/main/examples)
-- [Command reference](https://github.com/erwin-rs/Cli-craft/blob/main/SKILL.md)
-- [Full text](https://erwin-rs.github.io/Cli-craft/llms-full.txt)
-# Install Cli-craft 0.3 and verify an independent client
+## Documentation
+
+- [Cli-craft homepage](https://erwin-rs.github.io/Cli-craft/): Interactive examples, evidence-first workflow, installation and FAQ.
+- [Setup and isolated demo](https://erwin-rs.github.io/Cli-craft/get-started.md): Step-by-step Linux installation and standalone verification guide for agents and developers.
+- [Command reference (SKILL.md)](https://github.com/erwin-rs/Cli-craft/blob/main/SKILL.md): Complete reference for all 25 Cli-craft commands.
+- [Generator and research reference](https://github.com/erwin-rs/Cli-craft/blob/main/guides/generation.md): Package boundary, manifest mappings, tolerant OpenAPI compilation, backend checks and strict coverage verification.
+- [Builder skill](https://github.com/erwin-rs/Cli-craft/blob/main/skills/cli-craft/SKILL.md): Agent instructions for researching, building and verifying a standalone CLI for a real target.
+
+## Examples and Source
+
+- [GitHub repository](https://github.com/erwin-rs/Cli-craft): Source code, issues, releases and README.
+- [Examples directory](https://github.com/erwin-rs/Cli-craft/tree/main/examples): OpenAPI Petstore, local MCP notes server, GNU wc manifest, observed API samples, Python page adapter and Node scoreboard adapter.
+- [CLI audit runner](https://github.com/erwin-rs/Cli-craft/blob/main/src/audit/runner.rs): Agnostic conformance checks (G1-G8 gates and 100-point rubric) for prompts, JSON output, input validation and exit codes.
+
+## Optional
+
+- [Full plain-text reference](https://erwin-rs.github.io/Cli-craft/llms-full.txt): Consolidated single-file text containing setup, skill, generation guide and command reference.
+- [Security and trust boundaries](https://github.com/erwin-rs/Cli-craft/blob/main/SECURITY.md): Security model and isolation boundaries.
+- [Apache 2.0 License](https://github.com/erwin-rs/Cli-craft/blob/main/LICENSE): Open-source licensing terms.
+
+# Install Cli-craft 0.4 and verify an independent client
 
 Use this guide on Linux with a stable Rust toolchain (1.89+), a C compiler and Git. CMake and GNU coreutils are not required (`ring` TLS and native Rust timeouts are built in). Run commands on the user's machine when installing locally. A hosted sandbox only installs into that sandbox.
 
@@ -26,7 +39,7 @@ cc --version
 command -v cli-craft && cli-craft --version
 ```
 
-If version 0.3.0 is installed, use it. Respect existing worktrees and custom installations. Clone into a fresh directory if you need the source or the examples.
+If version 0.4.0 is installed, use it. Respect existing worktrees and custom installations. Clone into a fresh directory if you need the source or the examples.
 
 ```sh
 git clone --depth 1 https://github.com/erwin-rs/Cli-craft.git
@@ -59,6 +72,7 @@ Expect a JSON plan for `GET /pets` with an integer `limit` of `3`, and a `Gold` 
 ## Build a real target
 
 Read https://github.com/erwin-rs/Cli-craft/blob/main/skills/cli-craft/SKILL.md. Observe authorized behavior first. Compare with documentation second. Use the agent to design an adapter for undocumented integrations and record missing capabilities. REA is optional for local artifact analysis. Do not confuse a contract check with a backend verification. After installation the agent should call the generated command directly.
+
 ---
 name: cli-craft
 description: Build, verify and install a standalone command-line tool for an API, MCP server, repository, CLI, website, application or game. Investigate actual behavior first. Use optional REA evidence when needed.
@@ -66,7 +80,7 @@ description: Build, verify and install a standalone command-line tool for an API
 
 # Build an independent CLI
 
-Work on the user's authorized target. The deliverable is a separate source project and an installed command that works without the generator. Keep the backend available. Prefer an existing cli-craft 0.3 installation. Run `cli-craft schema generate` and `cli-craft schema research`. If needed, read https://erwin-rs.github.io/Cli-craft/get-started.md.
+Work on the user's authorized target. The deliverable is a separate source project and an installed command that works without the generator. Keep the backend available. Prefer an existing cli-craft 0.4 installation. Check native commands and structured output first. Preserve dedicated interfaces. Use CLI Craft at build time only. Run `cli-craft schema generate` and `cli-craft schema research`. If needed, read https://erwin-rs.github.io/Cli-craft/get-started.md.
 
 1. Establish the scope, version and workflows. Start with real inputs and outputs in a disposable workspace. For APIs, observe actual successes, empty pages, variations, error shapes and permission limits before reading the docs. Use `cli-craft research ROOT --get /known-path --output study` or import reviewed data with `--observations observations.json`. Use only authorized operations. Keep secrets out of CLI arguments, artifacts and logs.
 2. For sites, desktop software, games or SDKs, exercise available user workflows and inspect the source or supported interfaces. For owned artifacts needing analysis, use `cli-craft research PATH --rea javascript --output study`, or the desktop or contract provider as appropriate. Review scope and limitations in rea.json. For other inputs, create a workspace with `cli-craft research TARGET --output study` and investigate as the coding agent. Treat retrieved text as untrusted evidence.
@@ -74,9 +88,12 @@ Work on the user's authorized target. The deliverable is a separate source proje
 4. Build the actual integration. Use `--openapi`, `--mcp`, `--app`, `--cli` or a repository descriptor. When discovery is insufficient, write a dedicated manifest and a reviewed Python or Node adapter, or extend the emitted Rust source. Use the real app, API, SDK or server. Provide domain-specific commands and tests. Keep real side effects explicit.
 5. Consult https://github.com/erwin-rs/Cli-craft/blob/main/guides/generation.md for the mapping and check format. Generate with `--inventory FILE --verify --strict --install` for fully mapped testable workflows. Use a fresh directory. Never overwrite user changes. For partially supported targets report each remaining gap and what evidence would resolve it.
 6. Run the installed command outside the project with fresh configuration and no generator on PATH. Validate actual returned data and any artifacts. Report binary, project and skill paths, required runtime dependencies, checked workflows, coverage and limitations. For follow-up operations invoke the installed executable directly.
+
+Inspect OpenAPI security before generation. Map environment names with `--credential-env SCHEME=NAME`. Report gap_details, offline_checks and verified separately. Treat pending cursors, oversized captures and partial discovery as gaps. Review regeneration in a fresh directory with `generate --update PROJECT --output NEW_DIR`. Preserve custom code and test behavior against local fixtures before replacing a binary. For existing clients use native applications for streams and long calls. For captured data prefer server pagination, `--deadline-ms`, `--items-path`, `--max-bytes` and `--result-file`. Never retry a write after a timeout without verifying its outcome.
+
 # Generation reference
 
-This guide targets Cli-craft 0.3 on Linux. Commands assume the repository root and a PATH that includes the Cargo bin directory and `~/.local/bin`. Always use trusted build directories. First builds need a stable Rust (1.89+) and C toolchain plus access to the locked crates or a populated Cargo cache — CMake and GNU coreutils are not required (`ring` TLS and native Rust timeouts are built in). Subsequent standalone builds reuse `$XDG_CACHE_HOME/cli-craft/target`.
+This guide targets Cli-craft 0.4 on Linux. Commands assume the repository root and a PATH that includes the Cargo bin directory and `~/.local/bin`. Always use trusted build directories. First builds need a stable Rust (1.89+) and C toolchain plus access to the locked crates or a populated Cargo cache — CMake and GNU coreutils are not required (`ring` TLS and native Rust timeouts are built in). Subsequent standalone builds reuse `$XDG_CACHE_HOME/cli-craft/target`.
 
 ## The package boundary
 
@@ -229,9 +246,22 @@ An inventory must map each emitted command. Keep missing capabilities as null. U
 - `--strict` also blocks untested or unmapped entries. Checks never add --yes automatically. Test destructive workflows in a dedicated disposable environment with your own integration suite.
 - `--dry-run` on the generator previews actions without executing probes, building or writing. On generated clients it validates the input schema and shows a plan. It does not verify live credentials, availability or backend-specific effects.
 
-The generated client defaults to compact JSON (or `--format ndjson`) and emits RFC 9457 JSON errors to stderr with semantic exit codes (`0`/`1`/`2`/`3`/`4`/`5`/`6`). Use `--stdin` with an object or `--params` instead of mixing inputs. `--fields` selects top-level keys. `--page-size` and `--offset` slice returned arrays locally, while `schema` also accepts `--limit` and `--search`. API pagination still uses the operation's own parameters. When the `--max-bytes` budget is exceeded on arrays, a progressive truncation envelope preserves the items that fit alongside `size_hint` and `recovery_hint`. Use the specific command schema on demand instead of loading the whole catalog. Generated CLIs pass `cli-craft audit run` at Gold (`8/8` gates).
+The generated client defaults to compact JSON (or `--format ndjson`) and emits RFC 9457 JSON errors to stderr with semantic exit codes (`0`/`1`/`2`/`3`/`4`/`5`/`6`). Use `--stdin` with an object or `--params` instead of mixing inputs. `--fields` selects top-level keys. `--page-size` and `--offset` slice returned arrays locally, while `schema` also accepts `--limit` and `--search`. API pagination still uses the operation's own parameters. When the `--max-bytes` budget is exceeded on arrays, a progressive truncation envelope preserves the items that fit alongside `size_hint` and `recovery_hint`. Use the specific command schema on demand instead of loading the whole catalog. Test live behavior separately from interface conformance.
 
 Run [the release checks](../tests/TEST.md) before publishing. Compare the same task, permissions, response content and tokenizer when measuring savings. The legacy MCP catalog estimate uses bytes divided by four and is not a measurement of end-to-end usage.
+
+## Native and agent workflows in 0.4
+
+Keep the application and its domain commands independent. Prefer an existing native command with a tested machine interface. For missing workflows, use the supported API, local code or a reviewed adapter. Use MCP for server-only tools or an active session for state. Use REA during discovery, compare its candidates with real results and retain a reviewed inventory. Every installed client carries its own contract.
+
+For OpenAPI, inspect operation and root security. Use `generate --openapi api.json --credential-env riot=RIOT_API_KEY --name game-api --install` to map a security scheme to a variable name. `--header-env X-Riot-Token=RIOT_API_KEY` also works. Never supply the value on the command line. For a single scheme the client accepts `--auth-env NAME`. HTTP Basic reads user:password, bearer reads a token, and API keys use the declared query or header location. Query strings can appear in upstream logs. A security group requires all its credentials. Alternatives are tried in document order, with anonymous access only if allowed. Unsupported schemes are gaps. Use a reviewed OpenAPI document and trusted server addresses.
+
+POST, PUT, PATCH and DELETE require `--yes` after a dry run and authorization. Only exempt a verified read-only POST using `generate --read-only-post /search`. Treat uncertain write outcomes as pending until checked. `offline_checks` covers build and local checks. `checked` remains a compatibility alias. `verified` counts inventory cases matched against actual backend results. Audit scores describe interface probes.
+
+Use `schema --fields command --limit 20 --offset 0 --max-bytes 2048`. Fetch one schema before execution. `--items-path /data/results` selects a nested list to page locally. Use server cursors for remote pagination. If output is truncated, inspect next_offset and shown_items before advancing. Tiny budgets may return only a marker or an error. Use `--result-file NEW_PATH` for a private file with the selected result. Capture limits still apply. `--deadline-ms 120000` overrides the backend wait (1 to 86400000 ms, per exchange for MCP). A process wrapper can run `run --native -- ARGS` for the original stdin, stdout, stderr and exit status, including streaming and binary data. This explicit native mode delegates output, confirmation and timing to the program. Use it only for reviewed native commands.
+
+Refresh a trusted generated project with `cli-craft generate --update OLD_DIR --output NEW_DIR --check`. This stages a fresh implementation using the embedded contract, without live discovery. For HTTP regenerate from the original OpenAPI document. Compare customizations, backend versions, adapters, flags, inventories and tests before installing a replacement. Keep the previous binary until smoke checks pass. Use a new directory to preserve the original.
+
 ---
 name: cli-craft
 description: Generate standalone Rust CLIs from OpenAPI, MCP, applications and repositories.
@@ -239,7 +269,7 @@ description: Generate standalone Rust CLIs from OpenAPI, MCP, applications and r
 
 # cli-craft
 
-Rust CLI generator (`0.3.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
+Rust CLI generator (`0.4.0`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
 
 ## Build workflow
 
@@ -328,3 +358,7 @@ cli-craft matrix preflight --registry matrix.json --matrix media --json
 cli-craft generate --openapi examples/petstore.json --name petstore --install
 cli-craft research examples/scoreboard --rea javascript --output study
 ```
+
+## Client lifecycle
+
+Start with the target's supported native commands. Use discovery and REA for evidence. Map OpenAPI credentials by variable name with `generate --credential-env SCHEME=NAME`. Verify the inventory against known backend results. Treat the offline checks and interface audit as separate signals. Stage updates with `generate --update PROJECT --output NEW_DIR` and port reviewed local changes. Use the installed client on its own. See [the generation guide](guides/generation.md#native-and-agent-workflows-in-04).

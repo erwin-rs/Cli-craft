@@ -64,7 +64,7 @@ def build(name, *args, **kwargs):
     r = invoke(CRAFT, "generate", *args, "--name", name, "--install", "--output", project,
                "--bin-dir", binaries, "--json", **kwargs)
     if kwargs.get("ok", True):
-        assert r["checked"] and (project / "SKILL.md").exists()
+        assert r["offline_checks"] and r["checked"] and (project / "SKILL.md").exists()
         assert "cli-craft" not in (project / "Cargo.toml").read_text()
     return r
 
@@ -136,7 +136,7 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
     assert run("petstore", "pets", "list", "--limit", "2", "--auth-env", "EXAMPLE_TOKEN",
                "--fields", "id", "--base-url", url) == [{"id": 1}]
     assert seen == [("/pets?limit=2", "Bearer demo-value")]
-    assert run("petstore", "pets", "create", "--stdin", "--base-url", url,
+    assert run("petstore", "pets", "create", "--yes","--stdin", "--base-url", url,
                stdin='{"body":{"name":"Firulais"}}') == {"name": "Firulais"}
 
     # Verify RFC 9457 error envelope & cleartext bearer guard on non-loopback HTTP

@@ -8,6 +8,7 @@ license = "Apache-2.0"
 [workspace]
 
 [dependencies]
+base64 = { version = "0.22", optional = true }
 serde_json = { version = "1", features = ["preserve_order"] }
 jsonschema = { version = "0.33", default-features = false }
 ureq = { version = "3", default-features = false, features = ["json", "gzip", "rustls-no-provider", "rustls-webpki-roots"], optional = true }
@@ -17,7 +18,7 @@ clap = { version = "4", optional = true }
 
 [features]
 default = ["network", "protocol"]
-network = ["dep:ureq", "dep:rustls"]
+network = ["dep:base64", "dep:ureq", "dep:rustls"]
 protocol = ["network", "dep:serde", "dep:clap"]
 
 [profile.release]
