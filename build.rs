@@ -9,7 +9,8 @@ fn main() {
     println!("cargo:rerun-if-changed=templates/native/process.rs");
 
     let template = fs::read_to_string("templates/native/main.rs")
-        .expect("read templates/native/main.rs for cli-craft-runtime");
+        .expect("read templates/native/main.rs for cli-craft-runtime")
+        .replace("\r\n", "\n");
 
     let body = template
         .split("#[cfg(test)]")
