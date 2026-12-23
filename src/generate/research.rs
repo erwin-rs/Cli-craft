@@ -1,6 +1,8 @@
-//! Evidence first. Only successful observed operations enter the HTTP draft.
-//! Documentation is compared afterwards. A discrepancy never changes the draft.
+//! Evidence first. Observe real responses and/or reverse-engineer local apps,
+//! websites, and binaries via REA (https://github.com/morluto/rea), then compare
+//! documentation afterwards. Discrepancies never overwrite observed facts.
 use super::*;
+use crate::env::{REA_REPO_URL, ReaInvocation};
 use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, process::Command, time::Duration};
 
@@ -25,15 +27,60 @@ pub struct Research {
     /// Compare the observed surface against a local OpenAPI description afterwards
     #[arg(long)]
     docs: Option<PathBuf>,
-    /// Run local REA analysis on the supplied artifact
-    #[arg(long, value_enum)]
+    /// Run local REA (https://github.com/morluto/rea) reverse-engineering preset on a local artifact
+    #[arg(long, value_enum, conflicts_with = "rea_cmd")]
     rea: Option<Provider>,
+    /// Run any REA subcommand directly (e.g. inspect-artifact, analyze-javascript-application, inspect-dotnet)
+    #[arg(long, conflicts_with = "rea")]
+    rea_cmd: Option<String>,
+    /// Extra arguments forwarded to REA (repeatable; use with --rea or --rea-cmd)
+    #[arg(long)]
+    rea_arg: Vec<String>,
+    /// Local artifact path for REA when target is an API URL (defaults to target)
+    #[arg(long)]
+    rea_target: Option<PathBuf>,
+    /// Import pre-collected REA JSON evidence captured via REA MCP or `npx -y rea-agents@latest ... --json`
+    #[arg(long)]
+    rea_evidence: Option<PathBuf>,
 }
+
 #[derive(ValueEnum, Clone, Debug)]
 enum Provider {
+    /// General artifact, archive, PE/ELF/Mach-O, JAR, APK, or package inspection
+    Artifact,
+    /// JavaScript, TypeScript, web bundle, or Electron app analysis
     Javascript,
+    /// Desktop application, IPC, and executable inspection
     Desktop,
+    /// Local OpenAPI or API contract inspection
     Contract,
+    /// Managed .NET assembly inspection
+    Dotnet,
+    /// JVM class / JAR member inspection
+    Jvm,
+    /// Android APK / DEX analysis
+    Apk,
+    /// Local SQLite database snapshot inspection
+    Sqlite,
+}
+
+impl Provider {
+    const fn subcommand(&self) -> &'static str {
+        match self {
+            Self::Artifact => "inspect-artifact",
+            Self::Javascript => "analyze-javascript-application",
+            Self::Desktop => "inspect-desktop-application",
+            Self::Contract => "inspect-api-contract",
+            Self::Dotnet => "inspect-dotnet",
+            Self::Jvm => "inspect-jvm-members",
+            Self::Apk => "analyze-apk",
+            Self::Sqlite => "inspect-sqlite",
+        }
+    }
+
+    const fn uses_detail_complete(&self) -> bool {
+        matches!(self, Self::Javascript | Self::Desktop | Self::Contract)
+    }
 }
 
 pub fn research(req: Research, dry: bool) -> Result<Value, AppError> {
@@ -41,7 +88,7 @@ pub fn research(req: Research, dry: bool) -> Result<Value, AppError> {
         map_error(
             e,
             "RESEARCH_FAILED",
-            "Review inputs, REA availability and the destination. Run cli-craft research --help.",
+            "Review inputs, REA availability (`cli-craft env check --for rea`) and the destination. Run `cli-craft research --help`.",
         )
     })
 }
@@ -387,6 +434,223 @@ fn api(req: &Research, rows: Vec<Value>) -> Result<(Value, Value)> {
     ))
 }
 
+fn validate_rea_subcommand(sub: &str) -> Result<()> {
+    ensure!(
+        !sub.is_empty()
+            && sub.len() <= 80
+            && sub.starts_with(|c: char| c.is_ascii_lowercase())
+            && sub
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'),
+        "invalid REA subcommand '{sub}': use lowercase kebab-case (e.g. inspect-artifact)"
+    );
+    Ok(())
+}
+
+fn push_unique_candidate(inventory: &mut Vec<Value>, id: String, source: &str) {
+    if !id.is_empty() && !inventory.iter().any(|r| r["id"] == id) {
+        inventory.push(json!({"id": id, "command": null, "source": source}));
+    }
+}
+
+/// Extract callable exports, endpoints, routes, operations, symbols, and limitations
+/// from any REA JSON evidence payload (`normalized_result` or direct structure).
+fn extract_rea_candidates(evidence: &Value, inventory: &mut Vec<Value>) -> Value {
+    let data = if evidence
+        .get("normalized_result")
+        .is_some_and(Value::is_object)
+    {
+        &evidence["normalized_result"]
+    } else {
+        evidence
+    };
+
+    let mut exports = BTreeSet::new();
+    let mut endpoints = BTreeSet::new();
+    let mut symbols = BTreeSet::new();
+
+    if let Some(nodes) = data["graph"]["nodes"].as_array() {
+        for node in nodes {
+            if let Some(obs) = node["observations"].as_array() {
+                for item in obs {
+                    let p = &item["properties"];
+                    if let (Some(module), Some(name), Some(_)) = (
+                        p["module_path"].as_str(),
+                        p["exported_name"].as_str(),
+                        p.get("callable_id"),
+                    ) {
+                        exports.insert(format!("{module}#{name}"));
+                    }
+                    if let Some(url) = p["url"]
+                        .as_str()
+                        .or_else(|| p["endpoint"].as_str())
+                        .or_else(|| p["route"].as_str())
+                    {
+                        let method = p["method"]
+                            .as_str()
+                            .map(str::to_ascii_uppercase)
+                            .unwrap_or_else(|| "ENDPOINT".to_string());
+                        endpoints.insert(format!("{method} {url}"));
+                    }
+                }
+            }
+        }
+    }
+
+    for id in exports {
+        push_unique_candidate(inventory, id, "rea_export");
+    }
+
+    if let Some(ops) = data["operations"].as_array() {
+        for op in ops {
+            let method = op["method"].as_str().unwrap_or("OP").to_ascii_uppercase();
+            let path = op["path"]
+                .as_str()
+                .or_else(|| op["url"].as_str())
+                .unwrap_or("");
+            if !path.is_empty() {
+                push_unique_candidate(inventory, format!("{method} {path}"), "rea_contract");
+            }
+        }
+    }
+
+    for key in ["endpoints", "routes"] {
+        if let Some(arr) = data[key].as_array() {
+            for item in arr {
+                if let Some(s) = item.as_str() {
+                    endpoints.insert(s.to_string());
+                } else if let Some(obj) = item.as_object() {
+                    let path = obj
+                        .get("path")
+                        .or_else(|| obj.get("url"))
+                        .or_else(|| obj.get("route"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("");
+                    if !path.is_empty() {
+                        let method = obj
+                            .get("method")
+                            .and_then(Value::as_str)
+                            .map(str::to_ascii_uppercase)
+                            .unwrap_or_else(|| "ENDPOINT".to_string());
+                        endpoints.insert(format!("{method} {path}"));
+                    }
+                }
+            }
+        }
+    }
+    for ep in endpoints {
+        push_unique_candidate(inventory, ep, "rea_endpoint");
+    }
+
+    for key in ["exports", "methods", "commands", "symbols"] {
+        if let Some(arr) = data[key].as_array() {
+            for item in arr.iter().take(256) {
+                if let Some(s) = item.as_str() {
+                    symbols.insert(s.to_string());
+                } else if let Some(name) = item["name"]
+                    .as_str()
+                    .or_else(|| item["full_name"].as_str())
+                    .or_else(|| item["signature"].as_str())
+                {
+                    symbols.insert(name.to_string());
+                }
+            }
+        }
+    }
+    for sym in symbols {
+        push_unique_candidate(inventory, sym, "rea_symbol");
+    }
+
+    let limitations = data
+        .get("limitations")
+        .or_else(|| evidence.get("limitations"))
+        .cloned()
+        .unwrap_or(Value::Null);
+    let unknowns = data
+        .get("unknowns")
+        .or_else(|| evidence.get("unknowns"))
+        .cloned()
+        .unwrap_or(Value::Null);
+
+    json!({
+        "evidence_id": evidence["evidence_id"],
+        "artifact_format": data.get("artifact_format").cloned().unwrap_or(Value::Null),
+        "limitations": limitations,
+        "unknowns": unknowns,
+    })
+}
+
+fn run_rea_command(
+    sub: &str,
+    detail_complete: bool,
+    target_path: &Path,
+    extra_args: &[String],
+) -> Result<(Vec<u8>, &'static str)> {
+    let invocation = crate::env::find_rea_invocation().ok_or_else(|| {
+        TypedError(crate::env::missing_dependency_error(
+            "rea",
+            "REA_NOT_FOUND",
+            &format!("running REA reverse-engineering command '{sub}' ({REA_REPO_URL})"),
+        ))
+    })?;
+    let mode = invocation.display_mode();
+    let mut rea_cmd = match &invocation {
+        ReaInvocation::Binary(bin) => {
+            let mut c = Command::new(bin);
+            c.arg(sub);
+            c
+        }
+        ReaInvocation::Npx(npx) => {
+            let mut c = Command::new(npx);
+            c.args(["-y", "rea-agents@latest", sub]);
+            c
+        }
+    };
+    rea_cmd.arg(target_path);
+    if detail_complete {
+        rea_cmd.args(["--detail", "complete"]);
+    }
+    for arg in extra_args {
+        ensure!(
+            !arg.chars().any(char::is_control),
+            "control characters are forbidden in --rea-arg"
+        );
+        rea_cmd.arg(arg);
+    }
+    rea_cmd.arg("--json");
+
+    let result = run_with_timeout(
+        &mut rea_cmd,
+        Duration::from_secs(180),
+        16 * 1024 * 1024,
+        256 * 1024,
+    )?;
+    if result.timed_out {
+        return Err(TypedError(AppError::transient(
+            "REA_TIMEOUT",
+            format!("REA '{sub}' timed out after 180s"),
+            "Retry on a smaller artifact or inspect REA provider readiness with `npx -y rea-agents@latest doctor`.",
+        ))
+        .into());
+    }
+    ensure!(
+        result.status.success(),
+        "REA '{sub}' failed (via {mode}): {}",
+        String::from_utf8_lossy(&result.stderr)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(240)
+            .collect::<String>()
+    );
+    ensure!(
+        result.stdout.len() <= 16 * 1024 * 1024,
+        "incomplete REA evidence exceeds 16 MiB, split the artifact"
+    );
+    Ok((result.stdout, mode))
+}
+
 fn investigate(req: Research, dry: bool) -> Result<Value> {
     ensure!(
         !req.output.try_exists()? && !req.output.is_symlink(),
@@ -396,10 +660,27 @@ fn investigate(req: Research, dry: bool) -> Result<Value> {
         !req.target.contains(['?', '#', '@']) && !req.target.chars().any(char::is_control),
         "supply a target without credentials, queries or fragments"
     );
+    if let Some(ref sub) = req.rea_cmd {
+        validate_rea_subcommand(sub)?;
+    }
+    let has_rea_run = req.rea.is_some() || req.rea_cmd.is_some();
     if dry {
-        return Ok(
-            json!({"dry_run":true,"output":req.output,"planned_actions":[{"op":"observe","get_count":req.get.len(),"rea":req.rea.is_some()},{"op":"compare","docs":req.docs.is_some()},{"op":"write_workspace"}]}),
-        );
+        return Ok(json!({
+            "dry_run": true,
+            "output": req.output,
+            "rea_repo": REA_REPO_URL,
+            "planned_actions": [
+                {
+                    "op": "observe",
+                    "get_count": req.get.len(),
+                    "rea": has_rea_run || req.rea_evidence.is_some(),
+                    "rea_command": req.rea.as_ref().map(Provider::subcommand).or(req.rea_cmd.as_deref()),
+                    "rea_evidence": req.rea_evidence.is_some()
+                },
+                {"op": "compare", "docs": req.docs.is_some()},
+                {"op": "write_workspace"}
+            ]
+        }));
     }
     let mut files = vec![
         (
@@ -408,14 +689,23 @@ fn investigate(req: Research, dry: bool) -> Result<Value> {
         ),
         (".gitignore".into(), "*\n".into()),
     ];
-    let mut report = json!({"target":req.target,"status":"needs_review"});
+    let mut report = json!({
+        "target": req.target,
+        "status": "needs_review",
+        "rea_repo": REA_REPO_URL
+    });
     let mut inventory = vec![];
+
     if req.observations.is_some() || !req.get.is_empty() || req.docs.is_some() {
         let (draft, analysis) = api(&req, collect(&req)?)?;
         report["api"] = analysis;
         if let Some(commands) = openapi::compile(&draft)?["commands"].as_array() {
             for op in commands {
-                inventory.push(json!({"id":format!("{} {}",op["method"].as_str().unwrap_or(""),op["path"].as_str().unwrap_or("")),"command":op["command"],"source":"observed"}));
+                inventory.push(json!({
+                    "id": format!("{} {}", op["method"].as_str().unwrap_or(""), op["path"].as_str().unwrap_or("")),
+                    "command": op["command"],
+                    "source": "observed"
+                }));
             }
         }
         if let Some(records) = report["api"]["records"].as_array() {
@@ -426,105 +716,58 @@ fn investigate(req: Research, dry: bool) -> Result<Value> {
                     record["path"].as_str().unwrap_or_default()
                 );
                 if !inventory.iter().any(|r| r["id"] == id) {
-                    inventory.push(json!({"id":id,"command":null,"source":"error_only"}));
+                    inventory.push(json!({"id": id, "command": null, "source": "error_only"}));
                 }
             }
         }
         if let Some(gaps) = report["api"]["documented_without_success"].as_array() {
             for item in gaps {
                 if !inventory.iter().any(|r| &r["id"] == item) {
-                    inventory.push(json!({"id":item,"command":null,"source":"docs_only"}));
+                    inventory.push(json!({"id": item, "command": null, "source": "docs_only"}));
                 }
             }
         }
         files.push(("openapi.json".into(), serde_json::to_string_pretty(&draft)?));
     }
-    if let Some(provider) = req.rea {
-        ensure!(
-            req.get.is_empty() && req.observations.is_none() && req.docs.is_none(),
-            "run REA on a local artifact in a separate workspace"
-        );
-        let sub = match provider {
-            Provider::Javascript => "analyze-javascript-application",
-            Provider::Contract => "inspect-api-contract",
-            Provider::Desktop => "inspect-desktop-application",
-        };
-        let path = fs::canonicalize(&req.target)?;
-        let mut rea_cmd = Command::new("rea");
-        rea_cmd
-            .arg(sub)
-            .arg(path)
-            .args(["--detail", "complete", "--json"]);
-        let result = run_with_timeout(
-            &mut rea_cmd,
-            Duration::from_secs(180),
-            16 * 1024 * 1024,
-            256 * 1024,
-        )
-        .map_err(|e| {
-            if e.downcast_ref::<std::io::Error>()
-                .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound)
-            {
-                anyhow::Error::new(TypedError(AppError::not_found(
-                    "REA_NOT_FOUND",
-                    "REA executable ('rea') not found on PATH",
-                    "Install Reverse Engineer Anything (rea) before using --rea.",
-                )))
-            } else {
-                e
-            }
-        })?;
-        if result.timed_out {
-            return Err(TypedError(AppError::transient(
-                "REA_TIMEOUT",
-                format!("REA {sub} timed out after 180s"),
-                "Retry on a smaller artifact or inspect REA provider availability.",
-            ))
-            .into());
-        }
-        ensure!(
-            result.status.success(),
-            "REA {sub} failed, check provider availability and target type"
-        );
-        ensure!(
-            result.stdout.len() <= 16 * 1024 * 1024,
-            "incomplete REA evidence exceeds 16 MiB, split the artifact"
-        );
+
+    if let Some(ref evidence_path) = req.rea_evidence {
+        let raw = read(evidence_path)?;
         let evidence: Value =
-            serde_json::from_slice(&result.stdout).context("invalid REA response")?;
-        ensure!(
-            evidence["evidence_id"].is_string(),
-            "missing REA evidence record"
-        );
-        let data = &evidence["normalized_result"];
-        let mut exports = BTreeSet::new();
-        if let Some(nodes) = data["graph"]["nodes"].as_array() {
-            for node in nodes {
-                if let Some(obs) = node["observations"].as_array() {
-                    for item in obs {
-                        let p = &item["properties"];
-                        if let (Some(module), Some(name), Some(_)) = (
-                            p["module_path"].as_str(),
-                            p["exported_name"].as_str(),
-                            p.get("callable_id"),
-                        ) {
-                            exports.insert(format!("{module}#{name}"));
-                        }
-                    }
-                }
-            }
-        }
-        for id in exports {
-            inventory.push(json!({"id":id,"command":null,"source":"rea_export"}));
-        }
-        if let Some(ops) = data["operations"].as_array() {
-            for op in ops {
-                inventory.push(json!({"id":format!("{} {}",op["method"].as_str().unwrap_or(""),op["path"].as_str().unwrap_or("")),"source":"rea_contract","command":null}));
-            }
-        }
-        report["rea"] = json!({"tool":sub,"id":evidence["evidence_id"],"sha256":format!("{:x}",Sha256::digest(&result.stdout))});
-        files.push(("rea.json".into(), String::from_utf8(result.stdout)?));
+            serde_json::from_slice(&raw).context("invalid imported REA evidence JSON")?;
+        let summary_meta = extract_rea_candidates(&evidence, &mut inventory);
+        report["rea"] = json!({
+            "source": "imported_evidence",
+            "repo": REA_REPO_URL,
+            "sha256": format!("{:x}", Sha256::digest(&raw)),
+            "summary": summary_meta,
+        });
+        files.push(("rea.json".into(), String::from_utf8(raw)?));
+    } else if has_rea_run {
+        let (sub, detail_complete) = if let Some(ref provider) = req.rea {
+            (provider.subcommand(), provider.uses_detail_complete())
+        } else {
+            (req.rea_cmd.as_deref().unwrap_or("inspect-artifact"), false)
+        };
+        let target_input = req
+            .rea_target
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(&req.target));
+        let path = fs::canonicalize(&target_input)
+            .with_context(|| format!("local REA target not found: {}", target_input.display()))?;
+        let (raw, mode) = run_rea_command(sub, detail_complete, &path, &req.rea_arg)?;
+        let evidence: Value = serde_json::from_slice(&raw).context("invalid REA JSON response")?;
+        let summary_meta = extract_rea_candidates(&evidence, &mut inventory);
+        report["rea"] = json!({
+            "tool": sub,
+            "invocation": mode,
+            "repo": REA_REPO_URL,
+            "id": evidence["evidence_id"],
+            "sha256": format!("{:x}", Sha256::digest(&raw)),
+            "summary": summary_meta,
+        });
+        files.push(("rea.json".into(), String::from_utf8(raw)?));
     }
+
     files.push((
         "research.json".into(),
         serde_json::to_string_pretty(&report)?,
@@ -534,7 +777,11 @@ fn investigate(req: Research, dry: bool) -> Result<Value> {
         serde_json::to_string_pretty(&inventory)?,
     ));
     emit::write_files(&req.output, files)?;
-    Ok(
-        json!({"workspace":req.output,"candidates":inventory.len(),"status":"needs_review","next":"Read AGENT.md and reconcile inventory.json before generation"}),
-    )
+    Ok(json!({
+        "workspace": req.output,
+        "candidates": inventory.len(),
+        "status": "needs_review",
+        "rea_repo": REA_REPO_URL,
+        "next": "Read AGENT.md and reconcile inventory.json before building the standalone CLI"
+    }))
 }

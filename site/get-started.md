@@ -1,48 +1,85 @@
-# Install Cli-craft 0.4 and verify an independent client
+# Install Cli-craft 0.5 natively (Windows, macOS, Linux — zero compilers required)
 
-Use this guide on Linux with a stable Rust toolchain (1.89+), a C compiler and Git. CMake and GNU coreutils are not required (`ring` TLS and native Rust timeouts are built in). Run commands on the user's machine when installing locally. A hosted sandbox only installs into that sandbox.
+Cli-craft (`0.5.0`) is a **cross-platform, native-first CLI builder**. Prebuilt release archives include both `cli-craft` and `cli-craft-runtime`, so an AI agent or developer can download, verify, build, test, and install standalone native CLIs **without installing Rust, a C compiler, Git, Node.js, or Python first**.
 
-## Check the environment
+Run commands on the user's machine when installing locally. A hosted sandbox only installs into that sandbox.
+
+## 1. Check if Cli-craft is already installed
+
+### Windows (PowerShell)
+
+```powershell
+Get-Command cli-craft -ErrorAction SilentlyContinue
+cli-craft --version
+```
+
+### Linux / macOS
 
 ```sh
-uname -s
-git --version
-cargo --version
-rustc --version
-cc --version
 command -v cli-craft && cli-craft --version
 ```
 
-If version 0.4.1 is installed, use it. Respect existing worktrees and custom installations. Clone into a fresh directory if you need the source or the examples.
+If version `0.5.0` is already installed, run `cli-craft env check --json` and skip to Step 3.
 
-```sh
-git clone --depth 1 https://github.com/erwin-rs/Cli-craft.git
-cd Cli-craft
-cargo install --path . --locked
-export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
-cli-craft --version
-cli-craft schema generate --json
+## 2. Zero-install native download (no Rust, no Git, no C compiler)
+
+### Windows (built-in PowerShell on Windows 10/11)
+
+```powershell
+irm https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.ps1 -OutFile get-cli-craft.ps1
+# Global user install (%LOCALAPPDATA%\cli-craft\bin, no admin needed):
+.\get-cli-craft.ps1 -AddToPath
+# OR project-local / temporary install (no global changes):
+# .\get-cli-craft.ps1 -Local
+# .\get-cli-craft.ps1 -Temp
 ```
 
-Avoid sudo. The first Cargo build downloads dependencies; subsequent standalone builds share a cached target directory under `$XDG_CACHE_HOME/cli-craft/target`. Report any missing prerequisites accurately.
-
-## Verify independence and conformance
-
-The following example creates a new Rust package in `~/cli-projects/craft-demo` and installs the executable in `~/.local/bin`. If the path exists, choose another unused name consistently. From the cloned repository run these commands.
+### Linux & macOS (built-in `curl` + `tar`)
 
 ```sh
-cli-craft generate --openapi examples/petstore.json --name craft-demo --install --json
+# Global user install (~/.local/bin):
+curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | sh
+# OR project-local / temporary install:
+# CLI_CRAFT_INSTALL_DIR="$PWD/.cli-craft-tools/bin" curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | sh
+```
+
+### Verify native readiness
+
+```sh
+cli-craft env check --json
+```
+
+Confirm `"zero_install_ready": true` and `"default_build_mode": "pack"`. Avoid `sudo` or admin elevation. Only install external tools (Node.js for REA reverse engineering, Rust + C toolchain for optional `--build-mode compile`, Python/Node for specific adapters) when a target strictly requires them — `cli-craft env check --for <tool> --json` reports both **global** and **temporary / project-local** (`.cli-craft-tools/`) setup options.
+
+## 3. Build and verify an independent standalone CLI
+
+Fetch the sample OpenAPI spec (or use any local spec) and build a standalone native CLI with zero compiler:
+
+### Windows (PowerShell)
+
+```powershell
+Invoke-WebRequest https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/examples/petstore.json -OutFile petstore.json
+cli-craft generate --openapi petstore.json --name craft-demo --install --json
+craft-demo pets list --limit 3 --dry-run
+cli-craft audit run --bin "$env:LOCALAPPDATA\cli-craft\bin\craft-demo.exe" --runs 3 --json
+```
+
+### Linux / macOS
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/examples/petstore.json -o petstore.json
+cli-craft generate --openapi petstore.json --name craft-demo --install --json
 demo_dir=$(mktemp -d)
-(
-  cd "$demo_dir" &&
-  env -i HOME="$demo_dir" PATH="$HOME/.local/bin" "$HOME/.local/bin/craft-demo" pets list --limit 3 --dry-run
-)
+(cd "$demo_dir" && env -i HOME="$demo_dir" PATH="$HOME/.local/bin" "$HOME/.local/bin/craft-demo" pets list --limit 3 --dry-run)
 rmdir "$demo_dir"
 cli-craft audit run --bin "$HOME/.local/bin/craft-demo" --runs 3 --json
 ```
 
-Expect a JSON plan for `GET /pets` with an integer `limit` of `3`, and a `Gold` conformance audit result (`8/8` gates). The example host is a placeholder, so no live HTTP call is needed. Show the user the generated project, `SKILL.md`, `coverage.json`, `NOTICE` and executable path. The demo can run without the generator or original API file.
+Expect a JSON plan for `GET /pets` with integer `limit: 3`, `"build_mode": "pack"`, `"zero_install": true`, and a `Gold` conformance audit (`8/8` gates). The generated CLI runs without `cli-craft` or the original spec file.
 
-## Build a real target
+## 4. Build a CLI from scratch for a real target (including REA reverse engineering)
 
-Read https://github.com/erwin-rs/Cli-craft/blob/main/skills/cli-craft/SKILL.md. Observe authorized behavior first. Compare with documentation second. Use the agent to design an adapter for undocumented integrations and record missing capabilities. REA is optional for local artifact analysis. Do not confuse a contract check with a backend verification. After installation the agent should call the generated command directly.
+Read `https://github.com/erwin-rs/Cli-craft/blob/main/skills/cli-craft/SKILL.md`:
+- **Target exposes an API**: observe authorized real responses with `cli-craft research URL --get /path --output study`, then compare docs with `--docs`.
+- **Target has NO CLI or public API (desktop app, Electron app, website, game, binary)**: apply reverse engineering with **[REA](https://github.com/morluto/rea)** via `cli-craft env check --for rea --json` and `cli-craft research <target> --rea <preset>|--rea-cmd <cmd>|--rea-evidence <file> --output study`.
+- After installation, call the generated command directly.

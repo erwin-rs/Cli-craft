@@ -48,16 +48,20 @@ fn files(
         }
         "script" => {
             add("src/adapter.txt", script.context("missing adapter")?);
-            format!("const ADAPTER: &str = include_str!(\"adapter.txt\");\n{PROCESS}")
+            format!(
+                "const ADAPTER: &str = include_str!(\"adapter.txt\");\nfn adapter_source() -> &'static str {{ ADAPTER }}\n{PROCESS}"
+            )
         }
         "blender" => {
             add(
                 "src/blender.py",
                 include_str!("../../templates/native/blender.py").to_owned(),
             );
-            format!("const ADAPTER: &str = include_str!(\"blender.py\");\n{PROCESS}")
+            format!(
+                "const ADAPTER: &str = include_str!(\"blender.py\");\nfn adapter_source() -> &'static str {{ ADAPTER }}\n{PROCESS}"
+            )
         }
-        _ => format!("const ADAPTER: &str = \"\";\n{PROCESS}"),
+        _ => format!("fn adapter_source() -> &'static str {{ \"\" }}\n{PROCESS}"),
     };
     let manifest = include_str!("../../templates/native/manifest.in")
         .replace("craft-output-placeholder", name)
@@ -122,7 +126,7 @@ fn files(
     add(
         "README.md",
         format!(
-            "{guide}\n## Build and install\n\nUse stable Rust (1.89+) on Linux; no CMake or external TLS C libraries are required. The backend contract in commands.json is embedded at compile time. Rebuild after edits. Review the contract before publishing.\n\n```sh\ncargo test --release --locked\ncargo install --locked --path .\n{name} schema --json\n```\n"
+            "{guide}\n## Build and install\n\nBy default, `cli-craft generate --install` packs a standalone native executable for Windows, macOS, or Linux with zero compiler required. To recompile this standalone Rust project manually after editing `src/` or `commands.json`, use stable Rust (1.89+) and a C toolchain (no CMake or external TLS libraries required):\n\n```sh\ncargo test --release --locked\ncargo install --locked --path .\n{name} schema --json\n```\n"
         ),
     );
     add(
@@ -196,6 +200,124 @@ pub(super) fn stage_dir(path: &Path, write: impl FnOnce(&Path) -> Result<()>) ->
     let _ = dir.keep();
     #[cfg(unix)]
     fs::File::open(parent)?.sync_all()?;
+    Ok(())
+}
+
+pub(super) fn verify_packed_binary(bin: &Path, name: &str, catalog: &Value) -> Result<()> {
+    let ops = catalog["commands"]
+        .as_array()
+        .context("missing commands in catalog")?;
+    ensure!(!ops.is_empty(), "catalog has no commands");
+
+    // 1. Validate every embedded command input schema locally using jsonschema.
+    for op in ops {
+        jsonschema::validator_for(&op["input_schema"]).with_context(|| {
+            format!(
+                "invalid input_schema for command '{}'",
+                op["command"].as_str().unwrap_or("")
+            )
+        })?;
+    }
+
+    // 2. Verify `schema` output on the real packed binary.
+    let schema_out = run_with_timeout(
+        Command::new(bin).arg("schema"),
+        Duration::from_secs(20),
+        4 * 1024 * 1024,
+        256 * 1024,
+    )?;
+    ensure!(
+        !schema_out.timed_out && schema_out.status.success(),
+        "packed binary failed `schema` check"
+    );
+    let list: Value = serde_json::from_slice(&schema_out.stdout)
+        .context("invalid schema JSON from packed binary")?;
+    let arr = list
+        .as_array()
+        .context("packed binary schema must return a JSON array")?;
+    ensure!(
+        arr.len() == ops.len(),
+        "packed binary schema count mismatch ({} != {})",
+        arr.len(),
+        ops.len()
+    );
+
+    // 3. Verify `--version` reports the packed client name and 2026 contract metadata.
+    let ver_out = run_with_timeout(
+        Command::new(bin).arg("--version"),
+        Duration::from_secs(10),
+        256 * 1024,
+        256 * 1024,
+    )?;
+    ensure!(
+        !ver_out.timed_out && ver_out.status.success(),
+        "packed binary failed `--version` check"
+    );
+    let ver: Value = serde_json::from_slice(&ver_out.stdout)
+        .context("invalid --version JSON from packed binary")?;
+    ensure!(
+        ver["name"] == name && ver["standard"] == "agent-first-cli-2026",
+        "packed binary version metadata mismatch"
+    );
+
+    // 4. Verify `--help` exits 0 without blocking stdin.
+    let help_out = run_with_timeout(
+        Command::new(bin).arg("--help"),
+        Duration::from_secs(10),
+        512 * 1024,
+        256 * 1024,
+    )?;
+    ensure!(
+        !help_out.timed_out && help_out.status.success(),
+        "packed binary failed `--help` check"
+    );
+
+    // 5. Verify unknown flags fail loud with exit code 2 and RFC 9457 JSON on stderr.
+    let bad_flag = run_with_timeout(
+        Command::new(bin).arg("--nonexistent-cli-craft-probe-999=1"),
+        Duration::from_secs(10),
+        256 * 1024,
+        256 * 1024,
+    )?;
+    ensure!(
+        !bad_flag.timed_out && bad_flag.status.code() == Some(2),
+        "packed binary must exit 2 on unknown flag"
+    );
+    let bad_err: Value = serde_json::from_slice(&bad_flag.stderr)
+        .context("packed binary must emit RFC 9457 JSON error on stderr")?;
+    ensure!(
+        bad_err["ok"] == false && bad_err["error"]["code"] == "UNKNOWN_OPTION",
+        "packed binary returned unexpected error envelope for unknown flag"
+    );
+
+    // 6. Verify `--format ndjson` and first command descriptor introspection.
+    let first_cmd = ops[0]["command"]
+        .as_str()
+        .context("missing first command")?;
+    let mut desc_cmd = Command::new(bin);
+    desc_cmd.arg("schema");
+    for part in first_cmd.split(' ') {
+        desc_cmd.arg(part);
+    }
+    let desc_out = run_with_timeout(
+        &mut desc_cmd,
+        Duration::from_secs(10),
+        1024 * 1024,
+        256 * 1024,
+    )?;
+    ensure!(
+        !desc_out.timed_out && desc_out.status.success(),
+        "packed binary failed descriptor introspection for '{first_cmd}'"
+    );
+    let desc: Value = serde_json::from_slice(&desc_out.stdout)
+        .context("invalid command descriptor JSON from packed binary")?;
+    ensure!(
+        desc["command"] == first_cmd
+            && desc["annotations"].is_object()
+            && desc["exit_codes"].is_object(),
+        "packed binary descriptor missing required contract fields"
+    );
+
     Ok(())
 }
 

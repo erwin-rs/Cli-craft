@@ -1,6 +1,6 @@
-# Cli-craft 0.4.1
+# Cli-craft 0.5.0
 
-The primary deliverable is an independently buildable Rust CLI in a new source directory and an optional executable outside the generator. The original service, program or SDK remains the backend. The existing bridge, preview, routing and audit commands are retained for compatibility.
+The primary deliverable is an independently runnable native CLI (packed with zero compiler by default via `cli-craft-runtime`, or optionally compiled from the emitted standalone Rust project) plus its auditable source directory, `SKILL.md`, and `coverage.json`. The original service, program or SDK remains the backend. When a target has no CLI or public API, `research` integrates with REA (`https://github.com/morluto/rea`) across all REA commands and evidence imports. All existing bridge, preview, routing and audit commands are retained and work cross-platform across Windows, macOS, and Linux.
 
 An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-anything`) may accompany the core Rust binary for human browser inspection of `preview-bundle/v1` directories without touching the core CLI hot path.
 
@@ -23,7 +23,10 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 - `-V`, `--version`: Print `cli-craft 0.4.1` (or structured JSON when combined with `--json`).
 - `--describe`: Shortcut on any command equivalent to `cli-craft schema <cmd>`.
 
-### Subcommands (25 compiled commands)
+### Subcommands (26 compiled commands)
+
+#### Milestone 0 — Native-First Environment & Dependency Inspection (1 command)
+0. `env check [--for <all|pack|compile|rea|python|node|git>] [--strict]` — Inspect OS-native paths, zero-install `cli-craft-runtime` availability, and optional external tools; report both global and temporary/project-local (`.cli-craft-tools/`) installation guidance when an external tool is strictly required.
 
 #### Milestone 1 — Core Runtime, Introspection & Conformance Auditor (10 commands)
 1. `version` — Emit version and contract metadata (`name`, `version`, `schema_version`, `standard`, `milestones`).
@@ -56,10 +59,10 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 22. `matrix can --registry <FILE> --query <INTENT> [--offline]` — Semantic intent-to-provider routing checking real local binary/env availability.
 23. `matrix preflight --registry <FILE> [--matrix <NAME>] [--offline] [--report-only]` — Audit environment capability coverage; exits `0` when all capabilities are covered and `3` (`VALIDATION_OR_PARTIAL`) when gaps remain.
 
-#### Milestone 5 — Independent generation and evidence
+#### Milestone 5 & 6 — Zero-Compiler Native Packing, Independent Generation & REA Reverse Engineering
 
-24. `generate` accepts one source, writes a new package under ~/cli-projects/NAME or --output, embeds only the selected integration, its contract and any designated adapter, and emits a per-tool skill and coverage report. --check runs release contract tests and smoke checks. --verify runs inventory checks before installation. --strict requires a passing check per inventory entry. --install creates a new executable in ~/.local/bin or --bin-dir. Existing projects and executables must survive unchanged. --dry-run never probes or writes.
-25. `research` creates a private evidence workspace. Observe actual responses, summarize shapes by route and status, and draft operations from successes before reading --docs. Track unobserved declarations and failed-only requests separately. Optional local REA providers report candidates for agent review. Unknown coverage remains unknown.
+24. `generate` accepts one source, writes a new standalone package under `~/cli-projects/NAME` (`%USERPROFILE%\cli-projects\NAME` on Windows) or `--output`, and emits a per-tool `SKILL.md`, `coverage.json`, and auditable Rust source. Default `--build-mode auto` packs a standalone native executable from `cli-craft-runtime` (`--bundle single` with SHA-256 verified `CLICRAFT_PACK_V1` trailer, or `--bundle sidecar` keeping the runtime untouched) and runs built-in contract checks with zero Rust/C compiler required; `--build-mode compile` compiles the Rust source with Cargo when requested. Public GitHub repos are downloaded natively over HTTPS without `git`. Supports `.ps1`, `.sh`, `.py` (with `python3`/`python`/`py` fallback), and `.js` adapters. `--verify` runs inventory checks before installation; `--strict` requires a passing check per inventory entry. `--install` installs to `~/.local/bin` (Unix) or `%LOCALAPPDATA%\cli-craft\bin` (Windows) or `--bin-dir` without overwriting existing files.
+25. `research` creates a private evidence workspace supporting live API observation (`--get`, `--observations`), REA reverse engineering (`https://github.com/morluto/rea`) via presets (`--rea artifact|javascript|desktop|contract|dotnet|jvm|apk|sqlite`), arbitrary subcommands (`--rea-cmd` + `--rea-arg`), or imported JSON evidence (`--rea-evidence`), combinable in the same workspace (`--rea-target`), and post-observation comparison against `--docs`. Auto-resolves `rea` or `npx -y rea-agents@latest` and returns structured global + local/temp install options when missing.
 
 See [generation contract](../guides/generation.md) and [acceptance tests](../tests/TEST.md). The original flags below apply to the generator. Generated clients have their own interface and do not require a Cli-craft installation, configuration, daemon or source file at runtime.
 
@@ -98,4 +101,4 @@ No raw stack traces, panics, or unredacted secrets are ever emitted.
 
 ## Open questions
 
-- [x] Linux, Rust and Cargo are the reference build environment. Coverage applies to the reviewed inventory and named backend version.
+- [x] Windows, macOS, and Linux are first-class native targets via precompiled `cli-craft` + `cli-craft-runtime` (zero-compiler native pack by default); Rust/Cargo and Node.js/REA are optional and requested only when strictly needed. Coverage applies to the reviewed inventory and named backend version.

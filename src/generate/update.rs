@@ -160,7 +160,7 @@ pub(super) fn stage(
         .context("unknown SDK. Review a clean generation alongside the existing project")?
         .to_owned();
     ensure!(
-        sdk == "0.4.0" || sdk == env!("CARGO_PKG_VERSION"),
+        sdk == "0.4.0" || sdk == "0.4.1" || sdk == env!("CARGO_PKG_VERSION"),
         "unsupported SDK version for staged update: {sdk}"
     );
     let mut skipped = vec![];

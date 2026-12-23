@@ -22,47 +22,138 @@ pub struct XdgPaths {
     pub runtime_dir: PathBuf,
 }
 
+/// Resolve the user's home directory cross-platform (`HOME` on Unix, `USERPROFILE` on Windows).
+#[must_use]
+pub fn user_home_dir() -> Option<PathBuf> {
+    env::var_os("HOME")
+        .filter(|v| !v.is_empty())
+        .or_else(|| env::var_os("USERPROFILE").filter(|v| !v.is_empty()))
+        .map(PathBuf::from)
+}
+
+/// Resolve the OS-native default installation directory for generated CLIs.
+///
+/// - Windows: `%LOCALAPPDATA%\cli-craft\bin` (fallback `%USERPROFILE%\.local\bin`)
+/// - Unix (Linux/macOS): `$HOME/.local/bin`
+#[must_use]
+pub fn default_bin_dir() -> Option<PathBuf> {
+    #[cfg(windows)]
+    {
+        if let Some(local_app_data) = env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+            return Some(PathBuf::from(local_app_data).join(APP_DIR).join("bin"));
+        }
+        user_home_dir().map(|h| h.join(".local").join("bin"))
+    }
+    #[cfg(not(windows))]
+    {
+        user_home_dir().map(|h| h.join(".local").join("bin"))
+    }
+}
+
+/// Resolve the OS-native default directory for generated CLI source projects.
+#[must_use]
+pub fn default_projects_dir() -> Option<PathBuf> {
+    user_home_dir().map(|h| h.join("cli-projects"))
+}
+
+/// Resolve the directory for optional project-local or user-local temporary tools
+/// (such as portable Node/REA or isolated toolchains) without polluting global OS state.
+#[must_use]
+pub fn local_tools_dir() -> PathBuf {
+    env::var_os("CLI_CRAFT_TOOLS_DIR")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .unwrap_or_else(|| XdgPaths::resolve().data_dir.join("tools"))
+}
+
 impl XdgPaths {
     #[must_use]
     pub fn resolve() -> Self {
-        let home = env::var_os("HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(env::temp_dir);
+        let home = user_home_dir().unwrap_or_else(env::temp_dir);
 
-        let config_base = env::var_os("XDG_CONFIG_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".config"));
+        #[cfg(windows)]
+        {
+            let roaming_base = env::var_os("APPDATA")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join("AppData").join("Roaming"));
+            let local_base = env::var_os("LOCALAPPDATA")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join("AppData").join("Local"));
 
-        let data_base = env::var_os("XDG_DATA_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".local").join("share"));
+            let config_dir = env::var_os("XDG_CONFIG_HOME")
+                .filter(|v| !v.is_empty())
+                .map(|p| PathBuf::from(p).join(APP_DIR))
+                .unwrap_or_else(|| roaming_base.join(APP_DIR));
 
-        let state_base = env::var_os("XDG_STATE_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".local").join("state"));
+            let data_dir = env::var_os("XDG_DATA_HOME")
+                .filter(|v| !v.is_empty())
+                .map(|p| PathBuf::from(p).join(APP_DIR))
+                .unwrap_or_else(|| local_base.join(APP_DIR).join("data"));
 
-        let cache_base = env::var_os("XDG_CACHE_HOME")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| home.join(".cache"));
+            let state_dir = env::var_os("XDG_STATE_HOME")
+                .filter(|v| !v.is_empty())
+                .map(|p| PathBuf::from(p).join(APP_DIR))
+                .unwrap_or_else(|| local_base.join(APP_DIR).join("state"));
 
-        let runtime_base = env::var_os("XDG_RUNTIME_DIR")
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| {
-                env::temp_dir().join(format!("cli-craft-runtime-{}", current_uid_suffix()))
-            });
+            let cache_dir = env::var_os("XDG_CACHE_HOME")
+                .filter(|v| !v.is_empty())
+                .map(|p| PathBuf::from(p).join(APP_DIR))
+                .unwrap_or_else(|| local_base.join(APP_DIR).join("cache"));
 
-        Self {
-            config_dir: config_base.join(APP_DIR),
-            data_dir: data_base.join(APP_DIR),
-            state_dir: state_base.join(APP_DIR),
-            cache_dir: cache_base.join(APP_DIR),
-            runtime_dir: runtime_base.join(APP_DIR),
+            let runtime_base = env::var_os("XDG_RUNTIME_DIR")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    env::temp_dir().join(format!("cli-craft-runtime-{}", current_uid_suffix()))
+                });
+
+            return Self {
+                config_dir,
+                data_dir,
+                state_dir,
+                cache_dir,
+                runtime_dir: runtime_base.join(APP_DIR),
+            };
+        }
+
+        #[cfg(not(windows))]
+        {
+            let config_base = env::var_os("XDG_CONFIG_HOME")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".config"));
+
+            let data_base = env::var_os("XDG_DATA_HOME")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".local").join("share"));
+
+            let state_base = env::var_os("XDG_STATE_HOME")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".local").join("state"));
+
+            let cache_base = env::var_os("XDG_CACHE_HOME")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| home.join(".cache"));
+
+            let runtime_base = env::var_os("XDG_RUNTIME_DIR")
+                .filter(|v| !v.is_empty())
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    env::temp_dir().join(format!("cli-craft-runtime-{}", current_uid_suffix()))
+                });
+
+            Self {
+                config_dir: config_base.join(APP_DIR),
+                data_dir: data_base.join(APP_DIR),
+                state_dir: state_base.join(APP_DIR),
+                cache_dir: cache_base.join(APP_DIR),
+                runtime_dir: runtime_base.join(APP_DIR),
+            }
         }
     }
 

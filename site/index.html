@@ -4,10 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Cli-craft | Build standalone CLIs for AI agents</title>
-  <meta name="description" content="Turn APIs, MCP servers and local software into independent Rust command-line tools. Observe real responses, verify coverage and install a CLI for your agent.">
+  <meta name="description" content="Cross-platform native-first CLI builder for Windows, macOS, and Linux. Build standalone CLIs from scratch for APIs, apps, websites, binaries (with REA reverse engineering), and MCP servers — zero compilers required.">
   <meta name="author" content="Federico Clavero">
   <meta name="application-name" content="Cli-craft">
-  <meta name="keywords" content="Cli-craft, Rust CLI generator, AI agent CLI, MCP to CLI, OpenAPI to CLI, standalone command-line tools, Model Context Protocol, CLI audit">
+  <meta name="keywords" content="Cli-craft, CLI builder, native-first CLI, Windows CLI builder, AI agent CLI, REA reverse engineering, MCP to CLI, OpenAPI to CLI, standalone command-line tools">
   <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
   <meta name="theme-color" content="#060819">
   <link rel="canonical" href="https://erwin-rs.github.io/Cli-craft/">
@@ -20,16 +20,16 @@
   <meta property="og:locale" content="en_US">
   <meta property="og:site_name" content="Cli-craft">
   <meta property="og:title" content="Cli-craft | Build standalone CLIs for AI agents">
-  <meta property="og:description" content="Create independent Rust command-line tools from APIs, MCP servers and apps. Explore the generated commands and build your first CLI.">
+  <meta property="og:description" content="Build standalone native CLIs from scratch for APIs, apps, websites, binaries (with REA), and MCP servers on Windows, macOS, and Linux — without installing compilers.">
   <meta property="og:url" content="https://erwin-rs.github.io/Cli-craft/">
   <meta property="og:image" content="https://erwin-rs.github.io/Cli-craft/og-image.png">
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Cli-craft: build standalone Rust CLIs for AI agents. A radio telescope overlooks a mountain valley at sunset.">
+  <meta property="og:image:alt" content="Cli-craft: native-first CLI builder for AI agents. A radio telescope overlooks a mountain valley at sunset.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Cli-craft | Build standalone CLIs for AI agents">
-  <meta name="twitter:description" content="Create independent Rust command-line tools from APIs, MCP servers and apps. Explore the generated commands and build your first CLI.">
+  <meta name="twitter:description" content="Build standalone native CLIs from scratch for APIs, apps, websites, binaries (with REA), and MCP servers on Windows, macOS, and Linux — without installing compilers.">
   <meta name="twitter:image" content="https://erwin-rs.github.io/Cli-craft/og-image.png">
   <meta name="twitter:image:alt" content="Cli-craft: build standalone Rust CLIs for AI agents. A radio telescope overlooks a mountain valley at sunset.">
   <link rel="preload" href="./fonts/jersey-10.woff2" as="font" type="font/woff2" crossorigin>
@@ -93,20 +93,20 @@
         "@id": "https://erwin-rs.github.io/Cli-craft/#software",
         "name": "Cli-craft",
         "alternateName": ["CLI Craft", "cli-craft"],
-        "description": "Open-source build-time SDK that creates, verifies and installs independent Rust CLIs from OpenAPI 3.x specs, MCP servers, existing CLIs, local desktop apps, websites and game modules.",
+        "description": "Cross-platform native-first CLI builder for Windows, macOS, and Linux. Build standalone native CLIs from scratch for APIs, apps, websites, binaries (using REA reverse engineering), games, and MCP servers with zero compilers required.",
         "url": "https://erwin-rs.github.io/Cli-craft/",
         "downloadUrl": "https://github.com/erwin-rs/Cli-craft/releases",
         "installUrl": "https://erwin-rs.github.io/Cli-craft/#install",
         "releaseNotes": "https://github.com/erwin-rs/Cli-craft/releases",
         "image": "https://erwin-rs.github.io/Cli-craft/og-image.png",
         "author": {"@id": "https://erwin-rs.github.io/Cli-craft/#author"},
-        "softwareVersion": "0.4.1",
+        "softwareVersion": "0.5.0",
         "dateModified": "2026-12-23",
         "applicationCategory": "DeveloperApplication",
-        "applicationSubCategory": "Command-Line Interface Generator",
-        "operatingSystem": "Linux, macOS, Windows",
-        "runtimePlatform": "Linux, macOS, Windows",
-        "softwareRequirements": "Stable Rust toolchain (1.89+), C compiler, Git (or prebuilt SDK release archive)",
+        "applicationSubCategory": "Command-Line Interface Builder",
+        "operatingSystem": "Windows, Linux, macOS",
+        "runtimePlatform": "Windows, Linux, macOS",
+        "softwareRequirements": "None for prebuilt native releases (Windows 10/11 PowerShell or curl/tar). Optional external tools (Node.js for REA reverse engineering, Rust for custom compilation) are requested only when strictly needed.",
         "programmingLanguage": ["Rust", "Go"],
         "license": "https://github.com/erwin-rs/Cli-craft/blob/main/LICENSE",
         "codeRepository": "https://github.com/erwin-rs/Cli-craft",
@@ -127,33 +127,32 @@
         "@type": "HowTo",
         "@id": "https://erwin-rs.github.io/Cli-craft/#howto",
         "name": "How to install Cli-craft and build a standalone CLI for an AI agent",
-        "description": "Install Cli-craft on Linux from source and generate an independent Rust CLI from an OpenAPI specification, MCP server or local application.",
+        "description": "Download prebuilt Cli-craft natively on Windows, macOS, or Linux without installing compilers, reverse-engineer or observe a target, and build a standalone CLI.",
         "tool": [
-          {"@type": "HowToTool", "name": "Git"},
-          {"@type": "HowToTool", "name": "Rust toolchain (Cargo)"},
-          {"@type": "HowToTool", "name": "C compiler"}
+          {"@type": "HowToTool", "name": "Built-in PowerShell (Windows) or curl (Linux/macOS)"},
+          {"@type": "HowToTool", "name": "Optional REA (https://github.com/morluto/rea) for reverse engineering closed apps"}
         ],
         "step": [
           {
             "@type": "HowToStep",
             "position": 1,
-            "name": "Install Cli-craft from source",
+            "name": "Download prebuilt Cli-craft natively (zero install)",
             "url": "https://erwin-rs.github.io/Cli-craft/#install",
-            "text": "Clone https://github.com/erwin-rs/Cli-craft.git, run cargo install --path . --locked, add ~/.local/bin and ~/.cargo/bin to PATH, and check cli-craft --version."
+            "text": "Run scripts/get-cli-craft.ps1 on Windows or scripts/get-cli-craft.sh on Linux/macOS to download verified cli-craft + cli-craft-runtime binaries without Rust, Git, or a C compiler."
           },
           {
             "@type": "HowToStep",
             "position": 2,
-            "name": "Observe real behavior and map operations",
+            "name": "Observe real behavior or reverse-engineer with REA",
             "url": "https://erwin-rs.github.io/Cli-craft/#workflow",
-            "text": "Capture authorized responses or register an MCP server, OpenAPI 3.x spec or local app manifest, and track remaining gaps in inventory.json."
+            "text": "Run cli-craft research to sample authorized API responses or invoke REA (https://github.com/morluto/rea) on apps, websites, or binaries without a public CLI or API."
           },
           {
             "@type": "HowToStep",
             "position": 3,
-            "name": "Generate, verify and install the standalone CLI",
+            "name": "Build, verify and install the standalone native CLI",
             "url": "https://erwin-rs.github.io/Cli-craft/#examples",
-            "text": "Run cli-craft generate with --install (and optionally --verify --strict) to compile an independent Rust executable with embedded schema, tests, SKILL.md and coverage.json."
+            "text": "Run cli-craft generate with --install (zero-compiler native pack by default) to produce an independent executable with embedded schema, contract checks, SKILL.md and coverage.json."
           }
         ]
       },
@@ -167,7 +166,7 @@
             "name": "What is Cli-craft?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Cli-craft is an open-source build-time SDK (Apache 2.0) for Linux, macOS, and Windows that generates standalone Rust command-line executables from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local apps, Blender, websites, and game modules. Each generated tool ships with its own Rust source, typed arguments, JSON output, tests, SKILL.md, and coverage.json, and keeps running after Cli-craft is removed."
+              "text": "Cli-craft is a cross-platform, native-first CLI builder (Apache 2.0) for Windows, macOS, and Linux. It lets AI agents and developers build standalone native CLIs from scratch for APIs, apps, websites, binaries (using REA reverse engineering when no CLI or API exists), games, and MCP servers — without installing Rust, a C compiler, Git, Node.js, or Python first."
             }
           },
           {
@@ -266,7 +265,7 @@
       <img class="landscape" src="./images/relay.webp" width="1983" height="793" fetchpriority="high" alt="A radio telescope above a mountain valley at sunset, in pixel art.">
       <div class="wrap">
         <h1 id="title">Cli-craft<span class="cursor" aria-hidden="true">_</span></h1>
-        <p>Turn APIs, MCP servers and apps into standalone Rust CLIs. Your agent can run each tool directly, even after you remove Cli-craft.</p>
+        <p>Build standalone native CLIs from scratch for any API, app, website, binary (with REA reverse engineering), or MCP server — on Windows, macOS, and Linux, with zero compilers required.</p>
         <div class="actions">
           <a class="primary" href="#install"><svg aria-hidden="true"><use href="#prompt"/></svg>Build your first CLI</a>
           <a class="secondary" href="https://github.com/erwin-rs/Cli-craft#readme">Read the docs<svg aria-hidden="true"><use href="#arrow"/></svg></a>
@@ -359,12 +358,12 @@ cli-craft generate --app examples/scoreboard-app.json --script examples/scoreboa
     <section class="wrap section faq" id="workflow" aria-labelledby="workflow-title">
       <h2 id="workflow-title">From evidence to a CLI</h2>
       <div class="steps">
-        <h3>Observe real behavior</h3>
-        <p>Start by capturing real responses from authorized workflows (success cases, errors, and empty results), then compare them against the docs to catch missing fields and type mismatches.</p>
-        <h3>Map each operation</h3>
-        <p>Feed Cli-craft that OpenAPI draft or an MCP catalog. For desktop apps, websites, or games, an agent can inspect local artifacts with REA and write an adapter while <code>inventory.json</code> tracks what is still missing.</p>
-        <h3>Verify the executable</h3>
-        <p>Each project includes Rust source, a lockfile, tests, an embedded command schema, and its own <code>SKILL.md</code>. Strict mode blocks installation if any inventory check fails or a capability lacks a passing test.</p>
+        <h3>Observe real behavior or reverse-engineer with REA</h3>
+        <p>For APIs, start by capturing real authorized responses before reading docs. For apps, websites, games, or binaries with no CLI or public API, use <a href="https://github.com/morluto/rea">REA</a> via <code>cli-craft research --rea</code> or <code>--rea-cmd</code> to uncover endpoints, exports, and protocols.</p>
+        <h3>Map each capability</h3>
+        <p>Combine reverse-engineering evidence and live observations in one workspace. Prefer zero-dependency native HTTP contracts, direct <code>argv[]</code> manifests, or built-in OS scripts (<code>.ps1</code> on Windows, <code>.sh</code> on Linux/macOS) while <code>inventory.json</code> tracks remaining gaps.</p>
+        <h3>Pack and verify natively — zero compiler needed</h3>
+        <p><code>cli-craft generate --install</code> packs a standalone native executable in milliseconds from <code>cli-craft-runtime</code>, verifies its contract, and also writes editable Rust source + <code>SKILL.md</code> + <code>coverage.json</code>. External tools are requested only when strictly required.</p>
         <a class="text-link" href="https://github.com/erwin-rs/Cli-craft/blob/main/guides/generation.md">Read the generation guide <svg aria-hidden="true"><use href="#arrow"/></svg></a>
       </div>
     </section>
@@ -387,18 +386,21 @@ cli-craft generate --app examples/scoreboard-app.json --script examples/scoreboa
 
       <div class="installation">
         <div>
-          <h3>Install from source</h3>
-          <p>You need Git and a stable <a href="https://rustup.rs/">Rust toolchain</a> (1.89+). TLS uses <code>ring</code> and timeouts run in native Rust, so you do not need CMake or GNU coreutils. Clone the repository and install with Cargo:</p>
+          <h3>Start natively — zero compilers required</h3>
+          <p>Download prebuilt <code>cli-craft</code> + <code>cli-craft-runtime</code> on <strong>Windows, macOS, or Linux</strong> using built-in OS tools. No Rust, C compiler, Git, Node.js, or Python needed up front (supports global, project-local <code>.cli-craft-tools</code>, or temporary install):</p>
           <div class="snippet">
             <button class="copy" data-source="install-commands" hidden aria-label="Copy installation commands"><svg aria-hidden="true"><use href="#copy"/></svg></button>
-            <pre><code id="install-commands">git clone https://github.com/erwin-rs/Cli-craft.git
-cd Cli-craft
-cargo install --path . --locked
-export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
-cli-craft --version</code></pre>
+            <pre><code id="install-commands"># Windows (built-in PowerShell):
+irm https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.ps1 -OutFile get-cli-craft.ps1
+.\get-cli-craft.ps1 -AddToPath
+
+# Linux / macOS (built-in curl + tar):
+curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | sh
+
+cli-craft env check --json</code></pre>
           </div>
-          <p>You should see <code>cli-craft 0.4.1</code>. Prebuilt release archives ship with <code>SHA256SUMS</code> and <code>install-local.sh</code> on Linux and macOS, or <code>cli-craft.exe</code> on Windows. Generated tools install into <code>~/.local/bin</code> and share a compiled dependency cache under <code>$XDG_CACHE_HOME/cli-craft/target</code>. Stage updates for existing clients with <code>cli-craft generate --update PROJECT --output NEW_DIR</code>; custom files and package versions stay intact, and conflicting edits stop the update for review.</p>
-          <a class="text-link" href="https://github.com/erwin-rs/Cli-craft/blob/main/SKILL.md">Browse all 25 commands <svg aria-hidden="true"><use href="#arrow"/></svg></a>
+          <p>You should see <code>cli-craft 0.5.0</code> and <code>zero_install_ready: true</code>. Built CLIs install into <code>%LOCALAPPDATA%\cli-craft\bin</code> on Windows or <code>~/.local/bin</code> on Linux/macOS. Use <code>--bundle sidecar</code> for an untouched runtime binary, or <code>--build-mode compile</code> only if you edit custom Rust source. Stage updates cleanly with <code>cli-craft generate --update PROJECT --output NEW_DIR</code>.</p>
+          <a class="text-link" href="https://github.com/erwin-rs/Cli-craft/blob/main/SKILL.md">Browse all 26 commands <svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </div>
         <img src="./images/terminal.webp" width="1080" height="720" loading="lazy" alt="A computer at the radio station displays a terminal prompt.">
       </div>
@@ -409,23 +411,23 @@ cli-craft --version</code></pre>
       <div>
         <details>
           <summary>What is Cli-craft?</summary>
-          <p>Cli-craft is an open-source build-time SDK (Apache 2.0) for Linux, macOS, and Windows that generates standalone Rust command-line executables from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local apps, Blender, websites, and game modules. Each generated tool ships with its own Rust source, typed arguments, JSON output, tests, <code>SKILL.md</code>, and <code>coverage.json</code>, and keeps running after Cli-craft is removed.</p>
+          <p>Cli-craft is a cross-platform, native-first CLI builder (Apache 2.0) for Windows, macOS, and Linux. It lets AI agents and developers build standalone native CLIs from scratch for APIs, apps, websites, binaries (using <a href="https://github.com/morluto/rea">REA</a> reverse engineering when no CLI or public API exists), games, and MCP servers — without installing Rust, a C compiler, Git, Node.js, or Python first.</p>
         </details>
         <details>
           <summary>Why generate a standalone CLI instead of calling MCP directly?</summary>
-          <p>A generated CLI embeds its command contract and exposes <code>--fields</code>, <code>--page-size</code>, <code>--max-bytes</code> and <code>--dry-run</code> flags so an agent can discover commands on demand and bound output size without loading every tool schema into context up front. For MCP servers, Cli-craft supports both stdio and Streamable HTTP transports.</p>
+          <p>A built CLI embeds its command contract and exposes <code>--fields</code>, <code>--page-size</code>, <code>--max-bytes</code> and <code>--dry-run</code> flags so an agent can discover commands on demand and bound output size without loading every tool schema into context up front. For MCP servers, Cli-craft supports both stdio and Streamable HTTP transports across Windows, macOS, and Linux.</p>
         </details>
         <details>
           <summary>Can I uninstall Cli-craft afterwards?</summary>
-          <p>Yes. Each compiled binary embeds its contract and backend client. You only need to keep the target service, server, program, or SDK available; Rust is only needed at build time.</p>
+          <p>Yes. Each packed or compiled binary embeds its contract and backend client. You only need to keep the target service, server, or app available. No compiler is required for default native packing; Rust is only needed if you opt into <code>--build-mode compile</code> for custom Rust edits.</p>
         </details>
         <details>
-          <summary>Can it convert an entire website or game?</summary>
-          <p>Coverage depends on the workflows you can observe and the interfaces available. An agent can implement missing integrations in Python, Node or the generated Rust source. Check <code>coverage.json</code> against your inventory before relying on a tool.</p>
+          <summary>Can it convert an entire website, app, or game?</summary>
+          <p>When no CLI or public API exists, an agent uses <a href="https://github.com/morluto/rea">REA</a> (<code>cli-craft research --rea</code> / <code>--rea-cmd</code> / <code>--rea-evidence</code>) to reverse-engineer endpoints, exports, and protocols, then builds the CLI from scratch using native HTTP contracts, OS-native scripts (<code>.ps1</code>/<code>.sh</code>), Python/Node adapters, or custom Rust. Check <code>coverage.json</code> against your inventory before relying on a tool.</p>
         </details>
         <details>
           <summary>How do I call an MCP tool?</summary>
-          <p>Register a server with <code>cli-craft mcp register</code> (stdio or Streamable HTTP). For a server named <code>docs</code>, run <code>cli-craft mcp tools --server docs --json</code> to list tools and parameters, then call one with <code>cli-craft mcp call</code>. The session daemon runs over Unix sockets.</p>
+          <p>Register a server with <code>cli-craft mcp register</code> (stdio or Streamable HTTP). For a server named <code>docs</code>, run <code>cli-craft mcp tools --server docs --json</code> to list tools and parameters, then call one with <code>cli-craft mcp call</code>. On Linux/macOS sessions reuse a Unix socket daemon; on Windows they automatically use direct MCP invocation.</p>
         </details>
         <details>
           <summary>Can I preview an API request before sending it?</summary>

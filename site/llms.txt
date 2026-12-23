@@ -1,25 +1,26 @@
 # Cli-craft
 
-> Open-source build-time SDK (Apache 2.0, v0.4.1) that generates standalone Rust command-line executables for AI agents from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local desktop apps, Blender, websites and game modules.
+> Open-source, cross-platform, native-first CLI builder (Apache 2.0, v0.5.0) for Windows, macOS, and Linux. Build standalone native CLIs from scratch for APIs, apps, websites, binaries (using REA reverse engineering when no CLI or API exists), games, repositories, and MCP servers — without installing Rust, a C compiler, Git, Node.js, or Python first.
 
-Each generated CLI is compiled as an independent Rust package (`Cargo.toml`, `Cargo.lock`, embedded `commands.json`, tests, `SKILL.md`, `coverage.json`, and `NOTICE`) with no CMake requirement (`ring` TLS) and keeps running after Cli-craft is removed. Cli-craft 0.4.1 adds OpenAPI `securitySchemes`/`security` mapping (`--credential-env`), write confirmation gates (`POST`/`PUT`/`PATCH`/`DELETE`), `OUTPUT_AFTER_SUCCESS` protection when formatting fails after a write, optional `--max-bytes` budgets counting metadata and the final newline, `--capture-bytes` for large responses, `--items-path`, `--result-file`, `--deadline-ms`, `--native` passthrough, stdin adapter transport, real `stderr_tail` with semantic exit codes, fail-loud partial discovery, and staged updates (`generate --update`) that keep local adapters, versions, and checks intact. Check `offline_checks` and live backend behavior (`--verify`) separately from interface audits. Cli-craft itself provides 25 commands including `research`, `generate`, `mcp`, `openapi`, `app`, `audit`, and `preview`.
+Prebuilt release archives bundle `cli-craft` together with `cli-craft-runtime`, allowing instant zero-compiler native packing (`--build-mode auto|pack`, `--bundle single|sidecar`) with built-in contract verification (`schema`, `--version`, `--help`, fail-loud exit codes, RFC 9457 JSON errors). Every generated CLI also emits a full standalone Rust project (`Cargo.toml`, `Cargo.lock`, `commands.json`, `SKILL.md`, `coverage.json`, `NOTICE`) for optional custom Rust compilation (`--build-mode compile`). Public GitHub repos are fetched natively over HTTPS without `git`. When a target has no CLI or public API, `cli-craft research` integrates directly with REA (`https://github.com/morluto/rea`, via `rea`, `npx -y rea-agents@latest`, or `--rea-evidence` import) across all REA subcommands and combines reverse-engineering evidence with live API observations in a single workspace. `cli-craft env check` reports OS-native paths and, when an external tool is strictly required, presents both global and temporary/project-local (`.cli-craft-tools/`) install options. All 26 commands (including `env.check`, `research`, `generate`, `audit`, `mcp`, `openapi`, `app`, `preview`, `matrix`, `config`) run cross-platform.
 
 ## Documentation
 
-- [Cli-craft homepage](https://erwin-rs.github.io/Cli-craft/): Interactive examples, evidence-first workflow, installation and FAQ.
-- [Setup and isolated demo](https://erwin-rs.github.io/Cli-craft/get-started.md): Step-by-step Linux installation and standalone verification guide for agents and developers.
-- [Command reference (SKILL.md)](https://github.com/erwin-rs/Cli-craft/blob/main/SKILL.md): Complete reference for all 25 Cli-craft commands.
-- [Generator and research reference](https://github.com/erwin-rs/Cli-craft/blob/main/guides/generation.md): Package boundary, manifest mappings, tolerant OpenAPI compilation, backend checks and strict coverage verification.
-- [Builder skill](https://github.com/erwin-rs/Cli-craft/blob/main/skills/cli-craft/SKILL.md): Agent instructions for researching, building and verifying a standalone CLI for a real target.
+- [Cli-craft homepage](https://erwin-rs.github.io/Cli-craft/): Interactive examples, zero-install Windows/macOS/Linux setup, REA reverse-engineering workflow, and FAQ.
+- [Zero-install quickstart (get-started.md)](https://erwin-rs.github.io/Cli-craft/get-started.md): Cross-platform setup and isolated standalone verification for AI agents and developers.
+- [Builder skill](https://github.com/erwin-rs/Cli-craft/blob/main/skills/cli-craft/SKILL.md): Agent instructions for investigating targets (live APIs + REA reverse engineering), building CLIs from scratch, and verifying independence.
+- [Generation & REA reference](https://github.com/erwin-rs/Cli-craft/blob/main/guides/generation.md): Native packing, sidecar bundles, REA bridge, cross-platform script adapters (`.ps1`/`.sh`/`.py`/`.js`), OpenAPI security, and staged updates.
+- [Command reference (SKILL.md)](https://github.com/erwin-rs/Cli-craft/blob/main/SKILL.md): Complete reference for all 26 Cli-craft commands.
 
-## Examples and Source
+## Examples, Reverse Engineering & Source
 
-- [GitHub repository](https://github.com/erwin-rs/Cli-craft): Source code, issues, releases and README.
-- [Examples directory](https://github.com/erwin-rs/Cli-craft/tree/main/examples): OpenAPI Petstore, local MCP notes server, GNU wc manifest, observed API samples, Python page adapter and Node scoreboard adapter.
-- [CLI audit runner](https://github.com/erwin-rs/Cli-craft/blob/main/src/audit/runner.rs): Agnostic conformance checks (G1-G8 gates and 100-point rubric) for prompts, JSON output, input validation and exit codes.
+- [GitHub repository](https://github.com/erwin-rs/Cli-craft): Source code, prebuilt Windows/macOS/Linux releases, and installers (`scripts/get-cli-craft.ps1`, `scripts/get-cli-craft.sh`).
+- [REA — Reverse Engineer Anything](https://github.com/morluto/rea): External reverse-engineering engine used on demand when targets lack a CLI or public API.
+- [Examples directory](https://github.com/erwin-rs/Cli-craft/tree/main/examples): OpenAPI Petstore, local MCP notes server, GNU wc manifest, observed API samples, Python page adapter, and Node scoreboard adapter.
+- [CLI audit runner](https://github.com/erwin-rs/Cli-craft/blob/main/src/audit/runner.rs): Conformance checks (G1–G8 gates and 100-point rubric) for prompts, JSON output, input validation, and exit codes.
 
 ## Optional
 
-- [Full plain-text reference](https://erwin-rs.github.io/Cli-craft/llms-full.txt): Consolidated single-file text containing setup, skill, generation guide and command reference.
+- [Full plain-text reference](https://erwin-rs.github.io/Cli-craft/llms-full.txt): Consolidated single-file text containing setup, skill, generation guide, and command reference.
 - [Security and trust boundaries](https://github.com/erwin-rs/Cli-craft/blob/main/SECURITY.md): Security model and isolation boundaries.
 - [Apache 2.0 License](https://github.com/erwin-rs/Cli-craft/blob/main/LICENSE): Open-source licensing terms.

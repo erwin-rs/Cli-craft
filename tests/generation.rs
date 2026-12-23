@@ -379,3 +379,299 @@ fn research_infers_nested_body_properties() {
     assert_eq!(schema["properties"]["tags"]["type"], "array");
     assert_eq!(schema["properties"]["tags"]["items"]["type"], "string");
 }
+
+#[test]
+fn zero_compiler_pack_single_and_sidecar_work_without_cargo_on_path() {
+    let runtime = env!("CARGO_BIN_EXE_cli-craft-runtime");
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(
+        dir.join("spec.json"),
+        include_str!("../examples/petstore.json"),
+    )
+    .unwrap();
+
+    // Run `generate --build-mode pack --install` with empty PATH (zero cargo/rustc/cc/git/node/python)
+    let out = Command::new(env!("CARGO_BIN_EXE_cli-craft"))
+        .current_dir(dir)
+        .env("HOME", dir)
+        .env("PATH", "")
+        .env("CLI_CRAFT_RUNTIME_BIN", runtime)
+        .args([
+            "generate",
+            "--openapi",
+            "spec.json",
+            "--name",
+            "packed-pets",
+            "--bin-dir",
+            dir.join("bin").to_str().unwrap(),
+            "--build-mode",
+            "pack",
+            "--install",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "pack failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let res: Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(res["build_mode"], "pack");
+    assert_eq!(res["zero_install"], true);
+    assert_eq!(res["offline_checks"], true);
+
+    let installed = dir
+        .join("bin")
+        .join(format!("packed-pets{}", std::env::consts::EXE_SUFFIX));
+    assert!(installed.is_file());
+    let dry = Command::new(&installed)
+        .env("HOME", dir)
+        .env("PATH", "")
+        .args(["pets", "list", "--limit", "3", "--dry-run"])
+        .output()
+        .unwrap();
+    assert!(
+        dry.status.success(),
+        "packed binary failed: {}",
+        String::from_utf8_lossy(&dry.stderr)
+    );
+    let plan: Value = serde_json::from_slice(&dry.stdout).unwrap();
+    assert_eq!(plan["dry_run"], true);
+    assert_eq!(plan["params"]["limit"], 3);
+
+    // Sidecar bundle keeps runtime binary unmodified and loads sibling .clicraft.json
+    let out2 = Command::new(env!("CARGO_BIN_EXE_cli-craft"))
+        .current_dir(dir)
+        .env("HOME", dir)
+        .env("PATH", "")
+        .env("CLI_CRAFT_RUNTIME_BIN", runtime)
+        .args([
+            "generate",
+            "--openapi",
+            "spec.json",
+            "--name",
+            "sidecar-pets",
+            "--bin-dir",
+            dir.join("bin").to_str().unwrap(),
+            "--build-mode",
+            "pack",
+            "--bundle",
+            "sidecar",
+            "--install",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out2.status.success(),
+        "sidecar pack failed: {}",
+        String::from_utf8_lossy(&out2.stderr)
+    );
+    let sidecar_bin = dir
+        .join("bin")
+        .join(format!("sidecar-pets{}", std::env::consts::EXE_SUFFIX));
+    assert_eq!(fs::read(&sidecar_bin).unwrap(), fs::read(runtime).unwrap());
+    assert!(dir.join("bin/sidecar-pets.clicraft.json").is_file());
+    let schema_out = Command::new(&sidecar_bin)
+        .env("PATH", "")
+        .arg("schema")
+        .output()
+        .unwrap();
+    assert!(schema_out.status.success());
+    let schema_list: Value = serde_json::from_slice(&schema_out.stdout).unwrap();
+    assert_eq!(schema_list.as_array().unwrap().len(), 3);
+}
+
+#[test]
+fn research_imports_rea_evidence_combined_with_api_observations() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+
+    fs::write(
+        dir.join("rea-capture.json"),
+        json!({
+            "evidence_id": "ev-rea-001",
+            "normalized_result": {
+                "artifact_format": "javascript-bundle",
+                "graph": {
+                    "nodes": [{
+                        "observations": [
+                            {
+                                "properties": {
+                                    "module_path": "src/api.js",
+                                    "exported_name": "fetchOrders",
+                                    "callable_id": "c1"
+                                }
+                            },
+                            {
+                                "properties": {
+                                    "method": "post",
+                                    "endpoint": "/v2/orders"
+                                }
+                            }
+                        ]
+                    }]
+                },
+                "endpoints": [{"method": "GET", "path": "/v2/health"}],
+                "limitations": ["dynamic eval skipped"]
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("obs.json"),
+        json!([
+            {"method": "GET", "path": "/v2/health", "status": 200, "response": {"ok": true}}
+        ])
+        .to_string(),
+    )
+    .unwrap();
+
+    let res = run(
+        dir,
+        &[
+            "research",
+            "https://api.example.com",
+            "--observations",
+            "obs.json",
+            "--rea-evidence",
+            "rea-capture.json",
+            "--output",
+            "combined",
+        ],
+        true,
+    );
+    assert_eq!(res["rea_repo"], "https://github.com/morluto/rea");
+    assert!(res["candidates"].as_u64().unwrap() >= 3);
+
+    let inv: Value =
+        serde_json::from_slice(&fs::read(dir.join("combined/inventory.json")).unwrap()).unwrap();
+    let ids: Vec<&str> = inv
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|r| r["id"].as_str())
+        .collect();
+    assert!(ids.contains(&"GET /v2/health"));
+    assert!(ids.contains(&"src/api.js#fetchOrders"));
+    assert!(ids.contains(&"POST /v2/orders"));
+
+    let report: Value =
+        serde_json::from_slice(&fs::read(dir.join("combined/research.json")).unwrap()).unwrap();
+    assert_eq!(report["rea"]["source"], "imported_evidence");
+    assert_eq!(
+        report["rea"]["summary"]["limitations"][0],
+        "dynamic eval skipped"
+    );
+}
+
+#[test]
+fn missing_rea_returns_actionable_global_and_local_install_options() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    fs::write(dir.join("sample.bin"), b"MZdummy").unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_cli-craft"))
+        .current_dir(dir)
+        .env("HOME", dir)
+        .env("PATH", "")
+        .env("CLI_CRAFT_TOOLS_DIR", dir.join("empty-tools"))
+        .env_remove("CLI_CRAFT_REA_BIN")
+        .args([
+            "research",
+            "sample.bin",
+            "--rea",
+            "artifact",
+            "--output",
+            "study",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(6));
+    let err: Value = serde_json::from_slice(&out.stderr).unwrap();
+    assert_eq!(err["error"]["code"], "REA_NOT_FOUND");
+    assert_eq!(
+        err["error"]["details"]["install_options"]["reference_url"],
+        "https://github.com/morluto/rea"
+    );
+    assert!(err["error"]["details"]["install_options"]["global"].is_string());
+    assert!(err["error"]["details"]["install_options"]["local_or_temp"].is_string());
+}
+
+#[cfg(unix)]
+#[test]
+fn native_os_sh_script_adapter_packs_and_runs_zero_install() {
+    let runtime = env!("CARGO_BIN_EXE_cli-craft-runtime");
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+
+    fs::write(
+        dir.join("sh-app.json"),
+        json!({
+            "binary": "sh",
+            "commands": {
+                "ping": {
+                    "summary": "Echo command via built-in sh",
+                    "argv": ["ping"],
+                    "params": {
+                        "msg": {"type": "string", "required": true}
+                    }
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("ping.sh"),
+        "body=$(cat)\nprintf '{\"cmd\":\"%s\",\"input\":%s}\\n' \"$1\" \"$body\"\n",
+    )
+    .unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_cli-craft"))
+        .current_dir(dir)
+        .env("HOME", dir)
+        .env("PATH", "/usr/bin:/bin")
+        .env("CLI_CRAFT_RUNTIME_BIN", runtime)
+        .args([
+            "generate",
+            "--app",
+            "sh-app.json",
+            "--script",
+            "ping.sh",
+            "--name",
+            "native-sh-cli",
+            "--bin-dir",
+            dir.join("bin").to_str().unwrap(),
+            "--build-mode",
+            "pack",
+            "--install",
+            "--json",
+        ])
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "sh adapter pack failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let bin = dir.join("bin/native-sh-cli");
+    let call = Command::new(&bin)
+        .env("PATH", "/usr/bin:/bin")
+        .args(["ping", "--msg", "hola"])
+        .output()
+        .unwrap();
+    assert!(
+        call.status.success(),
+        "sh adapter call failed: {}",
+        String::from_utf8_lossy(&call.stderr)
+    );
+    let parsed: Value = serde_json::from_slice(&call.stdout).unwrap();
+    assert_eq!(parsed["cmd"], "ping");
+    assert_eq!(parsed["input"]["msg"], "hola");
+}

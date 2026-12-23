@@ -1,22 +1,24 @@
-cli-craft 0.4.1 — Generate standalone Rust CLIs for APIs, MCP and software
+cli-craft 0.5.0 — Native-first CLI builder for APIs, apps, websites, binaries (with REA), and MCP
 
 Usage: cli-craft [OPTIONS] <COMMAND>
 
 Examples:
+  cli-craft env check --json
+  cli-craft research https://api.example.com --get /items --output study
+  cli-craft research ./app --rea artifact --output study
   cli-craft generate --openapi api.json --name pets --install
-  cli-craft audit run --bin ./my-cli --json
-  cli-craft mcp tools --server github --fields name,description --json
 
 Commands:
-  research       Record observed behavior and compare evidence
-  generate       Create, test and install a standalone CLI project
+  env            Check zero-install native readiness and optional tool dependencies (REA, Rust, Node, Python)
+  research       Observe live APIs and reverse-engineer apps/binaries with REA (https://github.com/morluto/rea)
+  generate       Build, verify and install a standalone native CLI (zero-compiler pack by default, or Rust compile)
   version        Show version and contract metadata
   schema         Inspect JSON Schema Draft 2020-12 descriptors (Level 2)
   skill          Render Level-0 SKILL.md from compiled registry
-  config         Manage XDG v0.8 config with atomic writes and secret redaction
+  config         Manage OS-native config with atomic writes and secret redaction
   validate-path  Validate paths against traversal, control chars, and smuggling
   audit          List 2026 conformance rules or audit any CLI binary in a sandbox
-  mcp            Discover and call MCP tools through a persistent session
+  mcp            Discover and call MCP tools (persistent daemon on Unix, direct on Windows)
   openapi        Project OpenAPI 3.x specs into validated Agent-First commands
   app            Validate and run declarative local App Manifests (zero shell=True)
   preview        Publish and inspect preview-bundle/v1 visual checkpoints

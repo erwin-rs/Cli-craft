@@ -5,6 +5,7 @@ pub use research::{Research, research};
 mod discover;
 mod emit;
 mod openapi;
+pub mod pack;
 mod update;
 
 use crate::core::error::AppError;
@@ -159,6 +160,47 @@ pub enum Kind {
     Update,
 }
 
+#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq, Default)]
+pub enum BuildMode {
+    /// Pack a standalone native executable with zero compiler when cli-craft-runtime is present, falling back to Rust compilation
+    #[default]
+    Auto,
+    /// Pack a standalone native executable from precompiled cli-craft-runtime (zero Rust/C compiler required)
+    Pack,
+    /// Compile the emitted standalone Rust source package with Cargo and a C toolchain
+    Compile,
+}
+
+impl BuildMode {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Auto => "auto",
+            Self::Pack => "pack",
+            Self::Compile => "compile",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum, PartialEq, Eq, Default)]
+pub enum BundleFormat {
+    /// Single self-contained executable with integrity-checked embedded trailer
+    #[default]
+    Single,
+    /// Unmodified runtime executable plus sibling <name>.clicraft.json bundle
+    Sidecar,
+}
+
+impl BundleFormat {
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Single => "single",
+            Self::Sidecar => "sidecar",
+        }
+    }
+}
+
 #[derive(Args, Debug)]
 pub struct Generate {
     /// Repository directory, GitHub HTTPS URL or descriptor file
@@ -202,9 +244,15 @@ pub struct Generate {
     /// Test, build and install an independent executable
     #[arg(long)]
     install: bool,
-    /// Installation directory (defaults to ~/.local/bin)
+    /// Installation directory (defaults to ~/.local/bin on Unix or %LOCALAPPDATA%\cli-craft\bin on Windows)
     #[arg(long, requires = "install")]
     bin_dir: Option<PathBuf>,
+    /// How to build the executable: auto (zero-compiler pack when available), pack, or compile (Rust/Cargo)
+    #[arg(long, value_enum, default_value_t = BuildMode::Auto)]
+    build_mode: BuildMode,
+    /// Native pack output format: single (one self-contained binary) or sidecar (untouched runtime + .clicraft.json)
+    #[arg(long, value_enum, default_value_t = BundleFormat::Single)]
+    bundle: BundleFormat,
     /// Reviewed app adapter for a repository or app
     #[arg(long)]
     adapter: Option<PathBuf>,
@@ -217,7 +265,7 @@ pub struct Generate {
     /// Require a successful check for every inventoried capability
     #[arg(long, requires = "verify")]
     strict: bool,
-    /// Embed a reviewed Python or Node adapter for an app manifest
+    /// Embed a reviewed script adapter (.ps1, .sh, .py, or .js) for an app manifest
     #[arg(long)]
     script: Option<PathBuf>,
     /// Record the SHA-256 of local research evidence alongside a reviewed adapter
@@ -344,13 +392,9 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
     );
     let output = match &req.output {
         Some(path) => path.clone(),
-        None => PathBuf::from(
-            std::env::var_os("HOME")
-                .or_else(|| std::env::var_os("USERPROFILE"))
-                .context("set HOME or --output")?,
-        )
-        .join("cli-projects")
-        .join(&name),
+        None => crate::core::storage::default_projects_dir()
+            .context("set HOME/USERPROFILE or --output")?
+            .join(&name),
     };
     ensure!(
         !output.try_exists()? && !output.is_symlink(),
@@ -360,12 +404,8 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
     let bin = if req.install {
         let dir = match &req.bin_dir {
             Some(d) => d.clone(),
-            None => PathBuf::from(
-                std::env::var_os("HOME")
-                    .or_else(|| std::env::var_os("USERPROFILE"))
-                    .context("set HOME or --bin-dir")?,
-            )
-            .join(".local/bin"),
+            None => crate::core::storage::default_bin_dir()
+                .context("set HOME/USERPROFILE/LOCALAPPDATA or --bin-dir")?,
         };
         let dest = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
         ensure!(
@@ -373,11 +413,28 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             "executable already exists: {}",
             dest.display()
         );
+        if req.bundle == BundleFormat::Sidecar {
+            let sidecar = pack::sidecar_path_for(&dest)?;
+            ensure!(
+                !sidecar.try_exists()? && !sidecar.is_symlink(),
+                "sidecar bundle already exists: {}",
+                sidecar.display()
+            );
+        }
         Some(dest)
     } else {
         None
     };
-    let mut result = json!({"name":name,"project":output,"executable":bin,"dry_run":dry,"offline_checks":false,"checked":false});
+    let mut result = json!({
+        "name": name,
+        "project": output,
+        "executable": bin,
+        "dry_run": dry,
+        "build_mode": req.build_mode.as_str(),
+        "bundle_format": req.bundle.as_str(),
+        "offline_checks": false,
+        "checked": false
+    });
     if dry {
         result["planned_actions"] = json!([{"op":"discover"},{"op":"generate","path":output}]);
         if req.check || req.install || req.verify {
@@ -477,11 +534,14 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         let ext = path
             .extension()
             .and_then(|e| e.to_str())
-            .context("expected .py or .js")?;
+            .context("expected .ps1, .sh, .py or .js")?;
+        let binary = catalog["binary"].as_str().unwrap_or("");
         ensure!(
-            (ext == "py" && catalog["binary"] == "python3")
-                || (ext == "js" && catalog["binary"] == "node"),
-            "use python3 with .py or node with .js"
+            (ext == "py" && matches!(binary, "python3" | "python" | "py"))
+                || (ext == "js" && binary == "node")
+                || (ext == "ps1" && matches!(binary, "powershell" | "pwsh"))
+                || (ext == "sh" && binary == "sh"),
+            "match script extension with binary: .ps1 (powershell/pwsh), .sh (sh), .py (python3/python/py), or .js (node)"
         );
         catalog["backend"] = json!("script");
         Some(String::from_utf8(read(path)?)?)
@@ -594,6 +654,8 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             .collect::<Vec<_>>()
     );
     result["verified"] = json!(0);
+    let runtime_deps = runtime_dependencies(&catalog);
+    result["runtime_dependencies"] = json!(runtime_deps);
     if kind == Kind::Update {
         update::stage(
             Path::new(source),
@@ -603,27 +665,142 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             &mut result,
         )?;
     } else {
-        emit::publish(&output, &name, &catalog, script, &report)?;
+        emit::publish(&output, &name, &catalog, script.clone(), &report)?;
     }
     if req.check || req.install || req.verify {
-        let artifact = emit::build(&output, &name)
-            .with_context(|| format!("project saved in {}", output.display()))?;
-        result["offline_checks"] = json!(true);
-        result["checked"] = json!(true);
-        if req.verify {
-            result["verified"] = json!(coverage::verify(
-                &artifact,
-                &output,
-                req.inventory.as_deref().context("missing inventory")?,
-                report,
-                req.strict
-            )?);
-        }
-        if let Some(dest) = bin {
-            emit::install(&artifact, &dest)?;
+        let chosen_mode = match req.build_mode {
+            BuildMode::Pack => BuildMode::Pack,
+            BuildMode::Compile => BuildMode::Compile,
+            BuildMode::Auto => {
+                if crate::env::find_runtime_binary().is_some() {
+                    BuildMode::Pack
+                } else if crate::env::find_executable(&["cargo"]).is_some() {
+                    BuildMode::Compile
+                } else {
+                    return Err(TypedError(crate::env::missing_dependency_error(
+                        "runtime",
+                        "RUNTIME_AND_COMPILER_MISSING",
+                        "building a standalone native CLI executable (neither precompiled cli-craft-runtime nor Rust/Cargo was found)",
+                    ))
+                    .into());
+                }
+            }
+        };
+        result["build_mode"] = json!(chosen_mode.as_str());
+        result["zero_install"] = json!(chosen_mode == BuildMode::Pack);
+
+        match chosen_mode {
+            BuildMode::Pack => {
+                let (runtime_bin, runtime_src) =
+                    crate::env::find_runtime_binary().ok_or_else(|| {
+                        TypedError(crate::env::missing_dependency_error(
+                            "runtime",
+                            "RUNTIME_NOT_FOUND",
+                            "packing a standalone native CLI without Rust (--build-mode pack)",
+                        ))
+                    })?;
+                result["runtime_source"] = json!(runtime_src);
+                let adapter_text = if catalog["backend"] == "blender" {
+                    Some(include_str!("../../templates/native/blender.py").to_string())
+                } else if script.is_some() {
+                    script
+                } else if kind == Kind::Update && catalog["backend"] == "script" {
+                    let existing = output.join("src/adapter.txt");
+                    existing
+                        .is_file()
+                        .then(|| fs::read_to_string(existing))
+                        .transpose()?
+                } else {
+                    None
+                };
+                let bundle = pack::PackedBundle::new(&name, catalog.clone(), adapter_text);
+                let stage = tempfile::tempdir()?;
+                let staged_bin = stage
+                    .path()
+                    .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+                match req.bundle {
+                    BundleFormat::Single => {
+                        pack::write_single_binary(&runtime_bin, &staged_bin, &bundle)?;
+                    }
+                    BundleFormat::Sidecar => {
+                        pack::write_sidecar_bundle(&runtime_bin, &staged_bin, &bundle)?;
+                    }
+                }
+                emit::verify_packed_binary(&staged_bin, &name, &catalog)
+                    .with_context(|| format!("project saved in {}", output.display()))?;
+                result["offline_checks"] = json!(true);
+                result["checked"] = json!(true);
+                if req.verify {
+                    result["verified"] = json!(coverage::verify(
+                        &staged_bin,
+                        &output,
+                        req.inventory.as_deref().context("missing inventory")?,
+                        report,
+                        req.strict
+                    )?);
+                }
+                if let Some(dest) = bin {
+                    match req.bundle {
+                        BundleFormat::Single => {
+                            pack::write_single_binary(&runtime_bin, &dest, &bundle)?;
+                        }
+                        BundleFormat::Sidecar => {
+                            let sidecar = pack::write_sidecar_bundle(&runtime_bin, &dest, &bundle)?;
+                            result["sidecar_bundle"] = json!(sidecar);
+                        }
+                    }
+                }
+            }
+            BuildMode::Compile => {
+                if crate::env::find_executable(&["cargo"]).is_none() {
+                    return Err(TypedError(crate::env::missing_dependency_error(
+                        "rust",
+                        "RUST_NOT_FOUND",
+                        "compiling custom Rust source (--build-mode compile)",
+                    ))
+                    .into());
+                }
+                let artifact = emit::build(&output, &name)
+                    .with_context(|| format!("project saved in {}", output.display()))?;
+                result["offline_checks"] = json!(true);
+                result["checked"] = json!(true);
+                if req.verify {
+                    result["verified"] = json!(coverage::verify(
+                        &artifact,
+                        &output,
+                        req.inventory.as_deref().context("missing inventory")?,
+                        report,
+                        req.strict
+                    )?);
+                }
+                if let Some(dest) = bin {
+                    emit::install(&artifact, &dest)?;
+                }
+            }
+            BuildMode::Auto => unreachable!("Auto resolves to Pack or Compile above"),
         }
     }
     Ok(result)
+}
+
+fn runtime_dependencies(catalog: &Value) -> Vec<String> {
+    match catalog["backend"].as_str().unwrap_or("") {
+        "openapi" => vec![],
+        "mcp" => {
+            if let Some(cmd) = catalog["profile"]["command"].as_str() {
+                vec![cmd.to_string()]
+            } else {
+                vec![]
+            }
+        }
+        "blender" => vec!["blender".to_string()],
+        "app" | "cli" | "script" => catalog["binary"]
+            .as_str()
+            .filter(|s| !s.is_empty())
+            .map(|s| vec![s.to_string()])
+            .unwrap_or_default(),
+        _ => vec![],
+    }
 }
 
 fn summary(value: &Value) -> String {

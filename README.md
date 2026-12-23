@@ -1,21 +1,73 @@
 # Cli-craft
 
-Build an independent Rust CLI for an API, MCP server or application. Each tool has its own source project, executable, typed arguments, JSON output, tests and agent instructions. The installed client can run after you remove Cli-craft. It still needs its actual backend.
+**Build standalone, native CLIs from scratch for any API, app, website, binary, game, or MCP server — on Windows, macOS, and Linux, without installing compilers or runtimes first.**
 
-[Interactive examples](https://erwin-rs.github.io/Cli-craft/) · [Generation guide](guides/generation.md) · [Agent workflow](guides/agent-workflow.md) · [Guía en español](guides/01-empezar-desde-cero.md) · [Command reference](SKILL.md)
+[Interactive site](https://erwin-rs.github.io/Cli-craft/) · [Quickstart (Zero-Install)](https://erwin-rs.github.io/Cli-craft/get-started.md) · [Builder skill](skills/cli-craft/SKILL.md) · [Generation reference](guides/generation.md) · [Guía en español](guides/01-empezar-desde-cero.md) · [Command reference](SKILL.md)
 
-CLI Craft 0.4 is a build-time SDK. Prefer an existing domain CLI first. [Authentication, reliable output and staged updates](guides/generation.md#native-and-agent-workflows-in-04) cover the agent workflow.
+Cli-craft (`0.5.0`) is a **cross-platform, native-first CLI builder** for AI agents and developers. Give your coding agent this repository URL on a fresh Windows, macOS, or Linux machine:
 
-## Build your first tool
+1. **Zero-install native start**: Prebuilt release archives ship `cli-craft` together with `cli-craft-runtime` for Windows, macOS, and Linux. You can download, verify, build, test, and install standalone native CLIs **without installing Rust, a C compiler, Git, Node.js, or Python**.
+2. **Build CLIs from scratch — even when no CLI or public API exists**: Observe real responses directly for APIs, or use **[REA (Reverse Engineer Anything)](https://github.com/morluto/rea)** to reverse-engineer apps, websites, Electron bundles, desktop programs, games, and binaries, uncover their endpoints/protocols/exports, and build a brand-new standalone CLI from that evidence.
+3. **Explicit, honest dependency policy**: External tools (Node.js for REA reverse engineering, Rust + C toolchain for optional custom Rust compilation, Python/Node for specific adapters) are **never required up front**. When a specific target strictly requires one, `cli-craft env check` notifies you and offers both **global** and **temporary / project-local** installation (`.cli-craft-tools/` or temp dir).
+4. **Independent output**: Every built CLI runs on its own after you remove Cli-craft — with typed flags, JSON / NDJSON output, RFC 9457 JSON errors, semantic exit codes (`0`–`6`), `--dry-run`, `--yes` write gates, `--fields`, `--max-bytes`, `--result-file`, `SKILL.md`, `coverage.json`, and an editable standalone Rust source project.
 
-On Linux, use stable Rust (1.89+), a C compiler and Git. CMake and GNU coreutils are not required (`ring` TLS and native Rust timeouts are built in). Cargo fetches dependencies on the first build and reuses a shared target cache under `$XDG_CACHE_HOME/cli-craft/target`. Run from a trusted working directory.
+---
+
+## Start in 30 seconds (no Rust, no C compiler, no Git)
+
+### Windows (built-in PowerShell — Windows 10/11 out of the box)
+
+```powershell
+# Download verified prebuilt cli-craft.exe + cli-craft-runtime.exe
+irm https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.ps1 -OutFile get-cli-craft.ps1
+.\get-cli-craft.ps1 -AddToPath
+# Prefer no global changes? Use: .\get-cli-craft.ps1 -Local  (or -Temp)
+
+cli-craft env check --json
+```
+
+### Linux & macOS (built-in `curl` + `tar`)
 
 ```sh
-git clone https://github.com/erwin-rs/Cli-craft.git
-cd Cli-craft
-cargo install --path . --locked
-export PATH="$HOME/.cargo/bin:$HOME/.local/bin:$PATH"
+curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | sh
+# Prefer a project-local or temp folder? Set CLI_CRAFT_INSTALL_DIR="$PWD/.cli-craft-tools/bin"
+
+cli-craft env check --json
+```
+
+> Or pass this prompt directly to any terminal-capable AI agent (Antigravity, Claude, Codex, Cursor, ChatGPT):
+>
+> **Read https://erwin-rs.github.io/Cli-craft/get-started.md and set up Cli-craft natively on this OS without installing unnecessary dependencies. Then build and verify a standalone CLI for my target.**
+
+---
+
+## How Cli-craft builds a CLI from scratch
+
+```text
+  Target (API / Website / Desktop App / Binary / Game / MCP / Repo)
+                                ↓
+  Has observable API? ──Yes──▶  cli-craft research URL --get /path
+         │
+        No (closed app, undocumented web/desktop/binary)
+         ↓
+  Reverse-engineer with REA (https://github.com/morluto/rea)
+  cli-craft research ./target --rea artifact|javascript|desktop|--rea-cmd ...
+                                ↓
+  Combine evidence + live observations → reconcile inventory.json
+                                ↓
+  cli-craft generate ... --install
+    • Default (--build-mode auto/pack): packs standalone native executable
+      in <100 ms with ZERO compiler + runs built-in contract checks
+    • Optional (--build-mode compile): compiles custom edited Rust source
+                                ↓
+  Independent CLI (runs without Cli-craft) → real backend
+```
+
+### Example 1: Build a standalone CLI with zero compiler
+
+```sh
 cli-craft generate --openapi examples/petstore.json --name petstore --install
+petstore schema --fields command
 petstore pets list --limit 3 --dry-run
 ```
 
@@ -23,40 +75,11 @@ petstore pets list --limit 3 --dry-run
 {"dry_run":true,"command":"pets list","backend":"openapi","params":{"limit":3},"method":"GET","path":"/pets","requires_confirmation":false,"native":false,"planned_actions":[{"op":"openapi","command":"pets list","method":"GET","path":"/pets"}]}
 ```
 
-The sample URL is a placeholder. Use a test service with `--base-url` for live requests. The client rejects invalid arguments such as `--limit hello` locally.
+- **Default project directory**: `~/cli-projects/petstore` (Windows: `%USERPROFILE%\cli-projects\petstore`)
+- **Default executable directory**: `~/.local/bin/petstore` (Windows: `%LOCALAPPDATA%\cli-craft\bin\petstore.exe`)
+- **Zero-compiler pack formats**: `--bundle single` (default, one self-contained native binary with SHA-256 verified `CLICRAFT_PACK_V1` trailer) or `--bundle sidecar` (untouched runtime binary + sibling `<name>.clicraft.json`).
 
-```sh
-petstore schema --fields command
-petstore schema pets create
-petstore pets create --body '{"name":"Firulais"}' --dry-run
-petstore pets delete --id 42 --dry-run
-```
-
-The project goes to `~/cli-projects/petstore` and the executable to `~/.local/bin/petstore`. Choose different locations with `--output` and `--bin-dir`. Existing destinations are never replaced by generation. Omit `--install` to write only source or use `--check` to test and compile without installing.
-
-## Let an agent build it
-
-Give a terminal-capable agent this [setup guide](https://erwin-rs.github.io/Cli-craft/get-started.md) or copy the following prompt.
-
-> Read https://erwin-rs.github.io/Cli-craft/get-started.md and install Cli-craft. Generate a local example, then verify the new CLI outside the project without Cli-craft on PATH.
-
-For your own target, give the agent the [builder skill](skills/cli-craft/SKILL.md), the workflows you want to cover and a test environment. The agent can write a dedicated adapter when discovery alone is insufficient.
-
-## Start with what the target actually does
-
-```text
-Observed responses / app behavior / MCP tools / local artifacts
-                            ↓
-            Review evidence and compare docs
-                            ↓
-        Map capabilities and write missing adapters
-                            ↓
-             Generate → test → install
-                            ↓
-       Agent → independent CLI → real backend
-```
-
-For an unfamiliar API, start with authorized responses. Compare with documentation afterwards. This offline example uses the [supplied samples](examples/observations.json).
+### Example 2: Discover an undocumented API from real responses first
 
 ```sh
 cli-craft research https://api.example.com/v1 \
@@ -67,37 +90,54 @@ cli-craft generate study --inventory study/inventory.json \
 observed-api schema --fields command
 ```
 
-Only one route succeeded in the samples. The other two operations remain visible as gaps. Review `study/research.json`, the proposed `study/openapi.json` and the generated `coverage.json`. You can also supply explicit read requests with `research --get`. A saved OpenAPI file can be compiled directly when you already know the contract.
+Only operations confirmed by real 2xx responses enter the generated HTTP draft; docs-only and failing endpoints remain visible as gaps in `coverage.json`.
 
-## Choose an integration
+### Example 3: Reverse-engineer an app or binary with REA (`morluto/rea`)
 
-| Target | Starting point | What it provides |
+When a program, website, Electron app, desktop software, game, or binary does not expose a CLI or public API, Cli-craft integrates directly with **[REA](https://github.com/morluto/rea)** — without bundling REA's codebase:
+
+```sh
+# Check if REA (`rea` or `npx rea-agents@latest`) is ready; prints global & temp install options if missing
+cli-craft env check --for rea --json
+
+# Run any REA preset (artifact, javascript, desktop, contract, dotnet, jvm, apk, sqlite)
+cli-craft research ./my-app --rea artifact --output study
+
+# Or invoke ANY REA subcommand directly, or import REA JSON evidence from MCP/CLI
+cli-craft research ./my-app --rea-cmd inspect-artifact --output study
+cli-craft research https://api.app.local --rea-evidence ./rea-capture.json --observations ./obs.json --output study
+```
+
+REA is kept decoupled so you never pay for it unless reverse engineering is actually needed. If Node.js/REA is missing when you invoke `--rea`, Cli-craft notifies you transparently and provides both a **global** and a **temporary / project-local** (`.cli-craft-tools/`) setup path.
+
+---
+
+## Supported targets and built-in capabilities
+
+| Target | How to build from scratch | Zero-install runtime? |
 |---|---|---|
-| OpenAPI 3 | `generate --openapi api.yaml` | HTTP client with schema validation and typed flags |
-| MCP | `generate --mcp profile.json` | One command per discovered tool, independent stdio or HTTP client |
-| Existing CLI | `generate --cli git` | Help-based subcommands and explicit argument forwarding |
-| Local app | `generate --app examples/words.json` | Named commands, direct argument templates and optional output checks |
-| Blender | `generate --app blender` | Five commands to create, edit, inspect and render scenes |
-| Repository | `generate ./project` | Detect a supported descriptor or provide a reviewed adapter |
-| Website | [Page reader](examples/page-adapter.py) | An embedded Python adapter for title and headings |
-| Game or SDK | [Scoreboard](examples/scoreboard-adapter.js) | REA-assisted discovery, Node adapter and verified mappings |
+| **Undocumented app / binary / web / game** | `research <target> --rea <preset>\|--rea-cmd ...` → build HTTP contract or adapter → `generate --install` | Builder: yes · REA analysis notifies if Node.js is needed |
+| **Observed / REST / OpenAPI 3 API** | `research URL --get /path` or `generate --openapi api.yaml --install` | **100% zero external deps** |
+| **Local app / OS automation** | `generate --app manifest.json [--script adapter.ps1\|.sh\|.py\|.js] --install` | **Yes** with native binary, `.ps1` (Windows), or `.sh` (Linux/macOS) |
+| **MCP server (stdio or HTTP)** | `generate --mcp profile.json --install` | Built-in MCP client (keeps target MCP server) |
+| **GitHub repository** | `generate https://github.com/owner/repo --install` | **Yes** — fetches HTTPS tarball natively without `git` |
+| **Blender** | `generate --app blender --install` | Built-in adapter (requires Blender) |
+| **Existing CLI** | `generate --cli <bin> --install` | Wraps existing binary with JSON/schema contract |
 
-Prefix the commands with `cli-craft`. Add `--install` to build and install. See the [full walkthroughs](guides/generation.md) for prerequisites, syntax and limitations.
+All existing Cli-craft utilities remain available and cross-platform: `env check`, `research`, `generate`, `audit` (Gold 8/8 conformance gates), `mcp` (Unix daemon + automatic direct fallback on Windows), `openapi`, `app`, `preview` (+ optional `viewer-go`), `matrix`, `config`, `schema`, `skill`, and `validate-path`.
 
-## Verification and scope
+---
 
-`--install` runs offline contract tests and a compiled schema check. `--verify` runs explicitly supplied backend checks. `--strict` requires a passing check for every inventory entry before installation. The inventory defines the denominator. A small inventory cannot establish full product coverage.
+## Optional: build from source (developers & custom Rust compilation)
 
-CLI Craft does not automatically infer every feature of an arbitrary site, binary or game. The agent investigates, maps and implements workflows beyond the supported input formats. [REA](https://github.com/morluto/rea) can provide evidence from local artifacts. The [CLI-Anything](https://github.com/HKUDS/CLI-Anything) methodology inspired the independent packages and backend testing.
+You only need Rust (1.89+) and a C toolchain if you want to build Cli-craft itself from source or compile customized Rust source in a generated project (`cli-craft generate ... --build-mode compile`):
 
-Existing `mcp`, `openapi`, `app`, `matrix`, `audit` and `preview` commands remain available. Generated tools emit JSON or `--format ndjson`, RFC 9457 JSON errors with semantic exit codes, `--fields`, `--page-size` and progressive `--max-bytes` truncation, and pass `cli-craft audit run` at Gold (8/8 gates). Token cost depends on the model and workload.
+```sh
+git clone https://github.com/erwin-rs/Cli-craft.git
+cd Cli-craft
+cargo build --release --locked --bins
+```
 
-[Testing](tests/TEST.md) · [Security and trust boundaries](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+Both `target/release/cli-craft` and `target/release/cli-craft-runtime` are produced with zero CMake or external TLS C libraries (`ring` TLS and pure-Rust archive extraction are built in).
 
-### Installing an SDK artifact
-
-The native CI matrix prepares OS-specific artifacts. On Linux or macOS, extract a trusted matching build, check the provenance and run `sh install-local.sh` from its directory. The installer checks the bundled SHA-256 and refuses to overwrite an existing executable. Pass an absolute bin directory for side-by-side testing. On Windows verify `cli-craft.exe` against SHA256SUMS before placing it on PATH. Source generation and compilation remain separate steps. The installed client does not need the builder, compiler or a shared Cli-craft runtime.
-
-### 0.4.1
-
-[Stage an update](guides/generation.md#updating-a-client-in-041) to keep local adapters and tests. The SDK counts metadata and the final newline in output budgets. An agent that receives `OUTPUT_AFTER_SUCCESS` should look up the completed operation before doing anything else.
+[Builder skill](skills/cli-craft/SKILL.md) · [Generation guide](guides/generation.md) · [Testing](tests/TEST.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE)

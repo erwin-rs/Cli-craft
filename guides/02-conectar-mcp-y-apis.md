@@ -1,52 +1,68 @@
-# Integraciones y descubrimiento
+# Integraciones, ingeniería inversa con REA y adaptadores
 
-Ejecutá estos ejemplos desde el repositorio después de [instalar](01-empezar-desde-cero.md).
+Después de [preparar Cli-craft](01-empezar-desde-cero.md), podés construir CLIs independientes para cualquier tipo de objetivo sin necesidad de compilar Rust.
 
-## Servidores MCP
+## Ingeniería inversa con REA (`morluto/rea`) cuando no existe CLI ni API
 
-```bash
-cli-craft mcp register --name notas-demo --transport stdio \
-  --command python3 --args "$PWD/examples/notes-server.py"
-cli-craft generate --mcp notas-demo --name notas --install
-notas count-words --text "hola desde Córdoba"
-```
+Cuando una aplicación, web, binario o juego no ofrece una CLI ni una API documentada, el agente usa **[REA](https://github.com/morluto/rea)** para inspeccionar su estructura, endpoints, exportaciones o protocolos y construir una CLI nueva desde cero:
 
-La respuesta es `{"words":3}`. El cliente generado necesita Python y el archivo del servidor. Usa el protocolo MCP directamente. También podés pasar un perfil JSON con los campos command y args, o una URL HTTP con header_env. Los secretos van en variables de entorno.
+```sh
+# 1. Revisar si REA (`rea` o `npx rea-agents@latest`) está disponible
+cli-craft env check --for rea --json
 
-## Programas y CLIs existentes
-
-```bash
-cli-craft generate --cli git --name git-client --install
-git-client status -- --short
-cli-craft generate --app examples/words.json --name palabras --install
-palabras count --file README.md
-```
-
-El primer caso analiza la ayuda y permite reenviar argumentos después de `--`. El segundo define un comando específico con parámetros tipados. El manifiesto se compila con el cliente.
-
-## Aplicaciones de escritorio
-
-```bash
-cli-craft generate --app blender --install
-blender-cli scene create --output escena.blend
-blender-cli object add --input escena.blend --output otra.blend --shape sphere --name Bola --x 2
-blender-cli scene inspect --input otra.blend
-blender-cli render --input otra.blend --output vista.png
-```
-
-Para ejecutar estas operaciones necesitás Blender disponible en PATH. Cada cambio escribe un archivo nuevo. La integración incluida cubre cinco comandos.
-
-## Webs y juegos
-
-La [referencia](generation.md) muestra un lector de páginas HTML y un ejemplo de un juego. En el segundo, REA analiza un módulo local y encuentra las funciones exportadas. El agente revisa esas funciones y crea un adaptador de Node que llama al módulo de verdad. El inventario contiene entradas de prueba y las respuestas esperadas.
-
-```bash
-export SCOREBOARD_MODULE="$PWD/examples/scoreboard/game.js"
+# 2. Investigar con cualquier preset de REA (artifact, javascript, desktop, contract, dotnet, jvm, apk, sqlite)
 cli-craft research examples/scoreboard --rea javascript --output estudio-juego
+
+# O ejecutar cualquier subcomando de REA directamente
+cli-craft research ./mi-programa.exe --rea-cmd inspect-artifact --output estudio-bin
+
+# O importar evidencia JSON generada previamente con REA MCP / CLI y combinarla con respuestas reales
+cli-craft research https://api.ejemplo.com \
+  --rea-evidence ./evidencia-rea.json \
+  --observations examples/observations.json \
+  --output estudio-combinado
+```
+
+Con la evidencia revisada y el inventario reconciliado, construís y verificás la CLI:
+
+```sh
+export SCOREBOARD_MODULE="$PWD/examples/scoreboard/game.js"
 cli-craft generate --app examples/scoreboard-app.json --script examples/scoreboard-adapter.js \
   --inventory examples/scoreboard-inventory.json --evidence estudio-juego/rea.json \
   --verify --strict --name puntajes --install
 puntajes best --scores '[{"name":"Sol","points":4},{"name":"Paz","points":8}]'
 ```
 
-Para otro juego o web, el agente debe investigar los flujos permitidos, escribir el adaptador específico y probarlo. No hay garantía de descubrir todas las funciones a partir de una URL o un archivo.
+## Adaptadores sin dependencias extra (nativos del SO)
+
+Para lógica personalizada, Cli-craft soporta scripts integrados en el propio sistema operativo antes de pedir Python o Node:
+- **Windows (cero instalaciones)**: `binary: "powershell"` (o `"pwsh"`) con `--script adapter.ps1`.
+- **Linux / macOS (cero instalaciones)**: `binary: "sh"` con `--script adapter.sh`.
+- **Multiplataforma opcional**: `binary: "python3"` (detecta automáticamente `python3`, `python` o `py -3` en Windows) con `--script adapter.py`, o `binary: "node"` con `--script adapter.js`.
+
+## Servidores MCP (funciona en Windows, macOS y Linux)
+
+```sh
+cli-craft mcp register --name notas-demo --transport stdio \
+  --command python3 --args "$PWD/examples/notes-server.py"
+cli-craft generate --mcp notas-demo --name notas --install
+notas count-words --text "hola desde Córdoba"
+```
+
+El cliente generado embebe su propio cliente MCP (stdio o Streamable HTTP). En Windows, `cli-craft mcp tools` y `cli-craft mcp call` usan invocación directa automáticamente (en Linux/macOS aprovechan el daemon Unix socket).
+
+## Repositorios GitHub (sin instalar `git`)
+
+```sh
+cli-craft generate https://github.com/owner/repo --name mi-cli --install
+```
+
+Cli-craft descarga el archivo del repositorio público directamente por HTTPS y lo descomprime en Rust puro sin necesitar `git`.
+
+## Aplicaciones locales, Blender y CLIs existentes
+
+```sh
+cli-craft generate --app blender --install
+cli-craft generate --app examples/words.json --name palabras --install
+cli-craft generate --cli git --name git-client --install
+```

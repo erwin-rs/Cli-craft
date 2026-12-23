@@ -1,0 +1,81 @@
+# Zero-install Windows bootstrapper for Cli-craft (Windows 10/11 built-in PowerShell only).
+# Downloads precompiled cli-craft.exe + cli-craft-runtime.exe from GitHub Releases and verifies SHA-256.
+# Examples:
+#   Global user install:   .\get-cli-craft.ps1 -AddToPath
+#   Project-local install: .\get-cli-craft.ps1 -Local
+#   Temporary install:     .\get-cli-craft.ps1 -Temp
+[CmdletBinding()]
+param(
+    [string]$Version = "latest",
+    [string]$BinDir = "",
+    [switch]$Local,
+    [switch]$Temp,
+    [switch]$AddToPath,
+    [switch]$Force
+)
+
+$ErrorActionPreference = "Stop"
+$Repo = "erwin-rs/Cli-craft"
+$Headers = @{ "User-Agent" = "cli-craft-bootstrap" }
+
+if ($Version -eq "latest") {
+    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest" -Headers $Headers
+    $tag = $release.tag_name
+} else {
+    $tag = if ($Version.StartsWith("v")) { $Version } else { "v$Version" }
+    $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$tag" -Headers $Headers
+}
+
+$asset = $release.assets | Where-Object { $_.name -like "*windows-x86_64.zip" } | Select-Object -First 1
+if (-not $asset) {
+    throw "No Windows x86_64 release archive found in $Repo release $tag."
+}
+
+$work = Join-Path $env:TEMP "cli-craft-dl-$([Guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory -Force -Path $work | Out-Null
+try {
+    $zipPath = Join-Path $work $asset.name
+    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath -Headers $Headers
+
+    $sumsAsset = $release.assets | Where-Object { $_.name -eq "SHA256SUMS" } | Select-Object -First 1
+    if ($sumsAsset) {
+        $sumsPath = Join-Path $work "RELEASE_SHA256SUMS"
+        Invoke-WebRequest -Uri $sumsAsset.browser_download_url -OutFile $sumsPath -Headers $Headers
+        $matchLine = Get-Content $sumsPath | Where-Object { $_ -like "*$($asset.name)*" } | Select-Object -First 1
+        if ($matchLine) {
+            $expected = ($matchLine -split "\s+")[0].Trim().ToLowerInvariant()
+            $actual = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($actual -ne $expected) {
+                throw "Release archive SHA-256 mismatch: expected $expected, got $actual"
+            }
+        }
+    }
+
+    $extractDir = Join-Path $work "extracted"
+    Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
+
+    $installer = Get-ChildItem -Path $extractDir -Recurse -Filter "install.ps1" | Select-Object -First 1
+    if ($installer) {
+        $params = @{}
+        if ($BinDir) { $params["BinDir"] = $BinDir }
+        if ($Local) { $params["Local"] = $true }
+        if ($Temp) { $params["Temp"] = $true }
+        if ($AddToPath) { $params["AddToPath"] = $true }
+        if ($Force) { $params["Force"] = $true }
+        & $installer.FullName @params
+    } else {
+        # Fallback for archives without bundled install.ps1
+        if ([string]::IsNullOrWhiteSpace($BinDir)) {
+            $BinDir = if ($Temp) { Join-Path $env:TEMP "cli-craft-bin" }
+                      elseif ($Local) { Join-Path (Get-Location).Path ".cli-craft-tools\bin" }
+                      else { Join-Path $env:LOCALAPPDATA "cli-craft\bin" }
+        }
+        New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
+        Get-ChildItem -Path $extractDir -Recurse -Filter "cli-craft*.exe" | ForEach-Object {
+            Copy-Item -Path $_.FullName -Destination (Join-Path $BinDir $_.Name) -Force:$Force
+        }
+        & (Join-Path $BinDir "cli-craft.exe") --version
+    }
+} finally {
+    Remove-Item -Path $work -Recurse -Force -ErrorAction SilentlyContinue
+}

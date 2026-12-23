@@ -1,20 +1,24 @@
 ---
 name: cli-craft
-description: Generate standalone Rust CLIs from OpenAPI, MCP, applications and repositories.
+description: Cross-platform native-first CLI builder. Research APIs, reverse-engineer apps/binaries with REA (https://github.com/morluto/rea), and build standalone CLIs from scratch.
 ---
 
 # cli-craft
 
-Rust CLI generator (`0.4.1`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
+Native-first CLI builder (`0.5.0`, `agent-first-cli/2026`) for Windows, macOS, and Linux. Packs standalone native CLIs without installing Rust, C compilers, Git, Node, or Python when `cli-craft-runtime` is present; notifies clearly with global or temporary/project-local install options only when an external tool is strictly required. Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
 
 ## Build workflow
 
-For a new target, first observe authorized behavior with research, then compare documentation. Read the generated AGENT.md. Record gaps and use REA for local artifacts when needed. Generate a standalone project and test from outside the project. Run cli-craft schema generate for options.
+1. Run `cli-craft env check --json` to verify zero-install native readiness and OS paths.
+2. For a target with an API, observe real authorized responses with `cli-craft research`, then compare docs.
+3. For a target with NO CLI or public API (desktop app, website, Electron, binary, game), apply reverse engineering with REA (`https://github.com/morluto/rea`) via `cli-craft research <target> --rea <preset>|--rea-cmd <cmd>|--rea-evidence <file> --output study`.
+4. Build, test, and install a standalone native CLI with `cli-craft generate ... --install` (zero-compiler native pack by default; `--build-mode compile` when custom Rust source compilation is needed).
 
 ## Commands
 
 | Command | Read-Only | Idempotent | Summary |
 | --- | --- | --- | --- |
+| `env.check` | true | true | Check OS-native paths, zero-install runtime readiness, and global or temporary/project-local install options for optional tools (REA, Rust, Node, Python, Git). |
 | `version` | true | true | Emit version and 2026 Agent-First CLI contract metadata. |
 | `schema` | true | true | List available commands or inspect a Draft 2020-12 JSON Schema descriptor for one command. |
 | `skill.render` | false | true | Generate a compact Level-0 SKILL.md directly from the compiled runtime command registry. |
@@ -38,8 +42,8 @@ For a new target, first observe authorized behavior with research, then compare 
 | `preview.inspect` | true | true | Inspect a preview-bundle/v1 directory or live session returning compact trajectory_summary metadata. |
 | `matrix.can` | true | true | Route a natural-language capability intent to available local, MCP, or OpenAPI providers. |
 | `matrix.preflight` | true | true | Audit environment capability coverage across a matrix registry, exiting 3 when gaps exist. |
-| `generate` | false | false | Generate a standalone Rust CLI project, test and install it. |
-| `research` | false | false | Observe responses, analyze local artifacts with REA and compare documentation. |
+| `generate` | false | false | Build, verify and install a standalone native CLI (zero-compiler pack by default, or Rust compile). |
+| `research` | false | false | Observe live APIs, reverse-engineer apps/binaries with REA (https://github.com/morluto/rea), and compare docs. |
 
 ## Global Flags
 
@@ -68,6 +72,7 @@ Position-independent (accepted before or after any subcommand):
 ## Examples
 
 ```bash
+cli-craft env check --json
 cli-craft version --json
 cli-craft schema --json
 cli-craft skill render --json
@@ -94,9 +99,3 @@ cli-craft matrix preflight --registry matrix.json --matrix media --json
 cli-craft generate --openapi examples/petstore.json --name petstore --install
 cli-craft research examples/scoreboard --rea javascript --output study
 ```
-
-## Client lifecycle
-
-Start with the target's supported native commands. Use discovery and REA for evidence. Map OpenAPI credentials by variable name with `generate --credential-env SCHEME=NAME`. Verify the inventory against known backend results. Treat the offline checks and interface audit as separate signals. Stage updates with `generate --update PROJECT --output NEW_DIR` and port reviewed local changes. Use the installed client on its own. See [the generation guide](guides/generation.md#native-and-agent-workflows-in-04).
-
-In 0.4.1, stage trusted 0.4.x projects outside the original directory. Compare customization files and previously_verified before rebuilding. After OUTPUT_AFTER_SUCCESS or a truncated success receipt, reconcile the result by reading its state. Never repeat a successful write to adjust output. Use at least 64 bytes for write receipts.

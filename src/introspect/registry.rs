@@ -3,7 +3,7 @@ use serde_json::{Value, json};
 use crate::core::error::AppError;
 
 const JSON_SCHEMA_DRAFT_2020_12: &str = "https://json-schema.org/draft/2020-12/schema";
-const COMMAND_COUNT: usize = 25;
+const COMMAND_COUNT: usize = 26;
 
 pub const SCHEMA_LIST_ALLOWED_FIELDS: &[&str] = &[
     "command",
@@ -24,6 +24,7 @@ pub const fn command_count() -> usize {
 #[must_use]
 pub fn all_command_specs() -> Vec<Value> {
     vec![
+        spec_env_check(),
         spec_version(),
         spec_schema(),
         spec_skill_render(),
@@ -50,7 +51,7 @@ pub fn all_command_specs() -> Vec<Value> {
         json!({
             "$schema": JSON_SCHEMA_DRAFT_2020_12,
             "command": "generate",
-            "summary": "Generate a standalone Rust CLI project, test and install it.",
+            "summary": "Build, verify and install a standalone native CLI (zero-compiler pack by default, or Rust compile).",
             "annotations": {
                 "read_only": false,
                 "destructive": false,
@@ -73,13 +74,15 @@ pub fn all_command_specs() -> Vec<Value> {
                     "app": { "type": "string", "description": "Local app manifest, 'blender', or trusted executable" },
                     "name": { "type": "string", "description": "Lowercase executable and package name" },
                     "output": { "type": "string", "description": "Destination project directory (default ~/cli-projects/NAME)" },
-                    "check": { "type": "boolean", "default": false, "description": "Compile and run offline contract tests" },
-                    "install": { "type": "boolean", "default": false, "description": "Test, build and install binary into --bin-dir" },
-                    "bin_dir": { "type": "string", "description": "Binary installation directory (default ~/.local/bin)" },
+                    "check": { "type": "boolean", "default": false, "description": "Build/pack and run offline contract checks" },
+                    "install": { "type": "boolean", "default": false, "description": "Test, build/pack and install standalone executable into --bin-dir" },
+                    "bin_dir": { "type": "string", "description": "Binary installation directory (default ~/.local/bin on Unix or %LOCALAPPDATA%\\cli-craft\\bin on Windows)" },
+                    "build_mode": { "enum": ["auto", "pack", "compile"], "default": "auto", "description": "Zero-compiler native pack when cli-craft-runtime is present, or Rust compilation" },
+                    "bundle": { "enum": ["single", "sidecar"], "default": "single", "description": "Native pack layout: single self-contained binary or untouched runtime + .clicraft.json sidecar" },
                     "adapter": { "type": "string", "description": "Reviewed app manifest adapter for a repository or app" },
                     "evidence": { "type": "string", "description": "Local research evidence file whose SHA-256 is recorded" },
                     "inventory": { "type": "string", "description": "Capability inventory JSON for coverage reconciliation" },
-                    "script": { "type": "string", "description": "Reviewed Python (.py) or Node (.js) adapter script to embed" },
+                    "script": { "type": "string", "description": "Reviewed script adapter (.ps1, .sh, .py, or .js) to embed" },
                     "verify": { "type": "boolean", "default": false, "description": "Run inventory backend checks before installation" },
                     "strict": { "type": "boolean", "default": false, "description": "Require a passing check for every inventory entry" }
                 },
@@ -116,12 +119,12 @@ pub fn all_command_specs() -> Vec<Value> {
             "input_examples": [
                 "cli-craft generate --openapi examples/petstore.json --name petstore --install"
             ],
-            "next_actions": ["cli-craft generate --help"]
+            "next_actions": ["cli-craft generate --help", "cli-craft env check --json"]
         }),
         json!({
             "$schema": JSON_SCHEMA_DRAFT_2020_12,
             "command": "research",
-            "summary": "Observe responses, analyze local artifacts with REA and compare documentation.",
+            "summary": "Observe live APIs, reverse-engineer apps/binaries with REA (https://github.com/morluto/rea), and compare docs.",
             "annotations": {
                 "read_only": false,
                 "destructive": false,
@@ -139,7 +142,11 @@ pub fn all_command_specs() -> Vec<Value> {
                     "docs": { "type": "string", "description": "Local OpenAPI spec compared after observing responses" },
                     "get": { "type": "array", "items": { "type": "string" }, "description": "Authorized literal GET path(s) to sample" },
                     "auth_env": { "type": "string", "description": "Environment variable holding bearer token for --get" },
-                    "rea": { "enum": ["javascript", "contract", "desktop"], "description": "Local REA provider for artifact analysis" }
+                    "rea": { "enum": ["artifact", "javascript", "desktop", "contract", "dotnet", "jvm", "apk", "sqlite"], "description": "REA reverse-engineering preset (auto-uses rea or npx rea-agents@latest)" },
+                    "rea_cmd": { "type": "string", "description": "Any REA CLI subcommand from https://github.com/morluto/rea" },
+                    "rea_arg": { "type": "array", "items": { "type": "string" }, "description": "Extra arguments forwarded to REA" },
+                    "rea_target": { "type": "string", "description": "Local artifact path for REA when target is an API URL" },
+                    "rea_evidence": { "type": "string", "description": "Pre-collected REA JSON evidence file to import into the workspace" }
                 }
             },
             "output_schema": { "type": "object" },
@@ -155,7 +162,7 @@ pub fn all_command_specs() -> Vec<Value> {
             "input_examples": [
                 "cli-craft research examples/scoreboard --rea javascript --output study"
             ],
-            "next_actions": ["cli-craft generate --help"]
+            "next_actions": ["cli-craft env check --for rea --json", "cli-craft generate --help"]
         }),
     ]
 }
@@ -230,6 +237,54 @@ pub fn find_command_spec(query: &str) -> Result<Value, AppError> {
             .with_details(json!({ "command": query }))
             .with_next_actions(vec!["cli-craft schema --json".to_string()])
         })
+}
+
+fn spec_env_check() -> Value {
+    json!({
+        "$schema": JSON_SCHEMA_DRAFT_2020_12,
+        "command": "env.check",
+        "summary": "Check OS-native paths, zero-install runtime readiness, and global or temporary/project-local install options for optional tools (REA, Rust, Node, Python, Git).",
+        "annotations": {
+            "read_only": true,
+            "destructive": false,
+            "idempotent": true,
+            "requires_network": false
+        },
+        "input_schema": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+                "scope": {
+                    "type": "string",
+                    "enum": ["all", "pack", "compile", "rea", "python", "node", "git"],
+                    "default": "all",
+                    "description": "Tool scope to check (--for)"
+                },
+                "strict": {
+                    "type": "boolean",
+                    "default": false,
+                    "description": "Exit with code 6 (MISSING_REQUIRED_DEPENDENCY) if a strictly required tool for --for is missing"
+                }
+            }
+        },
+        "output_schema": {
+            "type": "object",
+            "required": ["platform", "arch", "ready", "zero_install_ready", "default_build_mode", "tools"]
+        },
+        "exit_codes": {
+            "0": "ok",
+            "2": "usage",
+            "6": "missing_required_dependency"
+        },
+        "input_examples": [
+            "cli-craft env check --json",
+            "cli-craft env check --for rea --json"
+        ],
+        "next_actions": [
+            "cli-craft research --help",
+            "cli-craft generate --help"
+        ]
+    })
 }
 
 fn spec_version() -> Value {
@@ -1166,7 +1221,7 @@ mod tests {
     #[test]
     fn registry_contains_exact_twenty_five_commands() {
         let specs = all_command_specs();
-        assert_eq!(command_count(), 25);
+        assert_eq!(command_count(), 26);
         assert_eq!(specs.len(), command_count());
 
         let names: Vec<&str> = specs
@@ -1176,6 +1231,7 @@ mod tests {
         assert_eq!(
             names,
             vec![
+                "env.check",
                 "version",
                 "schema",
                 "skill.render",
@@ -1232,7 +1288,7 @@ mod tests {
     #[test]
     fn list_command_summaries_filters_case_insensitively() {
         let all = list_command_summaries(None);
-        assert_eq!(all.len(), 25);
+        assert_eq!(all.len(), 26);
 
         let config_only = list_command_summaries(Some("config."));
         assert_eq!(config_only.len(), 4);

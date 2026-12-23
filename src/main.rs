@@ -18,6 +18,7 @@ use cli_craft::core::output::{
     resolve_format,
 };
 use cli_craft::core::security::validate_safe_path;
+use cli_craft::env::{EnvScope, cmd_check as env_check};
 use cli_craft::introspect::registry::{
     SCHEMA_LIST_ALLOWED_FIELDS, find_command_spec, list_command_summaries,
 };
@@ -41,25 +42,27 @@ use cli_craft::preview::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const BARE_HELP: &str = "\
-cli-craft 0.4.1 — Generate standalone Rust CLIs for APIs, MCP and software
+cli-craft 0.5.0 — Native-first CLI builder for APIs, apps, websites, binaries (with REA), and MCP
 
 Usage: cli-craft [OPTIONS] <COMMAND>
 
 Examples:
+  cli-craft env check --json
+  cli-craft research https://api.example.com --get /items --output study
+  cli-craft research ./app --rea artifact --output study
   cli-craft generate --openapi api.json --name pets --install
-  cli-craft audit run --bin ./my-cli --json
-  cli-craft mcp tools --server github --fields name,description --json
 
 Commands:
-  research       Record observed behavior and compare evidence
-  generate       Create, test and install a standalone CLI project
+  env            Check zero-install native readiness and optional tool dependencies (REA, Rust, Node, Python)
+  research       Observe live APIs and reverse-engineer apps/binaries with REA (https://github.com/morluto/rea)
+  generate       Build, verify and install a standalone native CLI (zero-compiler pack by default, or Rust compile)
   version        Show version and contract metadata
   schema         Inspect JSON Schema Draft 2020-12 descriptors (Level 2)
   skill          Render Level-0 SKILL.md from compiled registry
-  config         Manage XDG v0.8 config with atomic writes and secret redaction
+  config         Manage OS-native config with atomic writes and secret redaction
   validate-path  Validate paths against traversal, control chars, and smuggling
   audit          List 2026 conformance rules or audit any CLI binary in a sandbox
-  mcp            Discover and call MCP tools through a persistent session
+  mcp            Discover and call MCP tools (persistent daemon on Unix, direct on Windows)
   openapi        Project OpenAPI 3.x specs into validated Agent-First commands
   app            Validate and run declarative local App Manifests (zero shell=True)
   preview        Publish and inspect preview-bundle/v1 visual checkpoints
@@ -72,7 +75,7 @@ Run 'cli-craft <command> --help' or 'cli-craft schema <command>' for details.";
 #[command(
     name = "cli-craft",
     version = VERSION,
-    about = "Generate standalone Rust CLIs for APIs, MCP and software",
+    about = "Native-first CLI builder for APIs, apps, websites, binaries (with REA), and MCP",
     disable_version_flag = true
 )]
 struct Cli {
@@ -148,9 +151,14 @@ struct GlobalFlags {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Build an evidence-first research workspace for a software target
+    /// Inspect zero-install native readiness and optional external tools (REA, Rust, Node, Python)
+    Env {
+        #[command(subcommand)]
+        action: EnvCommands,
+    },
+    /// Build an evidence-first research workspace (live APIs + REA reverse engineering)
     Research(Box<cli_craft::generate::Research>),
-    /// Create a standalone Rust CLI from an API, MCP, app, executable or repository
+    /// Build, verify and install a standalone native CLI from an API, app, MCP, or repository
     Generate(Box<cli_craft::generate::Generate>),
     /// Show version and contract metadata
     Version,
@@ -221,6 +229,20 @@ enum Commands {
     Matrix {
         #[command(subcommand)]
         action: MatrixCommands,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+enum EnvCommands {
+    /// Report OS-native paths, zero-install runtime status, and install guidance for optional tools
+    Check {
+        /// Scope to inspect (all, pack, compile, rea, python, node, git)
+        #[arg(long = "for", value_enum, default_value_t = EnvScope::All)]
+        scope: EnvScope,
+
+        /// Exit with MISSING_REQUIRED_DEPENDENCY (code 6) if a strictly required tool for --for is missing
+        #[arg(long = "strict")]
+        strict: bool,
     },
 }
 
@@ -627,6 +649,16 @@ fn dispatch(
     let cwd = env::current_dir().unwrap_or_else(|_| Path::new(".").to_path_buf());
 
     match command {
+        Commands::Env { action } => match action {
+            EnvCommands::Check { scope, strict } => {
+                diag(opts, "dispatch", "env.check");
+                let payload = env_check(scope, strict)?;
+                Ok((
+                    render_value(&payload, None, "cli-craft schema env.check", opts)?,
+                    ExitCode::Ok,
+                ))
+            }
+        },
         Commands::Research(req) => {
             let payload = cli_craft::generate::research(*req, global.dry_run)?;
             Ok((
@@ -1049,12 +1081,16 @@ fn version_payload() -> Value {
             "m3-openapi-app-manifests",
             "m4-preview-matrix",
             "m5-generation",
+            "m6-native-pack-and-rea",
         ],
     })
 }
 
 fn command_name_for_describe(cmd: Option<&Commands>) -> Option<&'static str> {
     match cmd? {
+        Commands::Env {
+            action: EnvCommands::Check { .. },
+        } => Some("env.check"),
         Commands::Research(_) => Some("research"),
         Commands::Generate(_) => Some("generate"),
         Commands::Version => Some("version"),

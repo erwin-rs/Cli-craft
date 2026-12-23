@@ -77,8 +77,127 @@ fn sanitize_stderr(bytes: &[u8]) -> String {
         .collect()
 }
 
+fn configure_command(binary: &str, data: &Value, op: &Value, params: &Value, opts: &Options) -> Result<Command> {
+    let mut cmd = Command::new(binary);
+    if data["backend"] == "script" {
+        let adapter = adapter_source();
+        match binary {
+            "node" => {
+                let launcher = "process.argv.push(require('fs').readFileSync(0,'utf8'));";
+                cmd.args([
+                    "-e",
+                    &format!("{launcher}\n{adapter}"),
+                    string(&op["command"]),
+                ]);
+            }
+            "powershell" | "pwsh" => {
+                cmd.args([
+                    "-NoProfile",
+                    "-NonInteractive",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-Command",
+                    "$s=$args[1]; & ([scriptblock]::Create($s)) $args[0] ([Console]::In.ReadToEnd())",
+                    string(&op["command"]),
+                    adapter,
+                ]);
+            }
+            "sh" => {
+                cmd.args(["-c", adapter, "cli-craft-adapter", string(&op["command"])]);
+            }
+            "py" => {
+                cmd.args([
+                    "-3",
+                    "-c",
+                    "import sys; source=sys.argv.pop(); sys.argv.append(sys.stdin.buffer.read().decode()); exec(compile(source,'<adapter>','exec'))",
+                    string(&op["command"]),
+                    adapter,
+                ]);
+            }
+            _ => {
+                cmd.args([
+                    "-c",
+                    "import sys; source=sys.argv.pop(); sys.argv.append(sys.stdin.buffer.read().decode()); exec(compile(source,'<adapter>','exec'))",
+                    string(&op["command"]),
+                    adapter,
+                ]);
+            }
+        }
+    } else {
+        for template in op["argv"]
+            .as_array()
+            .ok_or_else(|| failure("missing argv"))?
+        {
+            if let Some(arg) = expand(string(template), params)? {
+                cmd.arg(arg);
+            }
+        }
+    }
+    if data["backend"] == "blender" {
+        cmd.args([
+            "--python-expr",
+            adapter_source(),
+            "--",
+            string(&op["command"]),
+            &params.to_string(),
+        ]);
+    }
+    cmd.args(&opts.rest);
+    Ok(cmd)
+}
+
+fn spawn_with_cross_platform_fallback(
+    primary: &str,
+    data: &Value,
+    op: &Value,
+    params: &Value,
+    opts: &Options,
+    script: bool,
+) -> Result<std::process::Child> {
+    let candidates: &[&str] = match primary {
+        "python3" => &["python3", "python", "py"],
+        "pwsh" => &["pwsh", "powershell"],
+        "powershell" => &["powershell", "pwsh"],
+        _ => std::slice::from_ref(&primary),
+    };
+    let mut last_err = None;
+    for candidate in candidates {
+        let mut cmd = configure_command(candidate, data, op, params, opts)?;
+        match cmd
+            .stdin(if script {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+        {
+            Ok(child) => return Ok(child),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                last_err = Some(e);
+                continue;
+            }
+            Err(_) => {
+                return Err(failure_code(
+                    "BACKEND_SPAWN_FAILED",
+                    &format!("cannot start backend '{candidate}'"),
+                ));
+            }
+        }
+    }
+    let _ = last_err;
+    Err(not_found_err(
+        "BACKEND_NOT_FOUND",
+        &format!("backend executable '{primary}' is not installed or not on PATH"),
+    )
+    .with_hint(&format!(
+        "Install '{primary}' (globally or in a local tools directory) and ensure it is on PATH."
+    )))
+}
+
 pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> Result<Value> {
-    let mut cmd = Command::new(string(&data["binary"]));
+    let primary_binary = string(&data["binary"]);
     if let Some(paths) = op["paths"].as_array() {
         for key in paths {
             if let Some(value) = params.get(string(key)) {
@@ -94,38 +213,6 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
             }
         }
     }
-    if data["backend"] == "script" {
-        let switch = if data["binary"] == "node" { "-e" } else { "-c" };
-        // Restore the legacy adapter arguments inside the interpreter, away from OS argv limits.
-        let launcher = "process.argv.push(require('fs').readFileSync(0,'utf8'));";
-        if switch == "-e" {
-            cmd.args([
-                switch,
-                &format!("{launcher}\n{ADAPTER}"),
-                string(&op["command"]),
-            ]);
-        } else {
-            cmd.args([switch,"import sys; source=sys.argv.pop(); sys.argv.append(sys.stdin.buffer.read().decode()); exec(compile(source,'<adapter>','exec'))",string(&op["command"]),ADAPTER]);
-        }
-    } else {
-        for template in op["argv"]
-            .as_array()
-            .ok_or_else(|| failure("missing argv"))?
-        {
-            if let Some(arg) = expand(string(template), params)? {
-                cmd.arg(arg);
-            }
-        }
-    }
-    if data["backend"] == "blender" {
-        cmd.args([
-            "--python-expr",
-            ADAPTER,
-            "--",
-            string(&op["command"]),
-            &params.to_string(),
-        ]);
-    }
     let verify = &op["verify_output"];
     let output = string(&params[string(&verify["param"])]);
     if verify.is_object()
@@ -138,8 +225,8 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
             "choose a new output path",
         ));
     }
-    cmd.args(&opts.rest);
     if opts.native {
+        let mut cmd = configure_command(primary_binary, data, op, params, opts)?;
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -155,22 +242,7 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
         }
     }
     let script = data["backend"] == "script";
-    let mut child = cmd
-        .stdin(if script {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|e| {
-            if e.kind() == std::io::ErrorKind::NotFound {
-                not_found_err("BACKEND_NOT_FOUND", "backend not installed")
-            } else {
-                failure_code("BACKEND_SPAWN_FAILED", "cannot start backend")
-            }
-        })?;
+    let mut child = spawn_with_cross_platform_fallback(primary_binary, data, op, params, opts, script)?;
     let input = child.stdin.take().map(|mut pipe| {
         let bytes = params.to_string();
         thread::spawn(move || {

@@ -385,37 +385,134 @@ pub(super) fn cli(source: &str) -> Result<Value> {
     Ok(json!({"backend":"cli","commands":commands,"binary":binary}))
 }
 
+fn download_github_tarball(owner: &str, repo: &str, dest: &Path) -> Result<()> {
+    const MAX_ARCHIVE_BYTES: u64 = 32 * 1024 * 1024;
+    const MAX_EXTRACTED_BYTES: u64 = 64 * 1024 * 1024;
+    const MAX_ENTRIES: usize = 4096;
+
+    let agent = crate::core::http::build_agent(Duration::from_secs(60), 5);
+    let url = format!("https://codeload.github.com/{owner}/{repo}/tar.gz/HEAD");
+    let mut resp = agent
+        .get(&url)
+        .header(
+            "User-Agent",
+            concat!("cli-craft/", env!("CARGO_PKG_VERSION")),
+        )
+        .call()
+        .context("HTTPS GitHub archive request failed")?;
+    ensure!(
+        resp.status().as_u16() == 200,
+        "GitHub archive download returned HTTP {}",
+        resp.status().as_u16()
+    );
+    let raw = resp
+        .body_mut()
+        .with_config()
+        .limit(MAX_ARCHIVE_BYTES)
+        .read_to_vec()
+        .context("failed reading GitHub archive bytes")?;
+
+    fs::create_dir_all(dest)?;
+    let decoder = flate2::read::GzDecoder::new(std::io::Cursor::new(raw));
+    let mut archive = tar::Archive::new(decoder);
+    let mut total_bytes: u64 = 0;
+    let mut count: usize = 0;
+
+    for entry in archive.entries()? {
+        let mut entry = entry?;
+        count += 1;
+        ensure!(
+            count <= MAX_ENTRIES,
+            "repository archive exceeds entry limit"
+        );
+
+        let entry_type = entry.header().entry_type();
+        if !entry_type.is_file() && !entry_type.is_dir() {
+            // Skip symlinks and special entries safely.
+            continue;
+        }
+        let rel = entry.path()?.into_owned();
+        let mut components = rel.components();
+        // Strip top-level GitHub `<repo>-<sha>/` wrapper directory.
+        let _prefix = components.next();
+        let mut clean = PathBuf::new();
+        for comp in components {
+            match comp {
+                std::path::Component::Normal(part) => clean.push(part),
+                std::path::Component::CurDir => {}
+                _ => bail!("unsafe path in repository archive"),
+            }
+        }
+        if clean.as_os_str().is_empty() {
+            continue;
+        }
+        let out_path = dest.join(&clean);
+        if entry_type.is_dir() {
+            fs::create_dir_all(&out_path)?;
+            continue;
+        }
+        let size = entry.header().size()?;
+        total_bytes = total_bytes.saturating_add(size);
+        ensure!(
+            total_bytes <= MAX_EXTRACTED_BYTES,
+            "extracted repository archive exceeds 64 MiB limit"
+        );
+        if let Some(parent) = out_path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let mut out_file = fs::File::create(&out_path)?;
+        std::io::copy(&mut entry, &mut out_file)?;
+    }
+
+    Ok(())
+}
+
 pub(super) fn repository(source: &str) -> Result<Value> {
     let temp;
     let path = if let Some(slug) = source.strip_prefix("https://github.com/") {
+        let clean_slug = slug.trim_end_matches('/').trim_end_matches(".git");
+        let parts: Vec<&str> = clean_slug.split('/').collect();
         ensure!(
-            slug.trim_end_matches('/').split('/').count() == 2
-                && slug
+            parts.len() == 2
+                && clean_slug
                     .bytes()
                     .all(|b| b.is_ascii_alphanumeric() || b"-./_".contains(&b))
-                && !slug.contains(".."),
+                && !clean_slug.contains(".."),
             "expected a GitHub owner/repository URL"
         );
         temp = tempfile::tempdir()?;
         let dest = temp.path().join("source");
-        let mut clone = Command::new("git");
-        clone
-            .args(["clone", "--depth=1", "--quiet", "--", source])
-            .arg(&dest)
-            .env("GIT_TERMINAL_PROMPT", "0");
-        let capture =
-            run_with_timeout(&mut clone, Duration::from_secs(120), 256 * 1024, 256 * 1024)?;
-        if capture.timed_out || !capture.status.success() {
-            return Err(TypedError(AppError::transient(
-                "REPO_CLONE_FAILED",
-                if capture.timed_out {
-                    "repository clone timed out after 120s".to_string()
-                } else {
-                    "repository clone failed".to_string()
-                },
-                "Check network connectivity and repository accessibility, then retry.",
-            ))
-            .into());
+        // Native-first: fetch public GitHub archives directly over HTTPS without requiring `git`.
+        if download_github_tarball(parts[0], parts[1], &dest).is_err() {
+            let _ = fs::remove_dir_all(&dest);
+            if let Some(git_bin) = crate::env::find_executable(&["git"]) {
+                let mut clone = Command::new(git_bin);
+                clone
+                    .args(["clone", "--depth=1", "--quiet", "--", source])
+                    .arg(&dest)
+                    .env("GIT_TERMINAL_PROMPT", "0");
+                let capture =
+                    run_with_timeout(&mut clone, Duration::from_secs(120), 256 * 1024, 256 * 1024)?;
+                if capture.timed_out || !capture.status.success() {
+                    return Err(TypedError(AppError::transient(
+                        "REPO_CLONE_FAILED",
+                        if capture.timed_out {
+                            "repository clone timed out after 120s".to_string()
+                        } else {
+                            "repository download and git clone failed".to_string()
+                        },
+                        "Check network connectivity and repository accessibility, then retry.",
+                    ))
+                    .into());
+                }
+            } else {
+                return Err(TypedError(AppError::transient(
+                    "REPO_FETCH_FAILED",
+                    format!("failed to download GitHub archive for '{clean_slug}' over HTTPS"),
+                    "Verify the repository is public and reachable over HTTPS (or pass a local directory / install git for private repositories).",
+                ))
+                .into());
+            }
         }
         dest
     } else {

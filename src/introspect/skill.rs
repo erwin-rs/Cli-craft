@@ -86,12 +86,15 @@ fn build_skill_markdown() -> String {
         out,
         "---\n\
          name: cli-craft\n\
-         description: Generate standalone Rust CLIs from OpenAPI, MCP, applications and repositories.\n\
+         description: Cross-platform native-first CLI builder. Research APIs, reverse-engineer apps/binaries with REA (https://github.com/morluto/rea), and build standalone CLIs from scratch.\n\
          ---\n\n\
          # cli-craft\n\n\
-         Rust CLI generator (`{version}`, `agent-first-cli/2026`). Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.\n\n\
+         Native-first CLI builder (`{version}`, `agent-first-cli/2026`) for Windows, macOS, and Linux. Packs standalone native CLIs without installing Rust, C compilers, Git, Node, or Python when `cli-craft-runtime` is present; notifies clearly with global or temporary/project-local install options only when an external tool is strictly required. Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.\n\n\
          ## Build workflow\n\n\
-         For a new target, first observe authorized behavior with research, then compare documentation. Read the generated AGENT.md. Record gaps and use REA for local artifacts when needed. Generate a standalone project and test from outside the project. Run cli-craft schema generate for options.\n\n\
+         1. Run `cli-craft env check --json` to verify zero-install native readiness and OS paths.\n\
+         2. For a target with an API, observe real authorized responses with `cli-craft research`, then compare docs.\n\
+         3. For a target with NO CLI or public API (desktop app, website, Electron, binary, game), apply reverse engineering with REA (`https://github.com/morluto/rea`) via `cli-craft research <target> --rea <preset>|--rea-cmd <cmd>|--rea-evidence <file> --output study`.\n\
+         4. Build, test, and install a standalone native CLI with `cli-craft generate ... --install` (zero-compiler native pack by default; `--build-mode compile` when custom Rust source compilation is needed).\n\n\
          ## Commands\n\n\
          | Command | Read-Only | Idempotent | Summary |\n\
          | --- | --- | --- | --- |\n"
@@ -205,7 +208,7 @@ mod tests {
     #[test]
     fn dry_run_matches_approved_case_19_byte_for_byte_without_writing() {
         let tmp = tempfile::tempdir().expect("tempdir");
-        let expected = r#"{"dry_run":true,"output":"out/SKILL.md","command_count":25,"planned_actions":[{"op":"file.write_atomic","path":"out/SKILL.md"}]}"#;
+        let expected = r#"{"dry_run":true,"output":"out/SKILL.md","command_count":26,"planned_actions":[{"op":"file.write_atomic","path":"out/SKILL.md"}]}"#;
 
         let res = render_skill(Some("out/SKILL.md"), 1200, true, tmp.path()).expect("dry run ok");
         let rendered = serde_json::to_string(&res).expect("valid json");
@@ -229,7 +232,7 @@ mod tests {
         let md = res["skill_markdown"].as_str().expect("markdown string");
 
         assert!(md.starts_with("---\nname: cli-craft\n"));
-        assert_eq!(res["command_count"], 25);
+        assert_eq!(res["command_count"], 26);
         assert_eq!(res["truncated"], false);
         for spec in registry::all_command_specs() {
             let cmd = spec["command"].as_str().expect("command name");

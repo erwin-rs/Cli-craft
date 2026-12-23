@@ -526,37 +526,40 @@ fn tools_with_paths(
     let profile = load_server_profile(paths, server)?;
     let cache_path = mcp_cache_file(paths, server);
 
-    let (raw_tools, cache_hit, via_daemon, daemon_pid) =
-        if !refresh && let Some(cached) = load_cached_tools(&cache_path) {
-            (cached.raw_tools, true, false, None)
-        } else {
-            let (fetched, used_daemon, dpid) = match profile.transport {
-                McpTransport::Stdio => match daemon::request_tools_list(paths, &profile) {
-                    Ok(resp) => (resp.tools, true, Some(resp.daemon_pid)),
-                    Err(err) if err.code == "DAEMON_START_EXITED" => {
-                        let direct = client::fetch_tools_list(&profile)?;
-                        (direct, false, None)
-                    }
-                    Err(err) => return Err(err),
-                },
-                McpTransport::Http => (client::fetch_tools_list(&profile)?, false, None),
-            };
-
-            let catalog = CachedToolCatalog {
-                server: profile.name.clone(),
-                fetched_epoch_ms: current_epoch_ms(),
-                raw_tools: fetched.clone(),
-            };
-            let bytes = serde_json::to_vec_pretty(&catalog).map_err(|e| {
-                AppError::operational(
-                    "SERIALIZE_FAILED",
-                    format!("Failed to serialize MCP tool cache: {e}"),
-                    "Retry the command.",
-                )
-            })?;
-            atomic_write_bytes(&cache_path, &bytes, true)?;
-            (fetched, false, used_daemon, dpid)
+    let (raw_tools, cache_hit, via_daemon, daemon_pid) = if !refresh
+        && let Some(cached) = load_cached_tools(&cache_path)
+    {
+        (cached.raw_tools, true, false, None)
+    } else {
+        let (fetched, used_daemon, dpid) = match profile.transport {
+            McpTransport::Stdio => match daemon::request_tools_list(paths, &profile) {
+                Ok(resp) => (resp.tools, true, Some(resp.daemon_pid)),
+                Err(err)
+                    if err.code == "DAEMON_START_EXITED" || err.code == "UNSUPPORTED_PLATFORM" =>
+                {
+                    let direct = client::fetch_tools_list(&profile)?;
+                    (direct, false, None)
+                }
+                Err(err) => return Err(err),
+            },
+            McpTransport::Http => (client::fetch_tools_list(&profile)?, false, None),
         };
+
+        let catalog = CachedToolCatalog {
+            server: profile.name.clone(),
+            fetched_epoch_ms: current_epoch_ms(),
+            raw_tools: fetched.clone(),
+        };
+        let bytes = serde_json::to_vec_pretty(&catalog).map_err(|e| {
+            AppError::operational(
+                "SERIALIZE_FAILED",
+                format!("Failed to serialize MCP tool cache: {e}"),
+                "Retry the command.",
+            )
+        })?;
+        atomic_write_bytes(&cache_path, &bytes, true)?;
+        (fetched, false, used_daemon, dpid)
+    };
 
     let raw_json_bytes = serde_json::to_string(&raw_tools)
         .map(|s| s.len())
@@ -734,7 +737,9 @@ fn call_with_paths(
                     "calls_served": resp.calls_served,
                     "result": resp.result,
                 })),
-                Err(err) if err.code == "DAEMON_START_EXITED" => {
+                Err(err)
+                    if err.code == "DAEMON_START_EXITED" || err.code == "UNSUPPORTED_PLATFORM" =>
+                {
                     let result = client::call_tool_direct(&profile, tool, &normalized_params)?;
                     Ok(json!({
                         "ok": true,

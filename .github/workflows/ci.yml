@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   rust:
-    name: Rust (fmt, clippy, test, self-audit)
+    name: Rust (fmt, clippy, test, self-audit, standalone)
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -35,13 +35,30 @@ jobs:
       - name: Run Clippy lints
         run: cargo clippy --locked --all-targets -- -D warnings
 
+      - name: Build both cli-craft and cli-craft-runtime (debug) for test suite
+        run: cargo build --locked --bins
+
       - name: Run Rust test suite
         run: cargo test --locked
 
-      - name: Build release binary & run Gold conformance self-audit
+      - name: Build release binaries & run Gold conformance self-audit
         run: |
-          cargo build --locked --release
+          cargo build --locked --release --bins
+          ./target/release/cli-craft env check --json
           ./target/release/cli-craft audit run --bin ./target/release/cli-craft --runs 5 --json
+
+      - name: Verify zero-compiler native packing without Cargo/Rust/Git on PATH
+        run: |
+          tmp=$(mktemp -d)
+          cp ./target/release/cli-craft ./target/release/cli-craft-runtime "$tmp/"
+          env -i HOME="$tmp" PATH="$tmp:/usr/bin:/bin" \
+            "$tmp/cli-craft" generate --openapi examples/petstore.json \
+            --name zero-install-pets --output "$tmp/proj" --bin-dir "$tmp/bin" \
+            --build-mode pack --install --json
+          rm -f "$tmp/cli-craft" "$tmp/cli-craft-runtime"
+          env -i HOME="$tmp" PATH="$tmp/bin" "$tmp/bin/zero-install-pets" pets list --limit 3 --dry-run
+          ./target/release/cli-craft audit run --bin "$tmp/bin/zero-install-pets" --runs 3 --json
+          rm -rf "$tmp"
 
       - name: Generate, verify, install and isolate standalone clients
         run: python3 tests/agent_contract.py ./target/release/cli-craft
@@ -80,7 +97,7 @@ jobs:
         run: go test -race ./...
 
   native-build:
-    name: Native SDK build and checksums
+    name: Native cross-platform build, zero-compiler pack test & checksums
     strategy:
       fail-fast: false
       matrix:
@@ -90,32 +107,63 @@ jobs:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - run: cargo build --locked --release
-      - name: Generate and test an independent client
+      - name: Build cli-craft and cli-craft-runtime
+        run: cargo build --locked --release --bins
+      - name: Run unit tests on native OS
+        run: cargo test --locked --lib
+      - name: Test zero-compiler native packing and package release artifacts
         shell: bash
         run: |
           exe=cli-craft
-          if [[ "$RUNNER_OS" == Windows ]]; then exe=cli-craft.exe; fi
-          target/release/"$exe" generate --openapi examples/petstore.json --output demo --name example-client --check
-          mkdir dist
-          cp target/release/"$exe" dist/
-          if [[ "$RUNNER_OS" != Windows ]]; then cp scripts/install-local.sh dist/; fi
+          rt=cli-craft-runtime
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            exe=cli-craft.exe
+            rt=cli-craft-runtime.exe
+          fi
+          mkdir -p dist
+          cp "target/release/$exe" "target/release/$rt" dist/
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp scripts/install.ps1 dist/
+          else
+            cp scripts/install-local.sh dist/
+          fi
+
+          # Verify zero-compiler native packing using only dist/ binaries
+          "dist/$exe" env check --for pack --strict --json
+          "dist/$exe" generate --openapi examples/petstore.json \
+            --output demo-pack --name example-client --bin-dir demo-bin \
+            --build-mode pack --install --json
+          "demo-bin/example-client$(if [[ "$RUNNER_OS" == Windows ]]; then echo .exe; fi)" pets list --limit 3 --dry-run
+
+          # Also verify sidecar bundle mode
+          "dist/$exe" generate --openapi examples/petstore.json \
+            --output demo-sidecar --name example-sidecar --bin-dir demo-bin \
+            --build-mode pack --bundle sidecar --install --json
+          "demo-bin/example-sidecar$(if [[ "$RUNNER_OS" == Windows ]]; then echo .exe; fi)" schema --json
+
           cd dist
-          if command -v sha256sum >/dev/null; then sha256sum "$exe" > SHA256SUMS; else shasum -a 256 "$exe" > SHA256SUMS; fi
+          if command -v sha256sum >/dev/null; then
+            sha256sum "$exe" "$rt" > SHA256SUMS
+          else
+            shasum -a 256 "$exe" "$rt" > SHA256SUMS
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: cli-craft-${{ runner.os }}-${{ runner.arch }}
           path: dist/
-      - name: Cross-compile macOS ARM64 SDK and checksums
+      - name: Cross-compile macOS ARM64 binaries and checksums
         if: runner.os == 'macOS'
         shell: bash
         run: |
           rustup target add aarch64-apple-darwin
-          cargo build --locked --release --target aarch64-apple-darwin
+          cargo build --locked --release --bins --target aarch64-apple-darwin
           file target/aarch64-apple-darwin/release/cli-craft | grep -q 'arm64'
-          mkdir dist-arm64
-          cp target/aarch64-apple-darwin/release/cli-craft scripts/install-local.sh dist-arm64/
-          (cd dist-arm64 && shasum -a 256 cli-craft > SHA256SUMS)
+          file target/aarch64-apple-darwin/release/cli-craft-runtime | grep -q 'arm64'
+          mkdir -p dist-arm64
+          cp target/aarch64-apple-darwin/release/cli-craft \
+             target/aarch64-apple-darwin/release/cli-craft-runtime \
+             scripts/install-local.sh dist-arm64/
+          (cd dist-arm64 && shasum -a 256 cli-craft cli-craft-runtime > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: runner.os == 'macOS'
         with:
