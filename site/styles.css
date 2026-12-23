@@ -68,7 +68,7 @@ nav { margin-left: auto; gap: clamp(24px, 3vw, 46px); color: #d3d6e3 }
 }
 .hero .wrap { padding: 44px 0 68px }
 h1 { font: clamp(120px, 11.7vw, 182px)/.78 Jersey, monospace; margin-left: -.022em; color: #fff6e5 }
-h1 span { color: var(--peach) }
+h1 .cursor { color: var(--peach) }
 .hero p {
   color: #d7d9e5;
   font-size: clamp(19px, 1.56vw, 23px);

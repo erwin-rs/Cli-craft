@@ -26,16 +26,32 @@
   <meta property="og:image:type" content="image/png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Cli-craft — Build standalone Rust CLIs for AI agents. A radio telescope overlooks a mountain valley at sunset.">
+  <meta property="og:image:alt" content="Cli-craft: build standalone Rust CLIs for AI agents. A radio telescope overlooks a mountain valley at sunset.">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Cli-craft | Build standalone CLIs for AI agents">
   <meta name="twitter:description" content="Create independent Rust command-line tools from APIs, MCP servers and apps. Explore the generated commands and build your first CLI.">
   <meta name="twitter:image" content="https://erwin-rs.github.io/Cli-craft/og-image.png">
-  <meta name="twitter:image:alt" content="Cli-craft — Build standalone Rust CLIs for AI agents. A radio telescope overlooks a mountain valley at sunset.">
+  <meta name="twitter:image:alt" content="Cli-craft: build standalone Rust CLIs for AI agents. A radio telescope overlooks a mountain valley at sunset.">
   <link rel="preload" href="./fonts/jersey-10.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="preload" href="./fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="./vendor/animate.min.css">
+  <link rel="stylesheet" href="./vendor/hover-min.css">
+  <link rel="stylesheet" href="./vendor/aos.css">
+  <link rel="stylesheet" href="./vendor/magic.min.css">
+  <link rel="stylesheet" href="./vendor/csshake.min.css">
+  <link rel="stylesheet" href="./vendor/loading.min.css">
+  <link rel="stylesheet" href="./vendor/transition.min.css">
+  <link rel="stylesheet" href="./vendor/splitting.css">
   <link rel="stylesheet" href="./styles.css">
+  <link rel="stylesheet" href="./vendor/hyper-motion.css">
+  <script defer src="./vendor/aos.js"></script>
+  <script defer src="./vendor/splitting.min.js"></script>
+  <script defer src="./vendor/vanilla-tilt.min.js"></script>
+  <script defer src="./vendor/confetti.browser.js"></script>
+  <script defer src="./vendor/particles.js"></script>
+  <script defer src="./vendor/rough-notation.iife.js"></script>
   <script defer src="./app.js"></script>
+  <script defer src="./vendor/hyper-motion.js" data-theme="clicraft"></script>
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -78,7 +94,7 @@
         },
         "author": {"@id": "https://erwin-rs.github.io/Cli-craft/#author"},
         "datePublished": "2026-12-12",
-        "dateModified": "2026-12-22"
+        "dateModified": "2026-12-23"
       },
       {
         "@type": ["SoftwareApplication", "SoftwareSourceCode"],
@@ -93,7 +109,7 @@
         "image": "https://erwin-rs.github.io/Cli-craft/og-image.png",
         "author": {"@id": "https://erwin-rs.github.io/Cli-craft/#author"},
         "softwareVersion": "0.4.1",
-        "dateModified": "2026-12-22",
+        "dateModified": "2026-12-23",
         "applicationCategory": "DeveloperApplication",
         "applicationSubCategory": "Command-Line Interface Generator",
         "operatingSystem": "Linux, macOS, Windows",
@@ -159,7 +175,7 @@
             "name": "What is Cli-craft?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Cli-craft is an open-source Linux tool (Apache 2.0) that generates standalone Rust command-line executables from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local apps, Blender, websites and game modules. Each generated tool ships with its own Rust source, typed arguments, JSON output, tests, SKILL.md and coverage.json, and keeps running after Cli-craft is removed."
+              "text": "Cli-craft is an open-source build-time SDK (Apache 2.0) for Linux, macOS, and Windows that generates standalone Rust command-line executables from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local apps, Blender, websites, and game modules. Each generated tool ships with its own Rust source, typed arguments, JSON output, tests, SKILL.md, and coverage.json, and keeps running after Cli-craft is removed."
             }
           },
           {
@@ -175,7 +191,7 @@
             "name": "Can I uninstall Cli-craft afterwards?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Yes. The generated executable embeds its contract and backend client. Keep the original service, server, program or SDK available. Rust is only required to build the project."
+              "text": "Yes. Each compiled binary embeds its contract and backend client. You only need to keep the target service, server, program, or SDK available; Rust is only needed at build time."
             }
           },
           {
@@ -191,7 +207,7 @@
             "name": "How do I call an MCP tool?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Register a Model Context Protocol (MCP) server with cli-craft mcp register. Cli-craft supports stdio and Streamable HTTP. For a server named docs, run cli-craft mcp tools --server docs --json to find a tool and its parameters. Use cli-craft mcp call to invoke it. The session daemon uses Unix sockets."
+              "text": "Register a server with cli-craft mcp register (stdio or Streamable HTTP). For a server named docs, run cli-craft mcp tools --server docs --json to list tools and parameters, then call one with cli-craft mcp call. The session daemon runs over Unix sockets."
             }
           },
           {
@@ -207,7 +223,7 @@
             "name": "How can I limit what an agent reads?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Generated CLIs support --fields, --page-size, --items-path, --result-file, --deadline-ms, --format ndjson, --native passthrough, schema --search/--limit, and strict --max-bytes budgets that count metadata and the trailing newline (returning OUTPUT_BUDGET_TOO_SMALL when too small). Cli-craft itself uses --limit and --cursor."
+              "text": "Generated CLIs support --fields, --page-size, --items-path, --result-file, --capture-bytes, --deadline-ms, --format ndjson, --native passthrough, schema --search/--limit, and optional --max-bytes budgets that count metadata and the trailing newline. If a write succeeds before output formatting fails, the client returns OUTPUT_AFTER_SUCCESS with retryable set to false instead of hiding the result. Cli-craft itself uses --limit and --cursor."
             }
           },
           {
@@ -215,7 +231,7 @@
             "name": "What does the CLI audit test?",
             "acceptedAnswer": {
               "@type": "Answer",
-              "text": "Cli-craft runs the target program with temporary home and configuration directories. It evaluates 8 blocking gates (G1-G8) and a 100-point rubric covering prompts, JSON purity, strict input validation, RFC 9457 errors, secret redaction and cold-start speed. Treat interface audits and offline_checks separately from live backend verification (--verify). Only audit binaries you trust."
+              "text": "Cli-craft runs the target binary with temporary home and config directories against 8 blocking gates (G1-G8) and a 100-point rubric covering prompts, JSON purity, input validation, RFC 9457 errors, secret redaction, and cold-start speed. Keep interface audits and offline_checks separate from live backend verification (--verify), and only audit binaries you trust."
             }
           },
           {
@@ -257,7 +273,7 @@
     <section class="hero" aria-labelledby="title">
       <img class="landscape" src="./images/relay.webp" width="1983" height="793" fetchpriority="high" alt="A radio telescope above a mountain valley at sunset, in pixel art.">
       <div class="wrap">
-        <h1 id="title">Cli-craft<span aria-hidden="true">_</span></h1>
+        <h1 id="title">Cli-craft<span class="cursor" aria-hidden="true">_</span></h1>
         <p>Turn APIs, MCP servers and apps into standalone Rust CLIs. Your agent can run each tool directly, even after you remove Cli-craft.</p>
         <div class="actions">
           <a class="primary" href="#install"><svg aria-hidden="true"><use href="#prompt"/></svg>Build your first CLI</a>
@@ -302,7 +318,7 @@ cli-craft generate --mcp example-notes --name notes --install</code></p>
             <h3>Run the new tool</h3>
             <p class="command"><code>notes count-words --text &quot;hello from terminal&quot;</code></p>
             <pre><code>{&quot;words&quot;:3}</code></pre>
-            <p class="note">Python 3 runs the bundled example server. Keep the server file in place. The generated executable has its own client.</p>
+            <p class="note">Python 3 runs the bundled example server, so keep that script in place; the compiled executable ships with its own MCP client.</p>
           </article>
           <article id="apps" aria-label="Desktop app">
             <div class="flow"><span>Blender</span><i></i><span>Cli-craft</span><i></i><strong>blender-cli</strong></div>
@@ -352,11 +368,11 @@ cli-craft generate --app examples/scoreboard-app.json --script examples/scoreboa
       <h2 id="workflow-title">From evidence to a CLI</h2>
       <div class="steps">
         <h3>Observe real behavior</h3>
-        <p>Start with responses from authorized workflows. Capture success cases, errors and empty results. Compare them with the documentation afterwards to find missing fields and type differences.</p>
+        <p>Start by capturing real responses from authorized workflows (success cases, errors, and empty results), then compare them against the docs to catch missing fields and type mismatches.</p>
         <h3>Map each operation</h3>
-        <p>Use the resulting OpenAPI draft or an MCP catalog. For apps, websites and games, an agent can use REA to study local artifacts and write an adapter. The inventory keeps track of gaps.</p>
+        <p>Feed Cli-craft that OpenAPI draft or an MCP catalog. For desktop apps, websites, or games, an agent can inspect local artifacts with REA and write an adapter while <code>inventory.json</code> tracks what is still missing.</p>
         <h3>Verify the executable</h3>
-        <p>Each project includes Rust source, a lockfile, tests, a command schema and its own SKILL.md. Strict mode blocks installation when an inventory check fails or a capability lacks a passing test.</p>
+        <p>Each project includes Rust source, a lockfile, tests, an embedded command schema, and its own <code>SKILL.md</code>. Strict mode blocks installation if any inventory check fails or a capability lacks a passing test.</p>
         <a class="text-link" href="https://github.com/erwin-rs/Cli-craft/blob/main/guides/generation.md">Read the generation guide <svg aria-hidden="true"><use href="#arrow"/></svg></a>
       </div>
     </section>
@@ -380,7 +396,7 @@ cli-craft generate --app examples/scoreboard-app.json --script examples/scoreboa
       <div class="installation">
         <div>
           <h3>Install from source</h3>
-          <p>Start with Git and a stable <a href="https://rustup.rs/">Rust toolchain</a> (1.89+). No CMake or GNU coreutils needed: TLS uses <code>ring</code> and timeouts are native Rust. In a Linux shell, clone the repository and install with Cargo.</p>
+          <p>You need Git and a stable <a href="https://rustup.rs/">Rust toolchain</a> (1.89+). TLS uses <code>ring</code> and timeouts run in native Rust, so you do not need CMake or GNU coreutils. Clone the repository and install with Cargo:</p>
           <div class="snippet">
             <button class="copy" data-source="install-commands" hidden aria-label="Copy installation commands"><svg aria-hidden="true"><use href="#copy"/></svg></button>
             <pre><code id="install-commands">git clone https://github.com/erwin-rs/Cli-craft.git
@@ -389,7 +405,7 @@ cargo install --path . --locked
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 cli-craft --version</code></pre>
           </div>
-          <p>You should see <code>cli-craft 0.4.1</code>. Prebuilt release archives also ship with <code>SHA256SUMS</code> and <code>install-local.sh</code> (for Linux and macOS) or <code>cli-craft.exe</code> (for Windows). Generated tools install in <code>~/.local/bin</code> and share a compiled dependency cache under <code>$XDG_CACHE_HOME/cli-craft/target</code>. Upgrade existing clients cleanly with <code>cli-craft generate --update PROJECT --output NEW_DIR</code>.</p>
+          <p>You should see <code>cli-craft 0.4.1</code>. Prebuilt release archives ship with <code>SHA256SUMS</code> and <code>install-local.sh</code> on Linux and macOS, or <code>cli-craft.exe</code> on Windows. Generated tools install into <code>~/.local/bin</code> and share a compiled dependency cache under <code>$XDG_CACHE_HOME/cli-craft/target</code>. Stage updates for existing clients with <code>cli-craft generate --update PROJECT --output NEW_DIR</code>; custom files and package versions stay intact, and conflicting edits stop the update for review.</p>
           <a class="text-link" href="https://github.com/erwin-rs/Cli-craft/blob/main/SKILL.md">Browse all 25 commands <svg aria-hidden="true"><use href="#arrow"/></svg></a>
         </div>
         <img src="./images/terminal.webp" width="1080" height="720" loading="lazy" alt="A computer at the radio station displays a terminal prompt.">
@@ -401,7 +417,7 @@ cli-craft --version</code></pre>
       <div>
         <details>
           <summary>What is Cli-craft?</summary>
-          <p>Cli-craft is an open-source Linux tool (Apache 2.0) that generates standalone Rust command-line executables from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local apps, Blender, websites and game modules. Each generated tool ships with its own Rust source, typed arguments, JSON output, tests, <code>SKILL.md</code> and <code>coverage.json</code>, and keeps running after Cli-craft is removed.</p>
+          <p>Cli-craft is an open-source build-time SDK (Apache 2.0) for Linux, macOS, and Windows that generates standalone Rust command-line executables from OpenAPI 3.x specs, Model Context Protocol (MCP) servers, existing CLIs, local apps, Blender, websites, and game modules. Each generated tool ships with its own Rust source, typed arguments, JSON output, tests, <code>SKILL.md</code>, and <code>coverage.json</code>, and keeps running after Cli-craft is removed.</p>
         </details>
         <details>
           <summary>Why generate a standalone CLI instead of calling MCP directly?</summary>
@@ -409,7 +425,7 @@ cli-craft --version</code></pre>
         </details>
         <details>
           <summary>Can I uninstall Cli-craft afterwards?</summary>
-          <p>Yes. The generated executable embeds its contract and backend client. Keep the original service, server, program or SDK available. Rust is only required to build the project.</p>
+          <p>Yes. Each compiled binary embeds its contract and backend client. You only need to keep the target service, server, program, or SDK available; Rust is only needed at build time.</p>
         </details>
         <details>
           <summary>Can it convert an entire website or game?</summary>
@@ -417,7 +433,7 @@ cli-craft --version</code></pre>
         </details>
         <details>
           <summary>How do I call an MCP tool?</summary>
-          <p>Register a Model Context Protocol (MCP) server with <code>cli-craft mcp register</code>. Cli-craft supports stdio and Streamable HTTP. For a server named <code>docs</code>, run <code>cli-craft mcp tools --server docs --json</code> to find a tool and its parameters. Use <code>cli-craft mcp call</code> to invoke it. The session daemon uses Unix sockets.</p>
+          <p>Register a server with <code>cli-craft mcp register</code> (stdio or Streamable HTTP). For a server named <code>docs</code>, run <code>cli-craft mcp tools --server docs --json</code> to list tools and parameters, then call one with <code>cli-craft mcp call</code>. The session daemon runs over Unix sockets.</p>
         </details>
         <details>
           <summary>Can I preview an API request before sending it?</summary>
@@ -425,11 +441,11 @@ cli-craft --version</code></pre>
         </details>
         <details>
           <summary>How can I limit what an agent reads?</summary>
-          <p>Generated CLIs support <code>--fields</code>, <code>--page-size</code>, <code>--items-path</code>, <code>--result-file</code>, <code>--deadline-ms</code>, <code>--format ndjson</code>, <code>--native</code> passthrough, <code>schema --search/--limit</code>, and strict <code>--max-bytes</code> budgets that include metadata and the trailing newline (failing with <code>OUTPUT_BUDGET_TOO_SMALL</code> if too tight). Cli-craft itself uses <code>--limit</code> and <code>--cursor</code>.</p>
+          <p>Generated CLIs support <code>--fields</code>, <code>--page-size</code>, <code>--items-path</code>, <code>--result-file</code>, <code>--capture-bytes</code>, <code>--deadline-ms</code>, <code>--format ndjson</code>, <code>--native</code> passthrough, <code>schema --search/--limit</code>, and optional <code>--max-bytes</code> budgets that count metadata and the trailing newline. If a write succeeds before output formatting fails, the client returns <code>OUTPUT_AFTER_SUCCESS</code> with <code>retryable</code> set to <code>false</code> instead of hiding the result. Cli-craft itself uses <code>--limit</code> and <code>--cursor</code>.</p>
         </details>
         <details>
           <summary>What does the CLI audit test?</summary>
-          <p>Cli-craft runs the target program with temporary home and configuration directories. It evaluates 8 blocking gates (G1–G8) and a 100-point rubric covering prompts, JSON purity, strict input validation, RFC 9457 errors, secret redaction and cold-start speed. Treat interface audits and <code>offline_checks</code> separately from live backend verification (<code>--verify</code>). The <a href="https://github.com/erwin-rs/Cli-craft/blob/main/src/audit/runner.rs">audit code</a> defines the checks and the score. Only audit binaries you trust.</p>
+          <p>Cli-craft runs the target binary with temporary home and config directories against 8 blocking gates (G1–G8) and a 100-point rubric covering prompts, JSON purity, input validation, RFC 9457 errors, secret redaction, and cold-start speed. Keep interface audits and <code>offline_checks</code> separate from live backend verification (<code>--verify</code>). The <a href="https://github.com/erwin-rs/Cli-craft/blob/main/src/audit/runner.rs">audit code</a> defines the checks and the score. Only audit binaries you trust.</p>
         </details>
         <details>
           <summary>Do I need Go to use Cli-craft?</summary>
