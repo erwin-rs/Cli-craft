@@ -254,6 +254,10 @@ pub struct Generate {
     /// Require --yes for a command, tool or "METHOD /path" that spends, sends or publishes (repeatable)
     #[arg(long, value_name = "NAME")]
     confirm: Vec<String>,
+
+    /// Default deadline of a slow command or tool, in milliseconds (repeatable)
+    #[arg(long, value_name = "NAME=MS")]
+    timeout_ms: Vec<String>,
     /// Output package and command name
     #[arg(long)]
     name: Option<String>,
@@ -388,9 +392,12 @@ fn select<'a>(commands: &'a mut [Value], name: &str) -> Result<&'a mut Value> {
                 })
             })
     };
-    commands
-        .iter_mut()
-        .find(|op| wanted(op))
+
+    // "run" names the original command when the program has one, not the forwarder.
+    let original = commands.iter().position(|op| op["backend_command"] == name);
+    let found = original.or_else(|| commands.iter().position(wanted));
+    found
+        .and_then(|i| commands.get_mut(i))
         .with_context(|| format!("no command, tool or operation is called '{name}'"))
 }
 
@@ -713,7 +720,27 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         op["destructive"] = json!(false);
         op["annotations"] = json!({"readOnlyHint":true});
     }
+
+    // Programs behind a passthrough client have subcommands of their own: "network ls".
+    let wrapped = catalog["backend"] == "cli";
+    let mut effects = serde_json::Map::new();
+    let commands = catalog["commands"]
+        .as_array_mut()
+        .context("missing commands")?;
+    let mut by_path = |commands: &mut [Value], name: &str, confirm: bool| -> bool {
+        if !wrapped {
+            return false;
+        }
+        effects.insert(
+            name.split_whitespace().collect::<Vec<_>>().join(" "),
+            json!(confirm),
+        );
+        select(commands, name).is_err()
+    };
     for name in &req.read_only {
+        if by_path(commands, name, false) {
+            continue;
+        }
         let op = select(commands, name)?;
         ensure!(
             !matches!(op["method"].as_str(), Some("DELETE")),
@@ -728,10 +755,28 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             !req.read_only.contains(name),
             "{name} cannot be read-only and need confirmation"
         );
+        if by_path(commands, name, true) {
+            continue;
+        }
         let op = select(commands, name)?;
         op["destructive"] = json!(true);
         op["annotations"]["readOnlyHint"] = json!(false);
         op["annotations"]["reviewed"] = json!(true);
+    }
+
+    for rule in &req.timeout_ms {
+        let (name, ms) = rule
+            .rsplit_once('=')
+            .context("expected --timeout-ms NAME=MS")?;
+        let ms: u64 = ms
+            .parse()
+            .ok()
+            .filter(|ms| (1..=3_600_000).contains(ms))
+            .context("expected --timeout-ms NAME=1..3600000")?;
+        select(commands, name)?["timeout_ms"] = json!(ms);
+    }
+    if !effects.is_empty() {
+        catalog["effects"] = Value::Object(effects);
     }
     for mapping in &req.credential_env {
         let (key, var) = mapping.split_once('=').context("expected SCHEME=ENV")?;
@@ -997,9 +1042,14 @@ impl Build<'_> {
         } else {
             script
         };
-        let version = (self.kind == Kind::Update)
-            .then(|| update::package_version(Path::new(self.source)))
-            .flatten();
+
+        let version = if self.kind == Kind::Update {
+            update::package_version(Path::new(self.source))
+        } else if self.req.replace {
+            update::package_version(self.output)
+        } else {
+            None
+        };
         let bundle =
             pack::PackedBundle::new(self.name, catalog.clone(), adapter).with_version(version);
         let staged = stage.join(format!("{}{}", self.name, std::env::consts::EXE_SUFFIX));
@@ -1069,7 +1119,14 @@ impl Build<'_> {
                     .context("cannot move the previous project to the backup")?;
                 backup.project = Some((self.output.to_path_buf(), saved));
             }
+
             emit::publish(self.output, self.name, &catalog, script, &report)?;
+            if let Some((_, old)) = &backup.project {
+                let kept = update::carry_over(old, self.output)?;
+                if !kept.is_empty() {
+                    result["kept_files"] = json!(kept);
+                }
+            }
             if mode == Some(BuildMode::Compile) {
                 artifact = Some((BuildMode::Compile, self.compile()?));
             }

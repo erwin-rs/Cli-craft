@@ -205,6 +205,7 @@ def bodies_and_parameter_styles(c):
             q("ids", {"type": "array", "items": {"type": "integer"}}, explode=False),
             q("tag", {"type": "array", "items": {"type": "string"}}),
             q("range", {"type": "object"}, style="deepObject"), q("archived", {"type": "boolean"})])},
+        "/publish": {"post": op("publish", parameters=[q("loud", {"type": "boolean"})])},
         "/image": {"get": op("image")},
     })
     client = c.build("client", "--openapi", "api.json")[0]
@@ -223,6 +224,9 @@ def bodies_and_parameter_styles(c):
     c.run(client, "styles", "--ids", "1", "--ids", "2", "--tag", "a b", "--range", '{"gt":3}', "--archived")
     assert mine("/styles")["path"] == "/v1/styles?archived=true&ids=1%2C2&range%5Bgt%5D=3&tag=a%20b" or \
         sorted(mine("/styles")["path"].split("?")[1].split("&")) == ["archived=true", "ids=1%2C2", "range%5Bgt%5D=3", "tag=a%20b"]
+    # A flag without value used to swallow the next option and turn this preview into a real call.
+    assert c.run(client, "publish", "--yes", "--loud", "--dry-run")["dry_run"]
+    assert not [r for r in Backend.seen if r["path"].startswith("/v1/publish")]
     assert c.run(client, "image")["binary"]
     c.run(client, "image", "--result-file", "out.png")
     assert (c.root / "out.png").read_bytes() == b"\x89PNG\r\n\x1a\n\xff\xfe"
@@ -354,7 +358,7 @@ def mcp_profile(c, version=1):
 
 def mcp_tools_ask_before_writing(c):
     profile, _ = mcp_profile(c)
-    client, result = c.build("client", "--mcp", profile, "--confirm", "add_note")
+    client, result = c.build("client", "--mcp", profile, "--confirm", "add_note", "--timeout-ms", "peek=700")
     assert result["command_count"] == 5 and result["gap_details"][0]["id"] == "broken"
     schema = c.run(client, "schema", "wipe-database")
     assert schema["destructive"] is True and schema["annotations"]["requires_confirmation"]
@@ -364,6 +368,7 @@ def mcp_tools_ask_before_writing(c):
     time.sleep(2.5)
     assert (c.root / "job-done").exists(), "closing the session killed a background job"
     assert c.run(client, "wipe-database", "--yes", "--unwrap")["tool"] == "wipe_database"
+    assert c.run(client, "peek", "--s", "2", code=5)["code"] == "MCP_TIMEOUT"
     c.run(client, "tree", "--n", '{"c":{"c":{}}}')
     c.run(client, "tree", "--n", '{"c":{"c":3}}', code=3)
     assert c.run(client, "find-author", code=6)["code"] == "MCP_TOOL_NOT_FOUND"
@@ -427,6 +432,9 @@ def adapters_of_any_size_and_no_orphans(c):
     text = {"type": "string", "required": True}
     client = c.script("big", python, ".py", padding + "import sys,json\nprint(json.dumps({'got': json.loads(sys.argv[2])['t']}))\n", {"t": text})
     assert c.run(client, "go", "--t", "ñ") == {"got": "ñ"}
+    client = c.script("fails", python, ".py", "import sys\nprint('{\"error\":\"gone\",\"status\":404,\"d\":\"' + 'a' * 900 + '\"}', file=sys.stderr)\nsys.exit(6)\n")
+    error = c.run(client, "go", code=6)
+    assert error["message"].endswith(": gone") and error["details"]["adapter_error"]["status"] == 404
     if WINDOWS:
         return
     client = c.script("orphan", "sh", ".sh", '(sleep 2; touch "$HOME/orphan") & wait\n')
@@ -441,6 +449,30 @@ def cli_wrappers_do_not_claim_safety(c):
     assert c.run(client, "rm", "--", "x", code=3)["code"] == "CONFIRMATION_REQUIRED"
     assert c.run(client, "run", "--", "clean", "-n", code=3)["code"] == "CONFIRMATION_REQUIRED"
     assert c.run(client, "run", "--", "--version")["stdout"].startswith("git version")
+
+
+def subcommand_effects(c):
+    program = c.write("tool.py", """import sys,json
+if sys.argv[1:] == ['--help']:
+    print('Commands:\\n  net*   Networks\\n  version   Show it\\n  run   Start\\n  ps   List')
+elif sys.argv[1:2] == ['ps']:
+    print('{"id":1}\\n{"id":2,"Env":["API_TOKEN=abc","HOME=/x"]}')
+else:
+    print(json.dumps(sys.argv[1:]))
+""")
+    client = c.build("wrapped", "--cli", sys.executable, "--cli-arg", program, "--read-only", "net ls", "--read-only", "ps",
+                     "--confirm", "net", "--confirm", "net attach", "--confirm", "plugin", "--confirm", "run")[0]
+    names = [item["command"] for item in c.run(client, "schema")]
+    assert names == ["run", "backend-help", "net", "backend-version", "backend-run", "ps"], names
+    assert c.run(client, "backend-version") == ["version"]
+    assert c.run(client, "net", "--", "ls") == ["net", "ls"]
+    assert c.run(client, "run", "--", "net", "ls") == ["net", "ls"]
+    for blocked in (["net"], ["net", "--", "x"], ["net", "--", "attach"], ["run", "--", "net", "attach"], ["run", "--", "plugin", "x"], ["backend-run"], ["run", "--", "run", "x"],
+                    ["run", "--", "volume", "rm", "x"], ["run", "--", "--context", "prod", "rm"], ["ps", "--", "rm"]):
+        assert c.run(client, *blocked, code=3)["code"] == "CONFIRMATION_REQUIRED", blocked
+    assert c.run(client, "run", "--", "other") == ["other"]
+    assert c.run(client, "ps") == [{"id": 1}, {"id": 2, "Env": ["API_TOKEN=[REDACTED]", "HOME=/x"]}]
+    assert c.run(client, "schema", "net")["requires_confirmation_by_subcommand"] == {"net": True, "net ls": False, "net attach": True}
 
 
 def updates_tell_the_truth(c):
@@ -467,6 +499,15 @@ def replace_keeps_a_backup_and_foreign_files(c):
     c.craft(*again, code=3)
     assert Path(c.root / c.craft(*again, "--replace")["backup"], client.name).is_file()
     c.run(client, "files", "list")
+    project = c.root / "projects/client"
+    (project / "source").mkdir()
+    (project / "source/spec.json").write_text("mine")
+    (project / "SKILL.md").write_text("my own guide")
+    toml = project / "Cargo.toml"
+    toml.write_text(toml.read_text().replace('version = "0.1.0"', 'version = "2.3.4"', 1))
+    assert c.craft(*again, "--replace")["kept_files"] == ["SKILL.md", "source"]
+    assert (project / "source/spec.json").read_text() == "mine" and (project / "SKILL.md").read_text() == "my own guide"
+    assert c.run(client, "version")["version"] == "2.3.4" and 'version = "2.3.4"' in (project / "Cargo.lock").read_text()
     client.unlink()
     client.write_text("#!/bin/sh\necho mine\n")
     client.chmod(0o755)

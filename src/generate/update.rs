@@ -57,6 +57,71 @@ pub(super) fn engine_record(files: &[(String, String)], name: &str) -> Value {
     out
 }
 
+/// Guides that a user may rewrite. Their fingerprints tell an edited one from a generated one.
+const GUIDES: &[&str] = &["SKILL.md", "README.md", "TEST.md"];
+
+pub(super) fn guide_record(files: &[(String, String)]) -> Value {
+    let mut out = json!({});
+    for (path, text) in files {
+        if GUIDES.contains(&path.as_str()) {
+            out[path] = json!(fingerprint(text, ""));
+        }
+    }
+    out
+}
+
+/// After a rebuild, bring back what the generator does not own: extra files, edited guides
+/// and the version of the client. Everything else stays in the backup.
+pub(super) fn carry_over(old: &Path, new: &Path) -> Result<Vec<String>> {
+    let previous = document(&old.join("commands.json")).unwrap_or(Value::Null);
+    let mut kept = vec![];
+    for entry in fs::read_dir(old)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let (from, to) = (entry.path(), new.join(&name));
+        let edited = GUIDES.contains(&name.as_str())
+            && previous["guides"][&name].as_str().is_some_and(|sha| {
+                fs::read_to_string(&from).is_ok_and(|text| fingerprint(&text, "") != sha)
+            });
+        if name == "target" || name == ".git" || (to.exists() && !edited) {
+            continue;
+        }
+        if entry.file_type()?.is_dir() {
+            fs::create_dir(&to)?;
+            copy_tree(&from, &to, &mut vec![], &from)?;
+        } else if entry.file_type()?.is_file() {
+            fs::copy(&from, &to)?;
+        } else {
+            continue;
+        }
+        kept.push(name);
+    }
+    if let Some(version) = package_version(old).filter(|v| v != "0.1.0") {
+        for file in ["Cargo.toml", "Cargo.lock"] {
+            let path = new.join(file);
+            let text = with_version(&fs::read_to_string(&path)?, file, &version);
+            fs::write(path, text)?;
+        }
+    }
+    kept.sort();
+    Ok(kept)
+}
+
+/// The generated package is the only one in these files without a registry source.
+fn with_version(text: &str, file: &str, version: &str) -> String {
+    let new = format!("version = \"{version}\"");
+    if file == "Cargo.toml" {
+        return text.replacen("version = \"0.1.0\"", &new, 1);
+    }
+    let mut blocks: Vec<String> = text.split("\n\n").map(str::to_owned).collect();
+    for block in &mut blocks {
+        if block.contains("[[package]]") && !block.contains("source = ") {
+            *block = block.replacen("version = \"0.1.0\"", &new, 1);
+        }
+    }
+    blocks.join("\n\n")
+}
+
 fn customized(project: &Path, doc: &Value, name: &str) -> Vec<String> {
     let mut changed = vec![];
     for path in ENGINE {
@@ -183,18 +248,8 @@ pub(super) fn stage(
         });
         let version = package_version(&root).unwrap_or_else(|| "0.1.0".into());
         for (path, text) in &mut fresh {
-            if path == "Cargo.toml" {
-                *text = text.replacen(
-                    "version = \"0.1.0\"",
-                    &format!("version = \"{version}\""),
-                    1,
-                );
-            } else if path == "Cargo.lock" {
-                *text = text.replacen(
-                    &format!("name = \"{name}\"\nversion = \"0.1.0\""),
-                    &format!("name = \"{name}\"\nversion = \"{version}\""),
-                    1,
-                );
+            if path == "Cargo.toml" || path == "Cargo.lock" {
+                *text = with_version(text, path, &version);
             }
         }
     }

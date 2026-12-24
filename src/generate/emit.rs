@@ -151,6 +151,7 @@ pub(super) fn files(
     );
     let mut contract = doc.clone();
     contract["engine"] = update::engine_record(&package, name);
+    contract["guides"] = update::guide_record(&package);
     package.push((
         "commands.json".into(),
         format!("{}\n", serde_json::to_string_pretty(&contract)?),

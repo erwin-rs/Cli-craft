@@ -6,7 +6,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-const MAX_STDERR_BYTES: u64 = 4096;
+const MAX_STDERR_BYTES: u64 = 16384;
 
 fn check_file(path: &str, kind: &str) -> Result<u64> {
     let file = std::fs::File::open(path)
@@ -318,6 +318,25 @@ fn spawn_with_cross_platform_fallback(
     )))
 }
 
+
+
+fn adapter_error(stderr: &[u8]) -> Option<Value> {
+    let text = String::from_utf8_lossy(stderr);
+    let parse = |s: &str| serde_json::from_str(s.trim()).ok().filter(Value::is_object);
+    let mut body = parse(&text).or_else(|| text.lines().rev().find_map(parse))?;
+    redact(&mut body);
+    Some(body)
+}
+
+/// Many programs print one JSON object per line. Return them as a list.
+fn json_lines(text: &str) -> Option<Value> {
+    let lines = text.lines().filter(|l| !l.trim().is_empty());
+    let items: Option<Vec<Value>> = lines
+        .map(|l| serde_json::from_str(l).ok().filter(Value::is_object))
+        .collect();
+    items.filter(|i| i.len() > 1).map(Value::Array)
+}
+
 fn check_paths(op: &Value, params: &Value) -> Result<()> {
     if let Some(paths) = op["paths"].as_array() {
         for key in paths {
@@ -446,7 +465,16 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
         let stderr_bytes = err_rx
             .recv_timeout(Duration::from_millis(200))
             .unwrap_or_default();
-        let tail = sanitize_stderr(&stderr_bytes);
+
+        // An adapter may explain its failure with a JSON object. Keep it whole.
+        let reported = script.then(|| adapter_error(&stderr_bytes)).flatten();
+        let tail = match &reported {
+            Some(body) => ["message", "error", "detail"]
+                .iter()
+                .find_map(|key| body[*key].as_str().map(str::to_owned))
+                .unwrap_or_else(|| sanitize_stderr(&stderr_bytes)),
+            None => sanitize_stderr(&stderr_bytes),
+        };
         let msg = if tail.is_empty() {
             format!("backend exited with {status}")
         } else {
@@ -460,7 +488,10 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
             (true, Some(6)) => not_found_err("ADAPTER_NOT_FOUND", &msg),
             _ => failure_code("BACKEND_FAILED", &msg),
         };
-        if !tail.is_empty() {
+
+        if let Some(body) = reported {
+            err = err.with_details(json!({ "adapter_error": body }));
+        } else if !tail.is_empty() {
             err = err.with_details(json!({ "stderr_tail": tail }));
         }
         return Err(err);
@@ -498,7 +529,11 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
             .ok_or_else(|| failure("missing Blender result"))?;
         serde_json::from_str(line).map_err(|_| failure("invalid Blender result"))?
     } else {
-        serde_json::from_str(&s).unwrap_or_else(|_| json!({"stdout":s.trim_end(),"exit_code":0}))
+
+        serde_json::from_str(&s)
+            .ok()
+            .or_else(|| json_lines(&s))
+            .unwrap_or_else(|| json!({"stdout":s.trim_end(),"exit_code":0}))
     };
     if verify.is_object() {
         let size = check_file(output, string(&verify["expected_magic"]))?;

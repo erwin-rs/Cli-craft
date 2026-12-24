@@ -35,9 +35,11 @@ This version fixes defects that could return wrong data or skip a confirmation. 
 - Clients: `issues create` finds `issues-create`, `schema --search` accepts several words, and an unknown command suggests similar ones.
 - Clients: flags for the fields of a JSON body, repeated flags for lists, `--params @file`, `--unwrap` for MCP, `--http-header`, `--show-secrets` into a private file, binary downloads, response field names in `schema`.
 - `--secrets-file FILE`: a client reads a declared credential from one private file when the environment does not have it.
+- Clients of existing programs know the effect of each subcommand, return line-delimited JSON as a list and hide `NAME=value` secrets.
 - `--cli-arg` and `--cli-help` wrap programs that start through an interpreter or need a login. Help with grouped commands is understood.
 - MCP servers that list their tools without a credential can be generated before you have it.
 - Manifests: a command can run its own program (`binary`), forward arguments (`passthrough`), relate parameters (`rules`) and check more file formats.
-- `generate --replace` rebuilds over an existing client with a backup. `--read-only` and `--confirm` correct effects.
+- `--timeout-ms NAME=MS` sets the deadline of a slow command. A JSON error from an adapter arrives complete.
+- `generate --replace` rebuilds over an existing client with a backup, and keeps your own files, edited guides and version. `--read-only` and `--confirm` correct effects.
 - `audit` checks the behavior of HTTP clients against a local server.
 - Static Linux builds for x86-64 and ARM64, tested macOS ARM64 builds, and build attestations.

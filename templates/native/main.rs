@@ -153,6 +153,27 @@ fn is_secret_name(key: &str) -> bool {
     }
 }
 
+
+/// Hide `DB_PASSWORD=value` entries and the password of `scheme://user:password@host`.
+fn redact_text(s: &str) -> Option<String> {
+    if s.len() > 4096 || s.contains('\n') {
+        return None;
+    }
+    if let Some((name, value)) = s.split_once('=')
+        && !value.is_empty()
+        && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        && (is_secret_name(name)
+            || words(name).last().is_some_and(|w| matches!(w.as_str(), "pass" | "pwd")))
+    {
+        return Some(format!("{name}={REDACTED}"));
+    }
+    let (scheme, rest) = s.split_once("://")?;
+    let host = rest.split(['/', '?', '#']).next()?;
+    let (login, _) = host.rsplit_once('@')?;
+    let (user, password) = login.split_once(':')?;
+    (!password.is_empty()).then(|| format!("{scheme}://{user}:{REDACTED}{}", &rest[login.len()..]))
+}
+
 /// Replace credential strings. Numbers, booleans, identifiers and the shape stay intact.
 fn redact(v: &mut Value) {
     fn walk(v: &mut Value, inside_secret: bool) {
@@ -170,6 +191,7 @@ fn redact(v: &mut Value) {
                     }
                 }
             }
+
             Value::Array(items) => {
                 for item in items {
                     if inside_secret && item.is_string() {
@@ -177,6 +199,11 @@ fn redact(v: &mut Value) {
                     } else {
                         walk(item, inside_secret);
                     }
+                }
+            }
+            Value::String(s) => {
+                if let Some(clean) = redact_text(s) {
+                    *s = clean;
                 }
             }
             _ => {}
@@ -262,7 +289,7 @@ impl Options {
 fn parse(args: Vec<String>) -> Result<(String, Options)> {
     let mut opts = Options::default();
     let mut cmd = vec![];
-    let mut iter = args.into_iter();
+    let mut iter = args.into_iter().peekable();
     while let Some(arg) = iter.next() {
         let (key, inline) = arg
             .split_once('=')
@@ -270,7 +297,9 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
         let mut value = || {
             inline
                 .map(String::from)
-                .or_else(|| iter.next().filter(|v| !v.starts_with("--")))
+                
+                // Leave the next option in place: `--archived --dry-run` must stay a preview.
+                .or_else(|| iter.next_if(|v| !v.starts_with("--")))
                 .ok_or_else(|| {
                     usage(
                         "MISSING_VALUE",
@@ -660,6 +689,24 @@ fn descriptor(op: &Value, data: &Value) -> Value {
         out["security"] = op["security"].clone();
         out["base_url"] = op["base"].clone();
     }
+
+    if op["passthrough"] == true {
+        let name = op["backend_command"]
+            .as_str()
+            .unwrap_or(string(&op["command"]));
+        let reviewed: serde_json::Map<String, Value> = data["effects"]
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(path, _)| {
+                name == "run" || **path == name || path.starts_with(&format!("{name} "))
+            })
+            .map(|(path, confirm)| (path.clone(), confirm.clone()))
+            .collect();
+        if !reviewed.is_empty() {
+            out["requires_confirmation_by_subcommand"] = Value::Object(reviewed);
+        }
+    }
     for key in ["output_fields", "files", "guard"] {
         if !op[key].is_null() {
             out[key] = op[key].clone();
@@ -796,12 +843,44 @@ fn similar(ops: &[Value], name: &str) -> Vec<String> {
         .collect()
 }
 
-/// Passthrough commands forward free text, so check the verb that the backend will receive.
-fn guarded(op: &Value, rest: &[String]) -> bool {
-    let verb = rest.iter().find(|a| !a.starts_with('-'));
-    op["guard"]
-        .as_array()
-        .is_some_and(|list| verb.is_some_and(|v| list.iter().any(|g| g == v.as_str())))
+
+/// Passthrough commands forward free text, so look at the subcommand that the backend will
+/// receive. `effects` holds reviewed paths such as "network ls". True asks for --yes.
+fn needs_confirmation(data: &Value, op: &Value, rest: &[String]) -> bool {
+    let declared = op["destructive"] == true;
+    if op["passthrough"] != true {
+        return declared;
+    }
+    let mut path: Vec<&str> = vec![];
+    if string(&op["command"]) != "run" {
+        path.extend(string(&op["backend_command"]).split_whitespace());
+        if path.is_empty() {
+            path.extend(string(&op["command"]).split_whitespace());
+        }
+    }
+    let own = path.len();
+    path.extend(rest.iter().take_while(|a| !a.starts_with('-')).map(String::as_str));
+    for n in (1..=path.len().min(4)).rev() {
+        if let Some(confirm) = data["effects"][path[..n].join(" ")].as_bool() {
+            return confirm || guarded(op, &path[n.max(own)..]);
+        }
+    }
+    let words: Vec<&str> = rest
+        .iter()
+        .filter(|a| !a.starts_with('-'))
+        .map(String::as_str)
+        .collect();
+    declared || guarded(op, &words)
+}
+
+/// Verbs that discard data, as the first words after the known part of a command.
+fn guarded(op: &Value, words: &[&str]) -> bool {
+    op["guard"].as_array().is_some_and(|list| {
+        words
+            .iter()
+            .take(2)
+            .any(|w| list.iter().any(|verb| verb == *w))
+    })
 }
 
 fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
@@ -959,7 +1038,7 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         secrets::configure(file, names);
     }
     let params = input(op, opts)?;
-    let confirm = op["destructive"] == true || guarded(op, &opts.rest);
+    let confirm = needs_confirmation(&data, op, &opts.rest);
     if confirm && !opts.dry && !opts.yes {
         return Err(invalid_code(
             "CONFIRMATION_REQUIRED",
@@ -1015,7 +1094,11 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
             "Allow at least 64 bytes for the operation receipt.",
         ));
     }
+
     let mut result = backend::run(&data, op, &params, opts).map_err(|mut e| {
+        if e.exit == 1 && may_write {
+            e.hint = "The action may have been applied. Check its state before trying again.".into();
+        }
         if e.exit == 5 && may_write {
             e.retryable = false;
             e.retry_after_ms = None;
@@ -1420,6 +1503,12 @@ mod tests {
         let mut same = data.clone();
         redact(&mut same);
         assert_eq!(same, data);
+
+        let mut env = json!({"Env": ["DB_PASSWORD=x1", "DB_PASS=x2", "PATH=/bin", "URL=postgres://u:x3@h/db?a=b", "KEY=1"],
+            "next": "https://h/x?token=1", "mail": "a@b.c"});
+        redact(&mut env);
+        assert_eq!(env, json!({"Env": ["DB_PASSWORD=[REDACTED]", "DB_PASS=[REDACTED]", "PATH=/bin", "URL=postgres://u:[REDACTED]@h/db?a=b", "KEY=1"],
+            "next": "https://h/x?token=1", "mail": "a@b.c"}));
         let mut hidden = json!({
             "accessToken": "a", "client_secret": "b", "x-api-key": "c", "credentials": {"user": "u", "password": "d"},
             "cookies": [{"name": "sid", "value": "e"}], "Authorization": "f", "secret_access_key": "g"
@@ -1509,6 +1598,18 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+
+    #[test]
+    fn an_option_without_value_never_hides_the_next_one() {
+        let line = |s: &str| parse(s.split(' ').map(str::to_owned).collect()).unwrap();
+        let (cmd, opts) = line("make --loud --dry-run --yes --name x --quick");
+        assert!(cmd == "make" && opts.dry && opts.yes);
+        assert_eq!(opts.flags["loud"], vec![None]);
+        assert_eq!(opts.flags["quick"], vec![None]);
+        assert_eq!(opts.flags["name"], vec![Some("x".to_owned())]);
+        assert!(parse(vec!["--fields".into(), "--dry-run".into()]).is_err());
     }
 
     #[test]

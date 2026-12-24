@@ -67,6 +67,7 @@ pub fn all_command_specs() -> Vec<Value> {
                     "secrets_file":{"type":"string","description":"Private NAME=value file used when a mapped variable is not in the environment"},
                     "read_only":{"type":"array","items":{"type":"string"},"description":"Reviewed commands, tools or METHOD /path that only read"},
                     "confirm":{"type":"array","items":{"type":"string"},"description":"Commands, tools or METHOD /path that must ask for --yes"},
+                    "timeout_ms":{"type":"array","items":{"type":"string"},"description":"NAME=MS default deadline of a slow command or tool"},
                     "replace":{"type":"boolean","default":false,"description":"Rebuild over an existing project and Cli-craft executable, with a backup"},
                     "read_only_post":{"type":"array","items":{"type":"string"},"description":"Reviewed read-only POST paths"},
                     "credential_env":{"type":"array","items":{"type":"string"},"description":"OpenAPI SCHEME=ENV or HEADER=ENV, names only"},

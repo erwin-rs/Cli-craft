@@ -44,6 +44,7 @@ Useful options:
 - `--secrets-file FILE` names one private `NAME=value` file (mode 600). A client reads a mapped credential from it when the environment does not have the variable. Also works with `--mcp`.
 - `--base-url URL` sets the API root when the description has none, or a relative one.
 - `--read-only NAME` marks a reviewed command, tool or `"POST /search"` as a read.
+- `--timeout-ms NAME=MS` gives a slow command its own default deadline.
 - `--confirm NAME` asks for `--yes` on something that spends, sends or publishes.
 
 Generated clients send credentials only to the host of the contract. `--trust-base-url` allows another host for one call. They refuse to send credentials over `http://` to another machine.
@@ -61,9 +62,9 @@ Every command declares its effect in `schema COMMAND`:
 - HTTP: `POST`, `PUT`, `PATCH` and `DELETE` need `--yes`.
 - MCP: a tool needs `--yes` unless it declares `readOnlyHint: true` or `destructiveHint: false`. This is the default of the protocol.
 - App manifests: set `"read_only": true` or `"destructive": true|false` on each command.
-- Existing programs: verbs such as `rm`, `delete`, `prune` or `reset` need `--yes`, also after `run --`. Other effects stay `null`.
+- Existing programs: verbs such as `rm`, `delete`, `prune` or `reset` need `--yes`, also after `run --`. Other effects stay `null`. Correct them by subcommand: `--read-only "network ls" --confirm "network disconnect"`. The longest reviewed path wins, also after `run --`.
 
-`--dry-run` shows the resolved request (URL, method, whether the credential is present) and fails for the same reasons as the real call.
+`--dry-run` shows the resolved request (URL, method, whether the credential is present) and fails for the same reasons as the real call, except for a missing `--yes`, which it reports as `requires_confirmation`.
 
 ## Local programs and scripts
 
@@ -91,7 +92,7 @@ A manifest command accepts these keys besides `argv`, `params` and `summary`:
 | `verify_output` | Check the created file: `{"param": "out", "expected_magic": "mp4"}`. `text:` plus the first characters checks a text format |
 | `timeout_ms` | Default deadline |
 
-Print JSON to standard output. Exit with 2 (usage), 3 (validation), 4 (credentials), 5 (temporary) or 6 (not found) to report the kind of failure. A timeout also stops the processes that the script started.
+Print JSON to standard output. Exit with 2 (usage), 3 (validation), 4 (credentials), 5 (temporary) or 6 (not found) to report the kind of failure. A JSON object with `error` or `message` on standard error reaches the caller whole. A timeout also stops the processes that the script started.
 
 ## MCP servers
 
@@ -150,7 +151,7 @@ A packed client is checked before anything is written. A failed build leaves no 
 - `--inventory FILE` compares the client with a list of capabilities.
 - `--verify` runs the checks of that list against the real backend. A check that writes needs `"confirm": true`.
 - `--strict` installs only when every entry passes.
-- `--replace` rebuilds from scratch over an existing project and client. Both go to `.cli-craft-backups/` first, and programs that Cli-craft did not generate stay untouched.
+- `--replace` rebuilds from scratch over an existing project and client. Both go to `.cli-craft-backups/` first, and programs that Cli-craft did not generate stay untouched. Your own files, the guides that you edited and the version number return to the new project.
 - `--update PROJECT --output NEW_DIR` refreshes the engine and keeps adapters, contract, version and guides. If you edited the engine, it keeps your files and lists them. Add `--install` to install the result.
 
 ## Options of every client
@@ -158,6 +159,6 @@ A packed client is checked before anything is written. A failed build leaves no 
 `--json`, `--format json|ndjson`, `--fields`, `--page-size`, `--offset`, `--items-path`, `--max-bytes`, `--capture-bytes`, `--result-file`, `--show-secrets`, `--deadline-ms`, `--params JSON|@FILE`, `--stdin`, `--dry-run`, `--yes`.
 
 - `schema` shows 50 commands at a time when there are more than 100. Use `--search`, `--offset` or `--full`.
-- Credential fields read `[REDACTED]`. Pagination tokens, keys of records and counters stay intact. `--show-secrets` needs `--result-file`, so the value only reaches a private file.
+- Credential fields, `NAME=value` entries with a secret name and passwords inside URLs read `[REDACTED]`. Pagination tokens, keys of records and counters stay intact. `--show-secrets` needs `--result-file`, so the value only reaches a private file.
 - A response that is not text is saved unchanged with `--result-file`.
 - If a write succeeds and the output fails, the error is `OUTPUT_AFTER_SUCCESS` with `retryable: false`.

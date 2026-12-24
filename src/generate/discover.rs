@@ -501,14 +501,18 @@ pub(super) fn cli(source: &str, fixed: &[String], saved_help: Option<&Path>) -> 
     let prefix = format!("{basename} ");
     let mut commands = vec![];
     let mut section = false;
-    let mut push = |cmd: &str, description: &str, own: Vec<&str>| {
+    let mut push = |given: &str, description: &str, own: Vec<&str>| {
+        // These names belong to the client, so the original command gets a prefix.
+        let taken = matches!(given, "version" | "schema") || given == "run" && !own.is_empty();
+        let renamed = format!("backend-{given}");
+        let cmd = if taken { renamed.as_str() } else { given };
         let args: Vec<&str> = fixed.iter().map(String::as_str).chain(own).collect();
         let destructive = match cmd {
             "backend-help" => json!(false),
             _ if GUARDED.contains(&cmd) => json!(true),
             _ => Value::Null,
         };
-        commands.push(json!({"command":cmd,"summary":description,"argv":args,"passthrough":true,"destructive":destructive,"guard":GUARDED,"timeout_ms":30000,"input_schema":{"type":"object","properties":{},"additionalProperties":false}}));
+        commands.push(json!({"command":cmd,"summary":description,"argv":args,"passthrough":true,"destructive":destructive,"backend_command":if taken { json!(given) } else { Value::Null },"guard":GUARDED,"timeout_ms":30000,"input_schema":{"type":"object","properties":{},"additionalProperties":false}}));
     };
     push("run", "Forward arguments after --", vec![]);
     push("backend-help", "Show original help", vec!["--help"]);
@@ -597,7 +601,7 @@ pub(super) fn cli(source: &str, fixed: &[String], saved_help: Option<&Path>) -> 
             .split_once(char::is_whitespace)
             .unwrap_or((candidate, ""));
         let name = first
-            .trim_end_matches([':', ','])
+            .trim_end_matches([':', ',', '*'])
             .split('|')
             .next()
             .unwrap_or_default();
@@ -606,7 +610,7 @@ pub(super) fn cli(source: &str, fixed: &[String], saved_help: Option<&Path>) -> 
             && name
                 .bytes()
                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
-            && !matches!(name, "help" | "version" | "schema" | "run" | "backend-help")
+            && !matches!(name, "help" | "backend-help")
             && seen.insert(name)
         {
             push(name, &summary(&json!(desc.trim())), vec![name]);

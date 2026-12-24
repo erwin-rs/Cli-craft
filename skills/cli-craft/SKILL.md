@@ -40,8 +40,9 @@ This step protects the user's data. Do not skip it.
 1. List the commands with `NAME schema --full --fields command,summary,destructive`.
 2. For each command with `destructive: true` that only reads, regenerate with `--read-only COMMAND`. Check the description and the arguments. If you doubt, leave it.
 3. For each command that spends money, sends messages, publishes or runs code without asking, regenerate with `--confirm COMMAND`.
-4. In a manifest, set `"read_only": true` or `"destructive": true|false` on every command.
-5. `null` means that the effect is unknown. Do not report it as safe.
+4. For an existing program, use its subcommands: `--read-only "network ls" --confirm "network disconnect"`. The longest path wins, also after `run --`.
+5. In a manifest, set `"read_only": true` or `"destructive": true|false` on every command.
+6. `null` means that the effect is unknown. Do not report it as safe.
 
 ## 5. Verify
 
@@ -54,7 +55,7 @@ Never run a write to test it, unless the user authorized that exact action.
 
 ## Replace or update a client
 
-- `--replace` rebuilds from scratch over an existing project and program, with a backup of both. Repeat every option that the client needs, because nothing is copied from the old one except the backup.
+- `--replace` rebuilds from scratch over an existing project and program, with a backup of both. Repeat every option that the client needs, because the contract is not copied. Your own files (keep sources and a `rebuild.sh` in `source/`), edited guides and the version return to the new project.
 - `--update PROJECT --output NEW_DIR` refreshes the engine and keeps the contract. Edited engine files are listed and preserved.
 
 ## Report
