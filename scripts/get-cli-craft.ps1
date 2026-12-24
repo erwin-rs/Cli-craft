@@ -26,7 +26,13 @@ if ($Version -eq "latest") {
     $release = Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/tags/$tag" -Headers $Headers
 }
 
-$asset = $release.assets | Where-Object { $_.name -like "*windows-x86_64.zip" } | Select-Object -First 1
+$asset = $release.assets | Where-Object { $_.name -like "*windows-x86_64-r2.zip" } | Select-Object -First 1
+if ($asset) {
+    $sumsName = "SHA256SUMS-windows-r2"
+} else {
+    $sumsName = "SHA256SUMS"
+    $asset = $release.assets | Where-Object { $_.name -like "*windows-x86_64.zip" } | Select-Object -First 1
+}
 if (-not $asset) {
     throw "No Windows x86_64 release archive found in $Repo release $tag."
 }
@@ -44,18 +50,16 @@ try {
     $zipPath = Join-Path $work $asset.name
     Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zipPath -Headers $Headers
 
-    $sumsAsset = $release.assets | Where-Object { $_.name -eq "SHA256SUMS" } | Select-Object -First 1
-    if ($sumsAsset) {
-        $sumsPath = Join-Path $work "RELEASE_SHA256SUMS"
-        Invoke-WebRequest -UseBasicParsing -Uri $sumsAsset.browser_download_url -OutFile $sumsPath -Headers $Headers
-        $matchLine = Get-Content $sumsPath | Where-Object { $_ -like "*$($asset.name)*" } | Select-Object -First 1
-        if ($matchLine) {
-            $expected = ($matchLine -split "\s+")[0].Trim().ToLowerInvariant()
-            $actual = (Get-FileHash -Path $zipPath -Algorithm SHA256).Hash.ToLowerInvariant()
-            if ($actual -ne $expected) {
-                throw "Release archive SHA-256 mismatch: expected $expected, got $actual"
-            }
-        }
+    $sumsAsset = $release.assets | Where-Object { $_.name -eq $sumsName } | Select-Object -First 1
+    if (-not $sumsAsset) { throw "Missing $sumsName in release $tag" }
+    $sumsPath = Join-Path $work "RELEASE_SHA256SUMS"
+    Invoke-WebRequest -UseBasicParsing -Uri $sumsAsset.browser_download_url -OutFile $sumsPath -Headers $Headers
+    $pattern = '^([a-fA-F0-9]{64})\s+\*?' + [regex]::Escape($asset.name) + '$'
+    $checksums = @(Get-Content $sumsPath | Where-Object { $_ -match $pattern })
+    if ($checksums.Count -ne 1) { throw "Expected one checksum for $($asset.name)" }
+    $expected = $checksums[0].Substring(0, 64)
+    if ((Get-FileHash -LiteralPath $zipPath -Algorithm SHA256).Hash -ne $expected) {
+        throw "Release archive SHA-256 mismatch for $($asset.name)"
     }
 
     $extractDir = Join-Path $work "extracted"
