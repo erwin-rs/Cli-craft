@@ -67,8 +67,10 @@ irm https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-cr
 # Global user install (~/.local/bin):
 curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | sh
 # OR project-local / temporary install:
-# CLI_CRAFT_INSTALL_DIR="$PWD/.cli-craft-tools/bin" curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | sh
+# curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | CLI_CRAFT_INSTALL_DIR="$PWD/.cli-craft-tools/bin" sh
 ```
+
+For a project-local install, run `.\.cli-craft-tools\bin\cli-craft.exe` on Windows or `./.cli-craft-tools/bin/cli-craft` on Linux and macOS. The Windows download script selects the revised v0.5.0 installer automatically.
 
 ### Verify native readiness
 
@@ -85,7 +87,7 @@ Fetch the sample OpenAPI spec (or use any local spec) and build a standalone nat
 ### Windows (PowerShell)
 
 ```powershell
-Invoke-WebRequest https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/examples/petstore.json -OutFile petstore.json
+Invoke-WebRequest -UseBasicParsing https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/examples/petstore.json -OutFile petstore.json
 cli-craft generate --openapi petstore.json --name craft-demo --install --json
 craft-demo pets list --limit 3 --dry-run
 cli-craft audit run --bin "$env:LOCALAPPDATA\cli-craft\bin\craft-demo.exe" --runs 3 --json

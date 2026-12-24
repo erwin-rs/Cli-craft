@@ -17,6 +17,7 @@ with sync_playwright() as driver:
         assert page.locator(".choices button").count() == 6
         for recipe in page.locator(".choices button").all():
             recipe.click()
+            page.locator("#" + recipe.get_attribute("aria-controls")).wait_for(state="visible", timeout=5000)
             assert page.locator("article:visible").count() == 1
             assert page.locator("article:visible").get_attribute("id") == recipe.get_attribute("aria-controls")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -24,6 +25,11 @@ with sync_playwright() as driver:
             assert "cli-craft generate" in page.evaluate("navigator.clipboard.readText()")
         page.get_by_role("button", name="Copy prompt").click()
         assert "get-started.md" in page.evaluate("navigator.clipboard.readText()")
+        for platform, script, other in [("windows", ".ps1", ".sh"), ("unix", ".sh", ".ps1")]:
+            page.locator(f'button[data-source="install-{platform}"]').click()
+            commands = page.evaluate("navigator.clipboard.readText()")
+            assert script in commands and other not in commands
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         page.locator("summary").first.click()
         assert page.locator("details[open]").count() == 1
         assert not errors, errors

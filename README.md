@@ -30,7 +30,8 @@ cli-craft env check --json
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | sh
-# Prefer a project-local or temp folder? Set CLI_CRAFT_INSTALL_DIR="$PWD/.cli-craft-tools/bin"
+# For a project-local install, use this command instead
+# curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | CLI_CRAFT_INSTALL_DIR="$PWD/.cli-craft-tools/bin" sh
 
 cli-craft env check --json
 ```

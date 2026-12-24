@@ -19,7 +19,7 @@ irm https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-cr
 ```sh
 curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | sh
 # ¿Preferís una carpeta local o temporal?
-# CLI_CRAFT_INSTALL_DIR="$PWD/.cli-craft-tools/bin" curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | sh
+# curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | CLI_CRAFT_INSTALL_DIR="$PWD/.cli-craft-tools/bin" sh
 ```
 
 Esto instala juntos **`cli-craft`** y **`cli-craft-runtime`**, lo que permite empaquetar CLIs nativas en milisegundos sin compilar nada. Verificá tu entorno:

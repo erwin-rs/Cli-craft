@@ -123,6 +123,9 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - name: Build cli-craft and cli-craft-runtime
         run: cargo build --locked --release --bins
+      - name: Start the Python test interpreter before timed subprocess checks
+        if: runner.os == 'Windows'
+        run: python3 -c "import json, pathlib, sys; print(sys.executable)"
       - name: Run unit tests on native OS
         run: cargo test --locked --lib
       - name: Test zero-compiler native packing and package release artifacts

@@ -387,17 +387,19 @@ cli-craft generate --app examples/scoreboard-app.json --script examples/scoreboa
       <div class="installation">
         <div>
           <h3>Start natively — zero compilers required</h3>
-          <p>Download prebuilt <code>cli-craft</code> + <code>cli-craft-runtime</code> on <strong>Windows, macOS, or Linux</strong> using built-in OS tools. No Rust, C compiler, Git, Node.js, or Python needed up front (supports global, project-local <code>.cli-craft-tools</code>, or temporary install):</p>
+          <p>Download prebuilt <code>cli-craft</code> + <code>cli-craft-runtime</code> on <strong>Windows, macOS, or Linux</strong> using built-in OS tools. No Rust, C compiler, Git, Node.js, or Python needed up front. The <a href="./get-started.md">setup guide</a> also covers project-local and temporary installations.</p>
+          <p>Windows PowerShell</p>
           <div class="snippet">
-            <button class="copy" data-source="install-commands" hidden aria-label="Copy installation commands"><svg aria-hidden="true"><use href="#copy"/></svg></button>
-            <pre><code id="install-commands"># Windows (built-in PowerShell):
-irm https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.ps1 -OutFile get-cli-craft.ps1
+            <button class="copy" data-source="install-windows" hidden aria-label="Copy Windows PowerShell commands"><svg aria-hidden="true"><use href="#copy"/></svg></button>
+            <pre><code id="install-windows">irm https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.ps1 -OutFile get-cli-craft.ps1
 .\get-cli-craft.ps1 -AddToPath
-
-# Linux / macOS (built-in curl + tar):
-curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | sh
-
 cli-craft env check --json</code></pre>
+          </div>
+          <p>Linux and macOS</p>
+          <div class="snippet">
+            <button class="copy" data-source="install-unix" hidden aria-label="Copy Linux and macOS commands"><svg aria-hidden="true"><use href="#copy"/></svg></button>
+            <pre><code id="install-unix">curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | sh
+"$HOME/.local/bin/cli-craft" env check --json</code></pre>
           </div>
           <p>You should see <code>cli-craft 0.5.0</code> and <code>zero_install_ready: true</code>. Built CLIs install into <code>%LOCALAPPDATA%\cli-craft\bin</code> on Windows or <code>~/.local/bin</code> on Linux/macOS. Use <code>--bundle sidecar</code> for an untouched runtime binary, or <code>--build-mode compile</code> only if you edit custom Rust source. Stage updates cleanly with <code>cli-craft generate --update PROJECT --output NEW_DIR</code>.</p>
           <a class="text-link" href="https://github.com/erwin-rs/Cli-craft/blob/main/SKILL.md">Browse all 26 commands <svg aria-hidden="true"><use href="#arrow"/></svg></a>
