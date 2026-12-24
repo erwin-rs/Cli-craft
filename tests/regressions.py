@@ -508,6 +508,11 @@ def replace_keeps_a_backup_and_foreign_files(c):
     assert c.craft(*again, "--replace")["kept_files"] == ["SKILL.md", "source"]
     assert (project / "source/spec.json").read_text() == "mine" and (project / "SKILL.md").read_text() == "my own guide"
     assert c.run(client, "version")["version"] == "2.3.4" and 'version = "2.3.4"' in (project / "Cargo.lock").read_text()
+    contract = json.loads((project / "commands.json").read_text())
+    del contract["guides"]
+    (project / "commands.json").write_text(json.dumps(contract))
+    result = c.craft(*again, "--replace")
+    assert "TEST.md" in result["kept_files"] and result["review_required"]
     client.unlink()
     client.write_text("#!/bin/sh\necho mine\n")
     client.chmod(0o755)

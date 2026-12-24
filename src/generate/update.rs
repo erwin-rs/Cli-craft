@@ -79,8 +79,10 @@ pub(super) fn carry_over(old: &Path, new: &Path) -> Result<Vec<String>> {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().into_owned();
         let (from, to) = (entry.path(), new.join(&name));
+
+        // Without a record, nobody can tell whether the user wrote it. Losing it is worse.
         let edited = GUIDES.contains(&name.as_str())
-            && previous["guides"][&name].as_str().is_some_and(|sha| {
+            && previous["guides"][&name].as_str().is_none_or(|sha| {
                 fs::read_to_string(&from).is_ok_and(|text| fingerprint(&text, "") != sha)
             });
         if name == "target" || name == ".git" || (to.exists() && !edited) {
@@ -105,6 +107,10 @@ pub(super) fn carry_over(old: &Path, new: &Path) -> Result<Vec<String>> {
     }
     kept.sort();
     Ok(kept)
+}
+
+pub(super) fn predates_guide_records(project: &Path) -> bool {
+    document(&project.join("commands.json")).is_ok_and(|doc| doc["guides"].is_null())
 }
 
 /// The generated package is the only one in these files without a registry source.

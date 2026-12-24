@@ -1123,8 +1123,14 @@ impl Build<'_> {
             emit::publish(self.output, self.name, &catalog, script, &report)?;
             if let Some((_, old)) = &backup.project {
                 let kept = update::carry_over(old, self.output)?;
+
                 if !kept.is_empty() {
                     result["kept_files"] = json!(kept);
+                }
+                if update::predates_guide_records(old) {
+                    result["review_required"] = json!([
+                        "SKILL.md, README.md and TEST.md come from an earlier version and were kept. Update what they say about --yes, destructive and schema"
+                    ]);
                 }
             }
             if mode == Some(BuildMode::Compile) {
