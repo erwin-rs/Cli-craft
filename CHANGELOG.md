@@ -32,6 +32,7 @@ This version fixes defects that could return wrong data or skip a confirmation. 
 - A failure that a program explains on standard output lost its reason, and so did messages on stderr after a success.
 - A module planted in the current folder, such as `json.py`, ran inside Python adapters.
 - MCP errors such as "not found" or "forbidden" exited with 1 instead of their own status.
+- Images of MCP tools filled the output with base64. Now it shows their size, and `--unwrap --result-file` saves them.
 - `audit` passed the tokens of the caller to the audited program.
 
 ### Added

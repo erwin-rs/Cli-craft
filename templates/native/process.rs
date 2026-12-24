@@ -356,7 +356,14 @@ fn hide_arguments(argv: Vec<String>) -> Vec<String> {
                     None => hide_next = is_secret_name(name),
                     _ => {}
                 }
-                return arg;
+                // `-HAuthorization: x` or `--headers=Cookie:x`
+                if let Some((before, value)) = arg.split_once(':')
+                    && !value.trim().is_empty()
+                    && is_secret_name(before.trim_start_matches("-H").rsplit('=').next().unwrap_or(""))
+                {
+                    return format!("{before}: {REDACTED}");
+                }
+                return redact_text(&arg).unwrap_or(arg);
             }
             if let Some((name, value)) = arg.split_once(':')
                 && is_secret_name(name.trim())
@@ -562,7 +569,11 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
         };
 
 
+        // The original status can mean something: 4 is "not found" in some programs.
         let mut details = json!({});
+        if let Some(code) = status.code() {
+            details["exit_code"] = json!(code);
+        }
         let said = sanitize_stderr(&stderr_bytes);
         if let Some(body) = reported {
             details["adapter_error"] = body;

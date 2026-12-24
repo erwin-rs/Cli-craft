@@ -544,6 +544,10 @@ pub(super) fn cli(source: &str, fixed: &[String], saved_help: Option<&Path>) -> 
             continue;
         }
 
+        // `terse lookups (cheaper than show):` is a title, not a command.
+        if section && text.ends_with(':') && text.contains(' ') {
+            continue;
+        }
         let candidate = if let Some(usage) = line
             .strip_prefix(&prefix)
             .or_else(|| line.strip_prefix(&format!("  {prefix}")))

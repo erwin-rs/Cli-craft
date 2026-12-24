@@ -168,8 +168,11 @@ fn redact_text(s: &str) -> Option<String> {
             }
         });
     }
-    let mut changed = false;
-    let lines: Vec<String> = s
+    let hidden = hide_query(s);
+    let mut changed = hidden.is_some();
+    let lines: Vec<String> = hidden
+        .as_deref()
+        .unwrap_or(s)
         .split('\n')
         .map(|line| {
             let clean = redact_line(line);
@@ -194,7 +197,10 @@ fn redact_line(s: &str) -> Option<String> {
         && (is_secret_name(name)
             || words(name).last().is_some_and(|w| matches!(w.as_str(), "pass" | "pwd")))
     {
-        return Some(format!("{name}={REDACTED}"));
+        // Keep the quotes, so that code stays valid.
+        let quote = value.chars().next().filter(|q| "\"'".contains(*q) && value.len() > 1 && value.ends_with(*q));
+        let quote = quote.map(String::from).unwrap_or_default();
+        return Some(format!("{name}={quote}{REDACTED}{quote}"));
     }
     if let Some((scheme, rest)) = s.split_once("://")
         && let Some(host) = rest.split(['/', '?', '#']).next()
@@ -229,6 +235,33 @@ fn redact_line(s: &str) -> Option<String> {
         && !value.contains(['(', ')', '{', '}', '<', '>', '$'])
         && !value.contains("env.");
     credential.then(|| format!("{}{REDACTED}{}", &s[..from], &s[from + value.len()..]))
+}
+
+/// Hide credentials in the query of a URL: `https://host/?access_token=...`.
+fn hide_query(text: &str) -> Option<String> {
+    if !text.contains("://") {
+        return None;
+    }
+    let mut out = String::new();
+    let mut rest = text;
+    let mut changed = false;
+    while let Some(at) = rest.find(['?', '&']) {
+        out.push_str(&rest[..=at]);
+        rest = &rest[at + 1..];
+        let end = rest
+            .find(|c: char| c.is_whitespace() || "&#\"'`<>)".contains(c))
+            .unwrap_or(rest.len());
+        if let Some((name, value)) = rest[..end].split_once('=')
+            && value.len() >= 6
+            && is_secret_name(name)
+        {
+            out.push_str(&format!("{name}={REDACTED}"));
+            rest = &rest[end..];
+            changed = true;
+        }
+    }
+    out.push_str(rest);
+    changed.then_some(out)
 }
 
 /// Hide tokens that announce themselves, such as `ghp_...`, anywhere in a text.
@@ -451,7 +484,8 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
                         return Err(invalid_code(
                             "UNSUPPORTED_FORMAT",
                             &format!("unsupported --format '{raw}' (expected json or ndjson)"),
-                        ));
+                        )
+                        .with_hint("Use json or ndjson. To pass --format to a wrapped program, write it after --."));
                     }
                 };
             }
@@ -709,7 +743,16 @@ fn input(op: &Value, opts: &Options) -> Result<Value> {
         let key = op["flags"]
             .get(flag)
             .and_then(Value::as_str)
-            .ok_or_else(|| usage("UNKNOWN_OPTION", &format!("unknown option --{flag}")))?;
+            .ok_or_else(|| {
+                let error = usage("UNKNOWN_OPTION", &format!("unknown option --{flag}"));
+                if op["passthrough"] != true {
+                    return error;
+                }
+                let name = string(&op["command"]);
+                error.with_hint(&format!(
+                    "Options of the original program go after --: {NAME} {name} -- --{flag}"
+                ))
+            })?;
         let schema = flag_schema(op, key);
         let value = flag_value(values, schema, flag)?;
         match key.strip_prefix("/body/") {
@@ -1184,7 +1227,11 @@ fn effect(data: &Value, op: &Value, rest: &[String]) -> Option<bool> {
             };
             option.starts_with('-')
                 && confirm == wanted
-                && rest.iter().any(|arg| arg == option || (wanted && uses(arg, option)))
+                && rest.iter().enumerate().any(|(i, arg)| {
+                    // To free something, the option must not be the value of the previous one.
+                    let value = i > 0 && rest[i - 1].starts_with('-') && !rest[i - 1].contains('=');
+                    if wanted { uses(arg, option) } else { arg == option && !value }
+                })
                 && (path.is_empty()
                     || readings.iter().any(|words| {
                         let full: Vec<&str> = own.iter().chain(words).copied().collect();
@@ -1194,6 +1241,21 @@ fn effect(data: &Value, op: &Value, rest: &[String]) -> Option<bool> {
     };
     if options && by_option(true) {
         return Some(true);
+    }
+    // `plugin uninstall --help`: a complete command without operands only prints its help.
+    if let [words @ .., last] = rest
+        && matches!(last.as_str(), "--help" | "-h")
+        && words.iter().all(|w| !w.starts_with('-'))
+    {
+        let mut full = own.clone();
+        full.extend(words.iter().map(String::as_str));
+        let full = full.join(" ");
+        let listed = data["commands"].as_array().into_iter().flatten().any(|c| {
+            c["command"] != "run" && (c["command"] == *full || c["backend_command"] == *full)
+        });
+        if listed || reviewed.is_some_and(|r| r.contains_key(&full)) {
+            return Some(false);
+        }
     }
     // `exp run --estimate` was reviewed as a read. Only trust it when nothing is ambiguous.
     if options && readings.len() == 1 && by_option(false) {
@@ -1481,19 +1543,24 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
     }
     let known = effect(&data, op, &opts.rest);
     // Reviewed parameters: "confirm_with": ["cancel"], "read_with": [{"param":"action","value":"get"}]
-    let given = |list: &str| {
-        op[list].as_array().into_iter().flatten().any(|rule| {
-            let key = rule["param"].as_str().unwrap_or(string(rule));
-            let value = if key.starts_with('/') { params.pointer(key) } else { params.get(key) };
-            match (value, rule["value"].as_str()) {
-                (Some(value), Some(wanted)) => text(value) == wanted,
-                (Some(value), None) => !value.is_null() && *value != json!(false),
-                _ => false,
-            }
-        })
+    let rules = |list: &str| op[list].as_array().cloned().unwrap_or_default();
+    let param = |rule: &Value| rule["param"].as_str().unwrap_or(string(rule)).to_owned();
+    let applies = |rule: &Value| {
+        let key = param(rule);
+        let value = if key.starts_with('/') { params.pointer(&key) } else { params.get(&key) };
+        match (value, rule["value"].as_str()) {
+            (Some(value), Some(wanted)) => text(value) == wanted,
+            (Some(value), None) => !value.is_null() && *value != json!(false),
+            _ => false,
+        }
     };
-    let harmless = given("read_with");
-    let confirm = given("confirm_with") || known == Some(true) && !harmless;
+    let freed: Vec<String> = rules("read_with").iter().filter(|r| applies(r)).map(param).collect();
+    let harmless = !freed.is_empty();
+    // A reviewed value also frees its own parameter: `--method` asks, `--method=GET` does not.
+    let by_param = rules("confirm_with")
+        .iter()
+        .any(|rule| applies(rule) && (rule["value"].is_string() || !freed.contains(&param(rule))));
+    let confirm = by_param || known == Some(true) && !harmless;
     if confirm && !opts.dry && !opts.yes {
         return Err(invalid_code(
             "CONFIRMATION_REQUIRED",
@@ -1853,6 +1920,18 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
             }
         }
         if let Some(text) = best {
+            if text.contains("\"shown_items\":0") && !items.is_empty() {
+                let need = items[0].to_string().len() + 400;
+                meta["shown_items"] = json!(0);
+                meta["next_offset"] = json!(opts.offset);
+                meta["recovery_hint"] = json!(format!("The next item does not fit. Use --max-bytes {need} or --result-file."));
+                if let Some(map) = meta.as_object_mut() {
+                    map.shift_remove("items");
+                }
+                if meta.to_string().len() < limit {
+                    return Ok(meta.to_string());
+                }
+            }
             return Ok(text);
         }
     }
@@ -2080,6 +2159,7 @@ mod tests {
             (format!("eyJ{fake}.eyJ{fake}.{fake}, ok"), ", ok"),
             (format!("{{\"token\":\"{fake}\",\"n\":1}}"), "\"n\":1"),
             (format!("key APP_USR-{fake}."), "key"),
+            (format!("see https://a.b/c?x=1&access_token={fake}#d"), "?x=1&access_token="),
             (format!("[{{\"name\":\"Authorization\",\"value\":\"{fake}\"}}]"), "Authorization"),
         ] {
             let clean = redact_text(&text).unwrap_or_else(|| panic!("nothing hidden in {text}"));
@@ -2088,7 +2168,7 @@ mod tests {
         for text in [
             "Token: none", "next_page_token: abc12345678", "Password: required", "The API key: see /docs/keys2",
             "token = getToken(user1)", "total_tokens: 12345678", "a\nb: c", "task-12345678901234567890", "{\"a\":1}",
-            "sk-learn-is-a-python-library-2", "secret: https://example.com/a1", "Password: ${DB_PASS1}",
+            "sk-learn-is-a-python-library-2", "secret: https://example.com/a1", "https://a.b/?page_token=abcdef123&q=token", "Password: ${DB_PASS1}",
         ] {
             assert_eq!(redact_text(text), None, "{text}");
         }
@@ -2132,6 +2212,12 @@ mod tests {
         assert_eq!(ask(0, many), Some(false));
         for line in ["-s info object list", "info", "--json object list", "-c prod net ls", "search delete", "info --deep", "info -f a", "--fast info", "object create x --plan"] {
             assert_eq!(ask(0, line), Some(false), "{line}");
+        }
+        for line in ["object delete --help", "net -h"] {
+            assert_eq!(ask(0, line), Some(false), "{line}");
+        }
+        for line in ["object delete X --help", "net --a --help", "object create x -d --plan"] {
+            assert_ne!(ask(0, line), Some(false), "{line}");
         }
         for line in ["-s X object create Y", "-s info object create Y", "object create Y", "other", "--version", "", "volume ls"] {
             assert_eq!(ask(0, line), None, "{line}");

@@ -799,6 +799,27 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             silent && hints["reviewed"] != true
         })
         .count();
+    // A server may call "not destructive" a tool that publishes or synchronizes.
+    let trusted: Vec<&str> = commands
+        .iter()
+        .filter(|op| {
+            let hints = &op["annotations"];
+            backend == "mcp"
+                && hints["destructiveHint"] == false
+                && hints["readOnlyHint"] != true
+                && hints["reviewed"] != true
+                && op["builtin"].is_null()
+        })
+        .filter_map(|op| op["command"].as_str())
+        .collect();
+    if !trusted.is_empty() {
+        warnings.push(json!(format!(
+            "{} tool(s) change something without --yes, because the server calls them not destructive: {}{}. Pass --confirm NAME for the ones that spend, send or publish",
+            trusted.len(),
+            trusted[..trusted.len().min(12)].join(", "),
+            if trusted.len() > 12 { "…" } else { "" }
+        )));
+    }
     if undeclared > 0 {
         warnings.push(json!(if backend == "mcp" {
             format!(

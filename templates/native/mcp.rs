@@ -10,7 +10,7 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
     }
     crate::mcp::client::use_secret_lookup(crate::secrets::lookup);
     let (tool, timeout) = (string(&op["id"]), opts.timeout(op));
-    let result = match &opts.session {
+    let mut result = match &opts.session {
         Some(session) => crate::mcp::sessions::call(
             &profile,
             &NAME.to_string(),
@@ -39,7 +39,21 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
         },
         Some(structured) => structured.clone(),
         None if opts.unwrap => unwrap_text(&result).unwrap_or(result),
-        None => result,
+        None => {
+            // A screenshot would fill the context of the caller with base64.
+            if !opts.full && opts.result_file.is_none() {
+                let blocks = result.get_mut("content").and_then(Value::as_array_mut);
+                for block in blocks.into_iter().flatten() {
+                    if let Some(size) = block["data"].as_str().map(str::len).filter(|n| *n > 4096) {
+                        block["data"] = json!(format!(
+                            "[{} bytes left out. Save them with --unwrap --result-file NEW_FILE, or pass --full]",
+                            size / 4 * 3
+                        ));
+                    }
+                }
+            }
+            result
+        }
     };
     scrub_value(&mut result, &secrets);
     if let Some((message, mut body)) = reported_failure(&result) {

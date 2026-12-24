@@ -295,7 +295,7 @@ else:
     error = c.craft("generate", "--cli", sys.executable, "--cli-arg", broken, "--name", "b", "--output", "b", code=3)
     assert "needs a login" in error["message"]
     same_name = Path(sys.executable).name
-    saved = c.write("help.txt", f"Commands:\n  first   Test\n  {same_name}   Same name as the program\n")
+    saved = c.write("help.txt", f"Commands:\n  terse lookups (cheaper than show):\n  first   Test\n  {same_name}   Same name as the program\n")
     out = c.craft("generate", "--cli", sys.executable, "--cli-arg", broken, "--cli-help", saved, "--name", "b", "--output", "b")
     assert out["command_count"] == (4 if same_name.replace("-", "").isalnum() else 3), out
 
@@ -408,11 +408,15 @@ for line in sys.stdin:
         if name == "wrapped": r["structuredContent"] = {{"result": json.dumps({{"items": [1, 2, 3], "page": page}})}}
     print(json.dumps({{"jsonrpc": "2.0", "id": m["id"], "result": r}}), flush=True)
 """.replace("page = a", "globals()['page'] = a"))
-    profile = c.write("profile.json", {"command": sys.executable, "args": [str(server)]})
+    state = {"command": sys.executable, "args": [str(server)]}
+    profile = c.write("state.json", state)
     client, made = c.build("client", "--mcp", profile, *[x for n in ("open", "look", "keys", "fail", "picture", "missing", "denied", "refuse", "wrapped", "job", "tags", "slow")
                                                         for x in ("--read-only", n)], "--confirm", "job --cancel", "--confirm", "set_cookie",
-                           "--confirm", "map", "--read-only", "map --action=get", "--confirm", "tags --names=all")
+                           "--confirm", "map", "--read-only", "map --action=get", "--confirm", "tags --names=all",
+                           "--confirm", "job --id", "--read-only", "job --id=7")
     assert not any("do not declare" in str(w) for w in made.get("warnings", [])), made["warnings"]
+    notes = c.craft("generate", "--mcp", mcp_profile(c)[0], "--name", "x", "--output", c.root / "x")["warnings"]
+    assert any("without --yes" in w and "add-note" in w for w in notes), notes
     text = lambda *a, **kw: c.run(client, *a, **kw)["content"][0]["text"]
 
     schema = c.run(client, "schema", "look")
@@ -434,6 +438,7 @@ for line in sys.stdin:
     assert (page["items"], page["total"], page["next_offset"]) == ([1, 2], 3, 2)
     assert json.loads(text("tags", "--names", "a", "--names", "b")) == {"names": ["a", "b"]}
     assert json.loads(text("job", "--id", "7")) == {"id": "7"}
+    c.run(client, "job", "--id", "8", code=3)
     assert c.run(client, "job", "--id", "7", "--cancel", code=3)["code"] == "CONFIRMATION_REQUIRED"
     assert json.loads(text("map", "--action", "get", "--id", "123")) == {"action": "get", "id": "123"}
     for blocked in (["map", "--action", "set"], ["map"], ["tags", "--names", "all"]):
@@ -567,7 +572,9 @@ else:
     assert not c.run(client, "backend-help", "--dry-run", "--", "net", "rm")["requires_confirmation"]
     assert c.run(client, "run", "--", "--context", "prod", "net", "ls") == ["--context", "prod", "net", "ls"]
     assert c.run(client, "run", "--", "--version") == ["--version"]
-    plan = c.run(client, "net", "--dry-run", "--", "ls", "--password", "hush", "--api-key=hush", "-H", "Authorization: hush", "a:b")
+    assert not c.run(client, "run", "--dry-run", "--", "net", "attach", "--help")["requires_confirmation"]
+    assert "-- --bad" in c.run(client, "net", "--bad", code=2)["recovery_hint"]
+    plan = c.run(client, "net", "--dry-run", "--", "ls", "-HAuthorization: hush", "--headers=Cookie:hush", "https://a.b/?token=hushhush", "--password", "hush", "--api-key=hush", "-H", "Authorization: hush", "a:b")
     assert "hush" not in json.dumps(plan) and plan["argv"][-1] == "a:b"
     assert c.run(client, "ps") == [{"id": 1}, {"id": 2, "Env": ["API_TOKEN=[REDACTED]", "HOME=/x"]}]
     assert c.run(client, "schema", "net")["requires_confirmation_by_subcommand"] == {"net": True, "net ls": False, "net attach": True, "-p": True}
@@ -587,7 +594,8 @@ elif what[0] == 'usage': print('bad flag -z ' + 'usage ' * 200, file=sys.stderr)
     assert c.run(client, "quiet")["stderr"] == "Logged in"
     assert c.run(client, "schema", "--search", "stderr")[0] == {"command": "quiet", "summary": "Says it on stderr", "destructive": None}
     assert c.run(client, "fail", code=1)["message"].endswith(": no such thing")
-    assert c.run(client, "run", "--", "usage", code=1)["details"]["stderr_head"].startswith("bad flag -z")
+    bad = c.run(client, "run", "--", "usage", code=1)["details"]
+    assert bad["stderr_head"].startswith("bad flag -z") and bad["exit_code"] == 2
     assert c.run(client, "run", "--stdin", "--", "echo", stdin="{hi") == "{hi"
     assert c.run(client, "run", "--", "echo", stdin="{hi") == ""
     c.run(client, "raw", "--result-file", "raw.bin")
