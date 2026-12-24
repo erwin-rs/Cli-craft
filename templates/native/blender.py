@@ -23,7 +23,13 @@ if command == "object add":
 elif command == "material create":
     obj = bpy.data.objects[params["object"]]
     mat = bpy.data.materials.new(params["name"])
-    mat.diffuse_color = tuple(params.get(k, 0.5) for k in "rgb") + (1.0,)
+    color = tuple(params.get(k, 0.5) for k in "rgb") + (1.0,)
+    mat.diffuse_color = color  # Viewport only. Renders read the shader.
+    if mat.node_tree is None:
+        mat.use_nodes = True
+    for node in mat.node_tree.nodes:
+        if node.type == "BSDF_PRINCIPLED":
+            node.inputs["Base Color"].default_value = color
     obj.data.materials.clear()
     obj.data.materials.append(mat)
 elif command == "render":

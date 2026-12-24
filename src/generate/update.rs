@@ -119,6 +119,8 @@ fn with_version(text: &str, file: &str, version: &str) -> String {
     if file == "Cargo.toml" {
         return text.replacen("version = \"0.1.0\"", &new, 1);
     }
+
+    let text = text.replace("\r\n", "\n");
     let mut blocks: Vec<String> = text.split("\n\n").map(str::to_owned).collect();
     for block in &mut blocks {
         if block.contains("[[package]]") && !block.contains("source = ") {

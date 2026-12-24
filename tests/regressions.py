@@ -460,19 +460,44 @@ elif sys.argv[1:2] == ['ps']:
 else:
     print(json.dumps(sys.argv[1:]))
 """)
-    client = c.build("wrapped", "--cli", sys.executable, "--cli-arg", program, "--read-only", "net ls", "--read-only", "ps",
-                     "--confirm", "net", "--confirm", "net attach", "--confirm", "plugin", "--confirm", "run")[0]
+    client, result = c.build("wrapped", "--cli", sys.executable, "--cli-arg", program, "--read-only", "net ls", "--read-only", "ps",
+                     "--confirm", "net", "--confirm", "net attach", "--confirm", "plugin", "--confirm", "run", "--confirm=-p", "--confirm", "*")
+    assert ["plugin" in w for w in result["warnings"]].count(True) == 1
     names = [item["command"] for item in c.run(client, "schema")]
     assert names == ["run", "backend-help", "net", "backend-version", "backend-run", "ps"], names
     assert c.run(client, "backend-version") == ["version"]
     assert c.run(client, "net", "--", "ls") == ["net", "ls"]
     assert c.run(client, "run", "--", "net", "ls") == ["net", "ls"]
     for blocked in (["net"], ["net", "--", "x"], ["net", "--", "attach"], ["run", "--", "net", "attach"], ["run", "--", "plugin", "x"], ["backend-run"], ["run", "--", "run", "x"],
-                    ["run", "--", "volume", "rm", "x"], ["run", "--", "--context", "prod", "rm"], ["ps", "--", "rm"]):
+                    ["run", "--", "volume", "rm", "x"], ["run", "--", "--context", "prod", "rm"], ["net", "x"], ["run", "--", "-p", "hi"], ["run", "--", "free text"],
+                    ["backend-help", "--", "--help=false", "net", "attach"], ["net", "rm", "x"],
+                    ["run", "--", "--context", "default", "system", "prune"], ["run", "--", "-D", "net", "attach"], ["run", "--", "-x", "unknown"]):
         assert c.run(client, *blocked, code=3)["code"] == "CONFIRMATION_REQUIRED", blocked
-    assert c.run(client, "run", "--", "other") == ["other"]
+    assert c.run(client, "net", "ls", "rm") == ["net", "ls", "rm"], "a value after a reviewed read is not a verb"
+    assert c.run(client, "run", "--", "--context", "prod", "net", "ls") == ["--context", "prod", "net", "ls"]
+    assert c.run(client, "run", "--", "--version") == ["--version"]
+    plan = c.run(client, "net", "--dry-run", "--", "ls", "--password", "hush", "--api-key=hush", "-H", "Authorization: hush", "a:b")
+    assert "hush" not in json.dumps(plan) and plan["argv"][-1] == "a:b"
     assert c.run(client, "ps") == [{"id": 1}, {"id": 2, "Env": ["API_TOKEN=[REDACTED]", "HOME=/x"]}]
     assert c.run(client, "schema", "net")["requires_confirmation_by_subcommand"] == {"net": True, "net ls": False, "net attach": True}
+
+
+def programs_are_quoted_completely(c):
+    program = c.write("tool.py", """import sys
+what = sys.argv[1:]
+if what == ['--help']: print('Network:  tool.py network <action>\\n\\nCommands:\\n  quiet, q <x>  Says it on stderr\\n  fail   Fails\\n  raw   Bytes')
+elif what[0] == 'quiet': print('Logged in', file=sys.stderr)
+elif what[0] == 'fail': print('{"error":"no such thing"}'); sys.exit(1)
+elif what[0] == 'raw': sys.stdout.buffer.write(b'\\xff\\xfe\\x00')
+elif what[0] == 'usage': print('bad flag -z ' + 'usage ' * 200, file=sys.stderr); sys.exit(2)
+""")
+    client = c.build("wrapped", "--cli", sys.executable, "--cli-arg", program)[0]
+    assert c.run(client, "quiet")["stderr"] == "Logged in"
+    assert c.run(client, "schema", "--search", "stderr")[0] == {"command": "quiet", "summary": "Says it on stderr", "destructive": None}
+    assert c.run(client, "fail", code=1)["message"].endswith(": no such thing")
+    assert c.run(client, "run", "--", "usage", code=1)["details"]["stderr_head"].startswith("bad flag -z")
+    c.run(client, "raw", "--result-file", "raw.bin")
+    assert (c.root / "raw.bin").read_bytes() == b"\xff\xfe\x00"
 
 
 def updates_tell_the_truth(c):

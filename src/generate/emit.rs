@@ -149,6 +149,13 @@ pub(super) fn files(
             "# Checks\n\nRun `cargo test --release --locked` for offline contract validation, unknown flags, field selection, NDJSON/truncation and redaction. Run `{name} schema` outside the project after installation. Verify operations against your own test backend before production use.\n"
         ),
     );
+
+    // A Windows checkout may embed CRLF templates. Projects use the same bytes everywhere.
+    for (_, text) in &mut package {
+        if text.contains('\r') {
+            *text = text.replace("\r\n", "\n");
+        }
+    }
     let mut contract = doc.clone();
     contract["engine"] = update::engine_record(&package, name);
     contract["guides"] = update::guide_record(&package);

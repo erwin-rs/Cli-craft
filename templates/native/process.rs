@@ -7,6 +7,7 @@ use std::{
 };
 
 const MAX_STDERR_BYTES: u64 = 16384;
+const STDERR_HEAD: usize = 1024;
 
 fn check_file(path: &str, kind: &str) -> Result<u64> {
     let file = std::fs::File::open(path)
@@ -264,7 +265,7 @@ pub(super) fn plan(data: &Value, op: &Value, params: &Value, opts: &Options) -> 
     }
     let mut argv = vec![binary.to_owned()];
     argv.extend(expanded(op, params, opts)?);
-    Ok(json!({"argv": argv}))
+    Ok(json!({"argv": hide_arguments(argv)}))
 }
 
 fn spawn_with_cross_platform_fallback(
@@ -326,6 +327,42 @@ fn adapter_error(stderr: &[u8]) -> Option<Value> {
     let mut body = parse(&text).or_else(|| text.lines().rev().find_map(parse))?;
     redact(&mut body);
     Some(body)
+}
+
+
+/// A plan shows the command line, so hide what follows options such as --password.
+fn hide_arguments(argv: Vec<String>) -> Vec<String> {
+    let mut hide_next = false;
+    argv.into_iter()
+        .map(|arg| {
+            if std::mem::take(&mut hide_next) && !arg.starts_with('-') {
+                return REDACTED.to_owned();
+            }
+            if let Some(name) = arg.strip_prefix('-') {
+                let name = name.trim_start_matches('-');
+                match name.split_once('=') {
+                    Some((key, _)) if is_secret_name(key) => {
+                        return format!("{}={REDACTED}", &arg[..arg.len() - name.len() + key.len()]);
+                    }
+                    None => hide_next = is_secret_name(name),
+                    _ => {}
+                }
+                return arg;
+            }
+            if let Some((name, value)) = arg.split_once(':')
+                && is_secret_name(name.trim())
+                && !value.trim().is_empty()
+                && !name.contains('/')
+            {
+                return format!("{name}: {REDACTED}");
+            }
+            let known = ["eyJ", "ghp_", "gho_", "github_pat_", "sk-", "xoxb-", "xoxp-", "AKIA"];
+            if arg.len() >= 20 && !arg.contains(char::is_whitespace) && known.iter().any(|p| arg.starts_with(p)) {
+                return REDACTED.to_owned();
+            }
+            redact_text(&arg).unwrap_or(arg)
+        })
+        .collect()
 }
 
 /// Many programs print one JSON object per line. Return them as a list.
@@ -441,7 +478,12 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
                     break;
                 }
                 bytes.extend_from_slice(&buf[..n]);
-                bytes.drain(..bytes.len().saturating_sub(stderr_limit));
+                
+                // Keep the beginning and the end.
+                let excess = bytes.len().saturating_sub(stderr_limit);
+                if excess > 0 {
+                    bytes.drain(STDERR_HEAD..STDERR_HEAD + excess);
+                }
             }
         }
         let _ = err_tx.send(bytes);
@@ -462,9 +504,17 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
         thread::sleep(Duration::from_millis(5));
     };
     if !status.success() {
-        let stderr_bytes = err_rx
+
+        let mut stderr_bytes = err_rx
             .recv_timeout(Duration::from_millis(200))
             .unwrap_or_default();
+        if backend == "blender" {
+            // Blender repeats the whole script after the traceback and hides the cause.
+            let text = String::from_utf8_lossy(&stderr_bytes).into_owned();
+            if let Some((cause, _)) = text.split_once("Error: script failed, expr:") {
+                stderr_bytes = cause.as_bytes().to_vec();
+            }
+        }
 
         // An adapter may explain its failure with a JSON object. Keep it whole.
         let reported = script.then(|| adapter_error(&stderr_bytes)).flatten();
@@ -473,7 +523,24 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
                 .iter()
                 .find_map(|key| body[*key].as_str().map(str::to_owned))
                 .unwrap_or_else(|| sanitize_stderr(&stderr_bytes)),
+
             None => sanitize_stderr(&stderr_bytes),
+        };
+        // Some programs explain a failure on stdout.
+
+        let spoken = rx
+            .recv_timeout(Duration::from_millis(200))
+            .ok()
+            .and_then(std::result::Result::ok)
+            .unwrap_or_default();
+        let printed = adapter_error(&spoken);
+        let tail = match &printed {
+            _ if !tail.is_empty() => tail,
+            Some(body) => ["message", "error", "detail"]
+                .iter()
+                .find_map(|key| body[*key].as_str().map(str::to_owned))
+                .unwrap_or_else(|| sanitize_stderr(&spoken)),
+            None => sanitize_stderr(&spoken),
         };
         let msg = if tail.is_empty() {
             format!("backend exited with {status}")
@@ -489,10 +556,29 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
             _ => failure_code("BACKEND_FAILED", &msg),
         };
 
+
+        let mut details = json!({});
+        let said = sanitize_stderr(&stderr_bytes);
         if let Some(body) = reported {
-            err = err.with_details(json!({ "adapter_error": body }));
-        } else if !tail.is_empty() {
-            err = err.with_details(json!({ "stderr_tail": tail }));
+            details["adapter_error"] = body;
+        } else if !said.is_empty() {
+            let text = String::from_utf8_lossy(&stderr_bytes)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            // With a long usage text, the reason is at the beginning.
+            if text.chars().count() > 300 {
+                details["stderr_head"] = json!(text.chars().take(300).collect::<String>());
+            }
+            details["stderr_tail"] = json!(said);
+        }
+        if let Some(body) = printed {
+            details["output"] = body;
+        } else if !spoken.is_empty() {
+            details["stdout_tail"] = json!(sanitize_stderr(&spoken));
+        }
+        if details != json!({}) {
+            err = err.with_details(details);
         }
         return Err(err);
     }
@@ -521,7 +607,20 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
     } else {
         bytes
     };
-    let s = String::from_utf8(bytes).map_err(|_| failure("expected UTF-8 output"))?;
+        let s = match String::from_utf8(bytes) {
+        Ok(text) => text,
+        Err(e) => {
+            let bytes = e.into_bytes();
+            let size = bytes.len();
+            let _ = crate::RAW.set(bytes);
+            return Ok(json!({
+                "binary": true,
+                "bytes": size,
+                "content_type": "application/octet-stream",
+                "recovery_hint": "Repeat with --result-file NEW_FILE to save the content."
+            }));
+        }
+    };
     let mut result = if backend == "blender" {
         let line = s
             .lines()
@@ -532,8 +631,22 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
 
         serde_json::from_str(&s)
             .ok()
+
             .or_else(|| json_lines(&s))
-            .unwrap_or_else(|| json!({"stdout":s.trim_end(),"exit_code":0}))
+            .unwrap_or_else(|| {
+                let mut plain = json!({"stdout":s.trim_end(),"exit_code":0});
+                if s.trim().is_empty() {
+                    // Status messages and warnings often go to stderr, even on success.
+                    let notes = err_rx
+                        .recv_timeout(Duration::from_millis(200))
+                        .unwrap_or_default();
+                    let notes = String::from_utf8_lossy(&notes).trim().to_owned();
+                    if !notes.is_empty() {
+                        plain["stderr"] = json!(notes);
+                    }
+                }
+                plain
+            })
     };
     if verify.is_object() {
         let size = check_file(output, string(&verify["expected_magic"]))?;

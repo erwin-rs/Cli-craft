@@ -378,7 +378,12 @@ pub(super) fn app(doc: Value) -> Result<Value> {
         }
         if spec["passthrough"] == true {
             entry["passthrough"] = json!(true);
+
             entry["guard"] = json!(GUARDED);
+            // Some commands speak a protocol, so they always need the original streams.
+            if spec["native"] == true {
+                entry["native"] = json!(true);
+            }
         }
         if let Some(own) = spec["binary"].as_str() {
             entry["binary"] = json!(executable(own)?);
@@ -407,7 +412,15 @@ pub(super) fn app(doc: Value) -> Result<Value> {
         undeclared += usize::from(destructive.is_null());
         commands.push(entry);
     }
+
     let mut out = json!({"backend":"app","binary":binary,"commands":commands});
+    if let Some(effects) = doc["effects"].as_object() {
+        ensure!(
+            effects.values().all(Value::is_boolean),
+            "effects maps a subcommand to true (needs --yes) or false (reads)"
+        );
+        out["effects"] = doc["effects"].clone();
+    }
     if undeclared > 0 {
         out["warnings"] = json!([format!(
             "{undeclared} command(s) do not declare their effect. Set \"read_only\": true or \"destructive\": true|false in the manifest"
@@ -532,6 +545,14 @@ pub(super) fn cli(source: &str, fixed: &[String], saved_help: Option<&Path>) -> 
             .or_else(|| line.strip_prefix(&format!("  {prefix}")))
         {
             usage.trim_start()
+        } else if let Some((_, usage)) = line.split_once(':').filter(|(label, rest)| {
+            !label.trim().is_empty()
+                && label.split_whitespace().count() <= 3
+                && rest.trim_start().starts_with(&prefix)
+                && !label.trim().eq_ignore_ascii_case("usage")
+        }) {
+            // "Network:  tool network <action>"
+            usage.trim_start().strip_prefix(&prefix).unwrap_or("")
         } else if section && line.starts_with("│ ") && !line.starts_with("│  ") {
             text.trim_matches('│').trim()
         } else if line.starts_with('│') {
@@ -597,10 +618,17 @@ pub(super) fn cli(source: &str, fixed: &[String], saved_help: Option<&Path>) -> 
         } else {
             continue;
         };
-        let (first, desc) = candidate
-            .split_once(char::is_whitespace)
+
+        // Two spaces or a tab separate the names from the description.
+        let (names, desc) = candidate
+            .split_once("  ")
+            .or_else(|| candidate.split_once('\t'))
+            .or_else(|| candidate.split_once(char::is_whitespace))
             .unwrap_or((candidate, ""));
-        let name = first
+        let name = names
+            .split([',', ' ', '\t'])
+            .next()
+            .unwrap_or_default()
             .trim_end_matches([':', ',', '*'])
             .split('|')
             .next()
@@ -619,6 +647,12 @@ pub(super) fn cli(source: &str, fixed: &[String], saved_help: Option<&Path>) -> 
 
     if help_on_stderr {
         commands[1]["output"] = json!("stderr");
+    }
+    if commands.len() == 2 {
+        // Without subcommands, a word such as "drop" is only a value of some option.
+        for entry in &mut commands {
+            entry["guard"] = json!([]);
+        }
     }
     Ok(json!({"backend":"cli","commands":commands,"binary":binary}))
 }

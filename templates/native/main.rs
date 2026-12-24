@@ -788,7 +788,7 @@ const SCHEMA_PAGE: usize = 50;
 /// Collect references such as `taskId`, also inside JSON text. A caller needs them to follow
 /// an action that already happened, even when the rest of the answer does not fit.
 fn identifiers(v: &Value, depth: u8, out: &mut serde_json::Map<String, Value>) {
-    if depth > 4 || out.len() >= 6 {
+    if depth > 6 || out.len() >= 6 {
         return;
     }
     match v {
@@ -878,33 +878,83 @@ fn similar(ops: &[Value], name: &str) -> Vec<String> {
 }
 
 
+/// Effect of a command: true asks for --yes, false was reviewed as a read, None is unknown.
+///
 /// Passthrough commands forward free text, so look at the subcommand that the backend will
-/// receive. `effects` holds reviewed paths such as "network ls". True asks for --yes.
-fn needs_confirmation(data: &Value, op: &Value, rest: &[String]) -> bool {
-    let declared = op["destructive"] == true;
+/// receive. `effects` holds reviewed paths such as "network ls".
+fn effect(data: &Value, op: &Value, rest: &[String]) -> Option<bool> {
+    let declared = op["destructive"].as_bool();
     if op["passthrough"] != true {
         return declared;
     }
+    let forwarder = matches!(string(&op["command"]), "run" | "backend-help");
     let mut path: Vec<&str> = vec![];
-    if string(&op["command"]) != "run" {
-        path.extend(string(&op["backend_command"]).split_whitespace());
-        if path.is_empty() {
-            path.extend(string(&op["command"]).split_whitespace());
+    if !forwarder {
+        let original = op["backend_command"].as_str();
+        path.extend(
+            original
+                .unwrap_or(string(&op["command"]))
+                .split_whitespace(),
+        );
+    }
+    path.extend(
+        rest.iter()
+            .filter(|a| !a.starts_with('-'))
+            .map(String::as_str),
+    );
+
+    let reviewed = data["effects"].as_object();
+    // An option can decide the effect: `-p` starts a paid session in some programs.
+    let by_option = reviewed.into_iter().flatten().any(|(key, confirm)| {
+        key.starts_with('-')
+            && confirm == true
+            && rest
+                .iter()
+                .any(|a| a == key || a.strip_prefix(key.as_str()).is_some_and(|r| r.starts_with('=')))
+    });
+    if by_option {
+        return Some(true);
+    }
+    // Global options may come first, as in `--context prod system prune`. Their values look
+    // like words, so the command can start a little later.
+    let shifted = forwarder && rest.first().is_some_and(|a| a.starts_with('-'));
+    for start in 0..=if shifted { 3 } else { 0 } {
+        let words = path.get(start..).unwrap_or_default();
+        for n in (1..=words.len().min(4)).rev() {
+            let known = reviewed.and_then(|r| r.get(&words[..n].join(" ")));
+
+            if let Some(confirm) = known.and_then(Value::as_bool) {
+                // What follows a reviewed read is a value: `lib search reset`.
+                return Some(confirm);
+            }
         }
     }
-    let own = path.len();
-    path.extend(rest.iter().take_while(|a| !a.starts_with('-')).map(String::as_str));
-    for n in (1..=path.len().min(4)).rev() {
-        if let Some(confirm) = data["effects"][path[..n].join(" ")].as_bool() {
-            return confirm || guarded(op, &path[n.max(own)..]);
+
+    if !forwarder && op["annotations"]["readOnlyHint"] == true {
+        return Some(false);
+    }
+    let own = usize::from(!forwarder);
+    if guarded(op, path.get(own..).unwrap_or_default())
+        || shifted && path.iter().skip(2).take(2).any(|w| guarded(op, &[w]))
+    {
+        return Some(true);
+    }
+
+    // "*" is the reviewed answer for words that are not a command of the program.
+    if forwarder && let Some(first) = path.first() {
+        let listed = data["commands"].as_array().into_iter().flatten().any(|c| {
+            c["command"] == *first || c["backend_command"] == *first
+        });
+        let other = reviewed.and_then(|r| r.get("*")).and_then(Value::as_bool);
+        if !listed && other.is_some() {
+            return other;
         }
     }
-    let words: Vec<&str> = rest
-        .iter()
-        .filter(|a| !a.starts_with('-'))
-        .map(String::as_str)
-        .collect();
-    declared || guarded(op, &words)
+    // In a reviewed client, an unrecognized command behind options is not known to be safe.
+    if shifted && reviewed.is_some() && !path.is_empty() {
+        return Some(true);
+    }
+    declared
 }
 
 /// Verbs that discard data, as the first words after the known part of a command.
@@ -1001,7 +1051,22 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
     }
 
 
-    let named = resolve(ops, path);
+
+    let mut named = resolve(ops, path);
+    // `network ls` means `network -- ls` when the program has its own subcommands.
+    if named.is_none() && !schema && !opts.help {
+        let given: Vec<&str> = path.split(' ').collect();
+        for n in (1..given.len()).rev() {
+            let owner = resolve(ops, &given[..n].join(" "));
+            if let Some(op) = owner.filter(|op| op["passthrough"] == true) {
+                let mut rest: Vec<String> = given[n..].iter().map(|w| (*w).to_owned()).collect();
+                rest.append(&mut opts.rest);
+                opts.rest = rest;
+                named = Some(op);
+                break;
+            }
+        }
+    }
     let path = named.map_or(path, |op| string(&op["command"]));
     if path.is_empty() || opts.help {
         if !opts.help {
@@ -1030,6 +1095,10 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         return Ok(Some(descriptor(op, &data)));
     }
 
+
+    if op["native"] == true && !opts.dry {
+        opts.native = true;
+    }
     if data["backend"] != "openapi"
         && (opts.auth.is_some()
             || opts.base.is_some()
@@ -1072,7 +1141,8 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         secrets::configure(file, names);
     }
     let params = input(op, opts)?;
-    let confirm = needs_confirmation(&data, op, &opts.rest);
+    let known = effect(&data, op, &opts.rest);
+    let confirm = known == Some(true);
     if confirm && !opts.dry && !opts.yes {
         return Err(invalid_code(
             "CONFIRMATION_REQUIRED",
@@ -1119,8 +1189,11 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
     if opts.verbose && !opts.quiet {
         eprintln!("[{NAME}] executing '{path}'");
     }
+
+    let reviewed_read = op["passthrough"] == true && known == Some(false);
     let may_write = confirm
-        || !(matches!(op["method"].as_str(), Some("GET" | "HEAD" | "OPTIONS"))
+        || !(reviewed_read
+            || matches!(op["method"].as_str(), Some("GET" | "HEAD" | "OPTIONS"))
             || op["annotations"]["readOnlyHint"] == true);
     if may_write && !opts.full && opts.bytes.is_some_and(|n| n < 64) {
         return Err(invalid_code(

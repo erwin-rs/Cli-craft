@@ -241,7 +241,7 @@ Every command declares its effect in `schema COMMAND`:
 - HTTP: `POST`, `PUT`, `PATCH` and `DELETE` need `--yes`.
 - MCP: a tool needs `--yes` unless it declares `readOnlyHint: true` or `destructiveHint: false`. This is the default of the protocol.
 - App manifests: set `"read_only": true` or `"destructive": true|false` on each command.
-- Existing programs: verbs such as `rm`, `delete`, `prune` or `reset` need `--yes`, also after `run --`. Other effects stay `null`. Correct them by subcommand: `--read-only "network ls" --confirm "network disconnect"`. The longest reviewed path wins, also after `run --`.
+- Existing programs: verbs such as `rm`, `delete`, `prune` or `reset` need `--yes`, also after `run --`. Other effects stay `null`. Correct them by subcommand: `--read-only "network ls" --confirm "network disconnect"`. The longest reviewed path wins, also after `run --` and behind global options. Mark the subcommand itself, not its group. `--confirm=-p` asks for `--yes` when an option has an effect of its own, and `--confirm "*"` when the text is not a listed command.
 
 `--dry-run` shows the resolved request (URL, method, whether the credential is present) and fails for the same reasons as the real call, except for a missing `--yes`, which it reports as `requires_confirmation`.
 
@@ -267,9 +267,12 @@ A manifest command accepts these keys besides `argv`, `params` and `summary`:
 | `read_only`, `destructive` | Declare the effect |
 | `binary` | Run this program directly, in a manifest whose other commands use the script |
 | `passthrough` | Forward what follows `--`. Adds `--native` for direct streams |
+| `native` | With `passthrough`, always use the original streams, for example for a protocol on standard input |
 | `rules` | JSON Schema relations between parameters, such as `{"dependentRequired": {"start": ["end"]}}` |
 | `verify_output` | Check the created file: `{"param": "out", "expected_magic": "mp4"}`. `text:` plus the first characters checks a text format |
 | `timeout_ms` | Default deadline |
+
+A manifest can also declare `"effects": {"presets": false, "presets save": true}` for the subcommands of its passthrough commands.
 
 Print JSON to standard output. Exit with 2 (usage), 3 (validation), 4 (credentials), 5 (temporary) or 6 (not found) to report the kind of failure. A JSON object with `error` or `message` on standard error reaches the caller whole. A timeout also stops the processes that the script started.
 

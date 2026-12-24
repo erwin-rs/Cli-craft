@@ -249,10 +249,10 @@ pub struct Generate {
     #[arg(long, value_name = "FILE")]
     secrets_file: Option<String>,
     /// Mark a reviewed command, tool or "METHOD /path" as read-only, so it needs no --yes (repeatable)
-    #[arg(long, value_name = "NAME")]
+    #[arg(long, value_name = "NAME", allow_hyphen_values = true)]
     read_only: Vec<String>,
     /// Require --yes for a command, tool or "METHOD /path" that spends, sends or publishes (repeatable)
-    #[arg(long, value_name = "NAME")]
+    #[arg(long, value_name = "NAME", allow_hyphen_values = true)]
     confirm: Vec<String>,
 
     /// Default deadline of a slow command or tool, in milliseconds (repeatable)
@@ -723,7 +723,8 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
 
     // Programs behind a passthrough client have subcommands of their own: "network ls".
     let wrapped = catalog["backend"] == "cli";
-    let mut effects = serde_json::Map::new();
+
+    let mut effects = catalog["effects"].as_object().cloned().unwrap_or_default();
     let commands = catalog["commands"]
         .as_array_mut()
         .context("missing commands")?;
@@ -774,6 +775,21 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             .filter(|ms| (1..=3_600_000).contains(ms))
             .context("expected --timeout-ms NAME=1..3600000")?;
         select(commands, name)?["timeout_ms"] = json!(ms);
+    }
+
+    for path in effects.keys() {
+        let first = path.split(' ').next().unwrap_or("");
+        if first == "*" || first.starts_with('-') {
+            continue;
+        }
+        let known = commands
+            .iter()
+            .any(|op| op["command"] == first || op["backend_command"] == first);
+        if !known {
+            warnings.push(json!(format!(
+                "the help of the program does not list '{first}'. Check the spelling of the effect '{path}'"
+            )));
+        }
     }
     if !effects.is_empty() {
         catalog["effects"] = Value::Object(effects);
