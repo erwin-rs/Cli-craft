@@ -784,6 +784,40 @@ const SCHEMA_LIST_MAX: usize = 100;
 const SCHEMA_PAGE: usize = 50;
 
 
+
+/// Collect references such as `taskId`, also inside JSON text. A caller needs them to follow
+/// an action that already happened, even when the rest of the answer does not fit.
+fn identifiers(v: &Value, depth: u8, out: &mut serde_json::Map<String, Value>) {
+    if depth > 4 || out.len() >= 6 {
+        return;
+    }
+    match v {
+        Value::Object(map) => {
+            for (key, item) in map {
+                let short = item.is_number() || item.as_str().is_some_and(|s| !s.is_empty() && s.len() <= 128);
+                let names_it = words(key)
+                    .last()
+                    .is_some_and(|w| matches!(w.as_str(), "id" | "uuid" | "sid" | "guid"));
+                if short && names_it && !is_secret_name(key) {
+                    out.entry(key.clone()).or_insert_with(|| item.clone());
+                } else {
+                    identifiers(item, depth + 1, out);
+                }
+            }
+        }
+        Value::Array(items) => items
+            .iter()
+            .take(3)
+            .for_each(|item| identifiers(item, depth + 1, out)),
+        Value::String(text) if text.trim_start().starts_with('{') => {
+            if let Ok(inner) = serde_json::from_str(text) {
+                identifiers(&inner, depth + 1, out);
+            }
+        }
+        _ => {}
+    }
+}
+
 fn describes(op: &Value, word: &str) -> bool {
     string(&op["command"]).to_ascii_lowercase().contains(word)
         || string(&op["summary"]).to_ascii_lowercase().contains(word)
@@ -1117,7 +1151,14 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
             .get("id")
             .filter(|v| v.is_number() || v.as_str().is_some_and(|s| s.len() <= 128))
         {
+
             receipt["id"] = id.clone();
+        }
+        let mut others = serde_json::Map::new();
+        identifiers(&result, 0, &mut others);
+        others.shift_remove("id");
+        if !others.is_empty() {
+            receipt["ids"] = Value::Object(others);
         }
         opts.completion = Some(receipt);
     }
@@ -1250,10 +1291,13 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
     if let Some(receipt) = &opts.completion {
         let mut short = receipt.clone();
         short["truncated"] = json!(true);
-        if short.to_string().len() >= limit
-            && let Some(map) = short.as_object_mut()
-        {
-            map.remove("id");
+
+        for key in ["ids", "id"] {
+            if short.to_string().len() >= limit
+                && let Some(map) = short.as_object_mut()
+            {
+                map.shift_remove(key);
+            }
         }
         for key in [
             "cursor",
@@ -1530,6 +1574,15 @@ mod tests {
             .unwrap(),
             r#"[{"id":1}]"#
         );
+    }
+
+
+    #[test]
+    fn receipts_keep_references_inside_text() {
+        let mut found = serde_json::Map::new();
+        let reply = json!({"content": [{"type": "text", "text": "{\"code\":200,\"data\":{\"taskId\":\"t-9\",\"idle\":true}}"}], "order": {"order_id": 5}});
+        identifiers(&reply, 0, &mut found);
+        assert_eq!(Value::Object(found), json!({"taskId": "t-9", "order_id": 5}));
     }
 
     #[test]
