@@ -567,16 +567,36 @@ fn accepts(schema: &Value, kind: &str) -> bool {
             .is_some_and(|a| a.contains(&json!(kind)))
 }
 
+/// The options of `anyOf` or `oneOf`.
+fn alternatives(schema: &Value) -> Vec<&Value> {
+    ["anyOf", "oneOf"]
+        .iter()
+        .flat_map(|key| schema[*key].as_array().into_iter().flatten())
+        .collect()
+}
+
 fn typed(raw: &str, schema: &Value, flag: &str) -> Result<Value> {
     if accepts(schema, "string") {
         return Ok(json!(raw));
     }
     if schema["type"].is_null() {
-        return Ok(if raw.starts_with('@') && raw.len() > 1 {
-            structured(raw, &format!("--{flag}"))?
-        } else {
-            serde_json::from_str(raw).unwrap_or_else(|_| json!(raw))
-        });
+        if raw.starts_with('@') && raw.len() > 1 {
+            return structured(raw, &format!("--{flag}"));
+        }
+        let parsed = serde_json::from_str(raw).unwrap_or_else(|_| json!(raw));
+        // `123` is a text when the alternatives are text or null.
+        let kinds = alternatives(schema);
+        let fits = kinds.is_empty()
+            || kinds.iter().any(|part| match &parsed {
+                Value::Null => accepts(part, "null"),
+                Value::Bool(_) => accepts(part, "boolean"),
+                Value::Number(_) => accepts(part, "number") || accepts(part, "integer"),
+                Value::String(_) => accepts(part, "string"),
+                Value::Array(_) => accepts(part, "array"),
+                Value::Object(_) => accepts(part, "object"),
+            } || part["type"].is_null());
+        let text = kinds.iter().any(|part| accepts(part, "string"));
+        return Ok(if !fits && text { json!(raw) } else { parsed });
     }
     if accepts(schema, "object") || accepts(schema, "array") {
         return structured(raw, &format!("--{flag}"));
@@ -637,7 +657,7 @@ fn flag_value(values: &[Option<String>], schema: &Value, flag: &str) -> Result<V
     }
     let list = [schema]
         .into_iter()
-        .chain(["anyOf", "oneOf"].iter().flat_map(|key| schema[*key].as_array().into_iter().flatten()))
+        .chain(alternatives(schema))
         .find(|part| accepts(part, "array"));
     let Some(list) = list else {
         return Err(invalid_code(
@@ -829,8 +849,13 @@ fn descriptor(op: &Value, data: &Value) -> Value {
         out["base_url"] = op["base"].clone();
     }
 
-    if op["confirm_with"].is_array() {
-        out["requires_confirmation_with"] = op["confirm_with"].clone();
+    for (key, name) in [
+        ("confirm_with", "requires_confirmation_with"),
+        ("read_with", "reads_only_with"),
+    ] {
+        if op[key].is_array() {
+            out[name] = op[key].clone();
+        }
     }
     if op["description"].is_string() {
         out["description"] = op["description"].clone();
@@ -895,7 +920,15 @@ fn print_help(data: &Value, list: &[&Value], path: &str) {
                     });
                     let schema = flag_schema(op, k);
                     let kind = match &schema["type"] {
-                        Value::Null => "json".to_owned(),
+                        Value::Null => {
+                            let mut kinds: Vec<&str> = alternatives(schema)
+                                .iter()
+                                .filter_map(|part| part["type"].as_str())
+                                .filter(|kind| *kind != "null")
+                                .collect();
+                            kinds.dedup();
+                            if kinds.is_empty() { "json".to_owned() } else { kinds.join("|") }
+                        }
                         Value::Array(many) => {
                             many.iter().map(text).collect::<Vec<_>>().join("|")
                         }
@@ -1071,7 +1104,7 @@ fn typo(a: &str, b: &str) -> bool {
         }
     }
     let longest = a.len().max(b.len());
-    longest > 2 && row[b.len()] <= if longest > 6 { 2 } else { 1 }
+    longest > 2 && row[b.len()] <= if longest > 5 { 2 } else { 1 }
 }
 
 /// Possible subcommands in forwarded text. The word after an option may be its value or the
@@ -1087,14 +1120,16 @@ fn readings(rest: &[String]) -> Vec<Vec<&str>> {
             after_option = arg != "--" && !arg.contains('=');
             continue;
         }
-        if after_option && all.len() == 16 {
-            return vec![];
-        }
         let without = after_option.then(|| all.clone());
-        for words in &mut all {
+        for words in all.iter_mut().filter(|words| words.len() < 4) {
             words.push(arg);
         }
         all.extend(without.into_iter().flatten());
+        all.sort_unstable();
+        all.dedup();
+        if all.len() > 2000 {
+            return vec![];
+        }
         after_option = false;
     }
     all
@@ -1445,12 +1480,20 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         }
     }
     let known = effect(&data, op, &opts.rest);
-    let by_param = op["confirm_with"].as_array().into_iter().flatten().any(|key| {
-        let key = string(key);
-        let value = if key.starts_with('/') { params.pointer(key) } else { params.get(key) };
-        value.is_some_and(|v| !v.is_null() && *v != json!(false))
-    });
-    let confirm = known == Some(true) || by_param;
+    // Reviewed parameters: "confirm_with": ["cancel"], "read_with": [{"param":"action","value":"get"}]
+    let given = |list: &str| {
+        op[list].as_array().into_iter().flatten().any(|rule| {
+            let key = rule["param"].as_str().unwrap_or(string(rule));
+            let value = if key.starts_with('/') { params.pointer(key) } else { params.get(key) };
+            match (value, rule["value"].as_str()) {
+                (Some(value), Some(wanted)) => text(value) == wanted,
+                (Some(value), None) => !value.is_null() && *value != json!(false),
+                _ => false,
+            }
+        })
+    };
+    let harmless = given("read_with");
+    let confirm = given("confirm_with") || known == Some(true) && !harmless;
     if confirm && !opts.dry && !opts.yes {
         return Err(invalid_code(
             "CONFIRMATION_REQUIRED",
@@ -1511,7 +1554,7 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         eprintln!("[{NAME}] executing '{path}'");
     }
 
-    let reviewed_read = op["passthrough"] == true && known == Some(false);
+    let reviewed_read = harmless || op["passthrough"] == true && known == Some(false);
     let may_write = confirm
         || !(reviewed_read
             || matches!(op["method"].as_str(), Some("GET" | "HEAD" | "OPTIONS"))
@@ -1730,7 +1773,15 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
         return Ok(short.to_string());
     }
     // Keep part of the list that the caller asked for, not only the notice.
+    let mut found = None;
     if let Some(items) = path.and_then(|p| v.pointer(p)).filter(|i| i.is_array()) {
+        v = items.clone();
+    } else if let Some((key, items)) = v
+        .as_object()
+        .and_then(|map| map.iter().max_by_key(|(_, value)| value.to_string().len()))
+        .filter(|(_, value)| value.as_array().is_some_and(|a| a.len() > 1))
+    {
+        found = Some(format!("/{}", key.replace('~', "~0").replace('/', "~1")));
         v = items.clone();
     }
     let total = v.as_array().map(Vec::len);
@@ -1751,6 +1802,9 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
                 meta[k] = value.clone();
             }
         }
+    }
+    if let Some(pointer) = found {
+        meta["recovery_hint"] = json!(format!("Continue with --items-path {pointer} --offset N."));
     }
     // Plain text: keep the beginning.
     if let Some((key, text)) = ["stdout", "text", "result"]
@@ -2074,6 +2128,8 @@ mod tests {
         ] {
             assert_eq!(ask(0, line), Some(true), "{line}");
         }
+        let many = "object list --a 1 --b 2 --c 3 --d 4 --e 5 --f 6 --g 7 --h 8 --i 9";
+        assert_eq!(ask(0, many), Some(false));
         for line in ["-s info object list", "info", "--json object list", "-c prod net ls", "search delete", "info --deep", "info -f a", "--fast info", "object create x --plan"] {
             assert_eq!(ask(0, line), Some(false), "{line}");
         }

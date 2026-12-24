@@ -191,8 +191,9 @@ fn adapter_command(cmd: &mut Command, binary: &str, command: &str, file: Option<
             } else {
                 "source=sys.argv.pop()"
             };
+            // A file such as `json.py` in the current folder must not replace a module.
             let code = format!(
-                "import sys; {load}; sys.argv.append(sys.stdin.buffer.read().decode()); exec(compile(source,'<adapter>','exec'))"
+                "import sys; {load}; sys.path[:]=[p for p in sys.path if p]; sys.argv.append(sys.stdin.buffer.read().decode()); exec(compile(source,'<adapter>','exec'))"
             );
             cmd.args(["-c", &code, command, path.as_deref().unwrap_or(source)]);
         }

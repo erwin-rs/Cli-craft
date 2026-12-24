@@ -45,7 +45,7 @@ Useful options:
 - `--base-url URL` sets the API root when the description has none, or a relative one.
 - `--read-only NAME` marks a reviewed command, tool or `"POST /search"` as a read.
 - `--timeout-ms NAME=MS` gives a slow command its own default deadline.
-- `--confirm NAME` asks for `--yes` on something that spends, sends or publishes. `--confirm "NAME --option"` asks only when that parameter is present, and `--confirm "*"` on everything that is not a declared or reviewed read.
+- `--confirm NAME` asks for `--yes` on something that spends, sends or publishes. `--confirm "NAME --option"` asks only when that parameter is present, `--read-only "NAME --action=get"` frees one value of a command that needs `--yes`, and `--confirm "*"` on everything that is not a declared or reviewed read.
 
 Generated clients send credentials only to the host of the contract. `--trust-base-url` allows another host for one call. They refuse to send credentials over `http://` to another machine.
 

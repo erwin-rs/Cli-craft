@@ -221,7 +221,7 @@ fn multipart(op: &Value, body: &Value) -> Result<(String, Vec<u8>)> {
                     .file_name()
                     .map_or("file".into(), |n| n.to_string_lossy());
                 out.extend(
-                    format!("; filename=\"{}\"\r\nContent-Type: application/octet-stream\r\n\r\n", quoted(&name)).bytes(),
+                    format!("; filename=\"{}\"\r\nContent-Type: {}\r\n\r\n", quoted(&name), media_type(&name)).bytes(),
                 );
                 out.extend(bytes);
             } else {
@@ -638,5 +638,31 @@ pub(super) fn run(_: &Value, op: &Value, params: &Value, opts: &Options) -> Resu
                 "recovery_hint": "Repeat a safe read with --result-file NEW_FILE to save the content."
             }))
         }
+    }
+}
+
+/// Type of an uploaded file. Some APIs reject the generic one.
+fn media_type(name: &str) -> &'static str {
+    let ext = name.rsplit_once('.').map_or("", |(_, ext)| ext).to_ascii_lowercase();
+    match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "svg" => "image/svg+xml",
+        "pdf" => "application/pdf",
+        "json" => "application/json",
+        "xml" => "application/xml",
+        "zip" => "application/zip",
+        "txt" | "log" => "text/plain",
+        "md" => "text/markdown",
+        "csv" => "text/csv",
+        "html" | "htm" => "text/html",
+        "mp4" => "video/mp4",
+        "mp3" => "audio/mpeg",
+        "wav" => "audio/wav",
+        "docx" => "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "xlsx" => "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        _ => "application/octet-stream",
     }
 }

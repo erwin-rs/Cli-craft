@@ -742,6 +742,9 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         if by_path(commands, name, false) {
             continue;
         }
+        if by_parameter(commands, name, "read_with")? {
+            continue;
+        }
         let op = select(commands, name)?;
         ensure!(
             !matches!(op["method"].as_str(), Some("DELETE")),
@@ -771,13 +774,7 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             }
             continue;
         }
-        // "job --cancel": only this parameter has an effect.
-        if let Some((command, flag)) = name.split_once(" --") {
-            let op = select(commands, command)?;
-            // Resolved below, when the options get their final names.
-            let mut flags = op["confirm_with"].as_array().cloned().unwrap_or_default();
-            flags.push(json!(flag));
-            op["confirm_with"] = json!(flags);
+        if by_parameter(commands, name, "confirm_with")? {
             continue;
         }
         let op = select(commands, name)?;
@@ -824,6 +821,12 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             .filter(|ms| (1..=86_400_000).contains(ms))
             .context("expected --timeout-ms NAME=1..86400000")?;
         select(commands, name)?["timeout_ms"] = json!(ms);
+        // `run` is also the forwarder, which has no other name.
+        if name == "run"
+            && let Some(op) = commands.iter_mut().find(|op| op["command"] == "run")
+        {
+            op["timeout_ms"] = json!(ms);
+        }
     }
 
     for path in effects.keys() {
@@ -995,14 +998,19 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
                 add(field, format!("/body/{escaped}"), true);
             }
         }
-        for wanted in op["confirm_with"].as_array_mut().into_iter().flatten() {
-            let flag = wanted.as_str().unwrap_or("");
-            // An update keeps the parameter names of the first generation.
-            if !flags.values().any(|key| key == flag) {
-                *wanted = flags
+        for list in ["confirm_with", "read_with"] {
+            for rule in op[list].as_array_mut().into_iter().flatten() {
+                let Some(flag) = rule["flag"].as_str() else {
+                    continue; // An update keeps rules that are already resolved.
+                };
+                let param = flags
                     .get(flag)
                     .cloned()
                     .with_context(|| format!("no option is called --{flag}"))?;
+                *rule = match rule["value"].as_str() {
+                    Some(value) => json!({"param": param, "value": value}),
+                    None => param,
+                };
             }
         }
         op["flags"] = Value::Object(flags);
@@ -1367,6 +1375,23 @@ fn runtime_dependencies(catalog: &Value) -> Vec<String> {
             .unwrap_or_default(),
         _ => vec![],
     }
+}
+
+/// Record a rule such as "job --cancel" or "sitemaps --action=get". The options get their final
+/// names later, so keep the flag for now. False when the name has no option.
+fn by_parameter(commands: &mut [Value], name: &str, list: &str) -> Result<bool> {
+    let Some((command, option)) = name.split_once(" --") else {
+        return Ok(false);
+    };
+    let op = select(commands, command)?;
+    let rule = match option.split_once('=') {
+        Some((flag, value)) => json!({"flag": flag, "value": value}),
+        None => json!({ "flag": option }),
+    };
+    let mut rules = op[list].as_array().cloned().unwrap_or_default();
+    rules.push(rule);
+    op[list] = json!(rules);
+    Ok(true)
 }
 
 /// One line of at most 160 characters, cut between words.
