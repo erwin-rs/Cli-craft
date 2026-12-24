@@ -652,6 +652,7 @@ fn media_type(name: &str) -> &'static str {
         "svg" => "image/svg+xml",
         "pdf" => "application/pdf",
         "json" => "application/json",
+        "yaml" | "yml" => "application/yaml",
         "xml" => "application/xml",
         "zip" => "application/zip",
         "txt" | "log" => "text/plain",
