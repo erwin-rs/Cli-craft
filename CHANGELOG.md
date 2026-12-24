@@ -31,6 +31,7 @@ This version fixes defects that could return wrong data or skip a confirmation. 
 ### Added
 
 - OpenAPI: Swagger 2.0, HTTPS sources, OAuth 2 and OpenID Connect tokens, cookies, forms, multipart uploads, files, every query style, recursive types, `--base-url`.
+- Clients: `issues create` finds `issues-create`, `schema --search` accepts several words, and an unknown command suggests similar ones.
 - Clients: flags for the fields of a JSON body, repeated flags for lists, `--params @file`, `--unwrap` for MCP, `--http-header`, `--show-secrets` into a private file, binary downloads, response field names in `schema`.
 - `--secrets-file FILE`: a client reads a declared credential from one private file when the environment does not have it.
 - `--cli-arg` and `--cli-help` wrap programs that start through an interpreter or need a login. Help with grouped commands is understood.

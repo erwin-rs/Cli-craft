@@ -736,6 +736,66 @@ fn print_help(data: &Value, list: &[&Value], path: &str) {
 const SCHEMA_LIST_MAX: usize = 100;
 const SCHEMA_PAGE: usize = 50;
 
+
+fn describes(op: &Value, word: &str) -> bool {
+    string(&op["command"]).to_ascii_lowercase().contains(word)
+        || string(&op["summary"]).to_ascii_lowercase().contains(word)
+}
+
+/// Accept `issues create`, `issues/create` and `issues_create` for `issues-create`.
+fn resolve<'a>(ops: &'a [Value], name: &str) -> Option<&'a Value> {
+    let plain = |s: &str| s.to_ascii_lowercase().replace([' ', '_', '/', '.'], "-");
+    ops.iter().find(|op| op["command"] == name).or_else(|| {
+        let wanted = plain(name);
+        let mut same = ops
+            .iter()
+            .filter(|op| plain(string(&op["command"])) == wanted);
+        same.next().filter(|_| same.next().is_none())
+    })
+}
+
+
+fn unknown_command(ops: &[Value], path: &str, schema: bool) -> CliError {
+    let message = format!("unknown command '{path}', run {NAME} schema");
+    let error = if schema {
+        not_found_err("COMMAND_NOT_FOUND", &message)
+    } else {
+        usage("UNKNOWN_COMMAND", &message)
+    };
+    let options = similar(ops, path);
+    if options.is_empty() {
+        return error;
+    }
+    error
+        .with_hint(&format!(
+            "Did you mean {}? Search with '{NAME} schema --search TEXT'.",
+            options.join(", ")
+        ))
+        .with_details(json!({ "similar": options }))
+}
+
+/// Commands that share most words with an unknown name.
+fn similar(ops: &[Value], name: &str) -> Vec<String> {
+    let asked = words(name);
+    let mut found: Vec<(usize, usize, &str)> = ops
+        .iter()
+        .filter_map(|op| {
+            let command = string(&op["command"]);
+            let score = asked
+                .iter()
+                .filter(|w| w.len() > 2 && describes(op, w.trim_end_matches('s')))
+                .count();
+            (score > 0).then_some((score, command.len(), command))
+        })
+        .collect();
+    found.sort_by_key(|(score, len, _)| (std::cmp::Reverse(*score), *len));
+    found
+        .iter()
+        .take(5)
+        .map(|(_, _, command)| (*command).to_owned())
+        .collect()
+}
+
 /// Passthrough commands forward free text, so check the verb that the backend will receive.
 fn guarded(op: &Value, rest: &[String]) -> bool {
     let verb = rest.iter().find(|a| !a.starts_with('-'));
@@ -791,10 +851,8 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
             .iter()
             .filter(|op| match &search {
                 None => true,
-                Some(q) => {
-                    string(&op["command"]).to_ascii_lowercase().contains(q)
-                        || string(&op["summary"]).to_ascii_lowercase().contains(q)
-                }
+
+                Some(q) => q.split_whitespace().all(|word| describes(op, word)),
             })
             .map(|op| {
                 json!({
@@ -829,6 +887,9 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         return Ok(Some(json!(items)));
     }
 
+
+    let named = resolve(ops, path);
+    let path = named.map_or(path, |op| string(&op["command"]));
     if path.is_empty() || opts.help {
         if !opts.help {
             reject_extra_flags(&opts.flags)?;
@@ -841,25 +902,13 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
             })
             .collect();
         if list.is_empty() {
-            return Err(usage("UNKNOWN_COMMAND", "unknown command"));
+            return Err(unknown_command(ops, path, false));
         }
         print_help(&data, &list, path);
         return Ok(None);
     }
 
-    let op = ops.iter().find(|o| o["command"] == path).ok_or_else(|| {
-        if schema {
-            not_found_err(
-                "COMMAND_NOT_FOUND",
-                &format!("unknown command '{path}', run {NAME} schema"),
-            )
-        } else {
-            usage(
-                "UNKNOWN_COMMAND",
-                &format!("unknown command '{path}', run {NAME} schema"),
-            )
-        }
-    })?;
+    let op = named.ok_or_else(|| unknown_command(ops, path, schema))?;
 
     if schema {
         if is_schema_cmd {

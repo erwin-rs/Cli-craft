@@ -302,6 +302,9 @@ def large_catalogs_are_paged(c):
     assert (page["total"], page["shown_items"], page["next_offset"]) == (130, 50, 50)
     assert c.run(client, "schema", "--offset", "100", "--fields", "command")["items"][0] == {"command": "read-100"}
     assert len(c.run(client, "schema", "--full")) == 130
+    assert c.run(client, "read", "7", "--dry-run")["command"] == "read-7"
+    assert [i["command"] for i in c.run(client, "schema", "--search", "12 read")][:2] == ["read-12", "read-112"]
+    assert "read-1" in c.run(client, "reads", "all", code=2)["details"]["similar"]
 
 
 MCP = r'''
