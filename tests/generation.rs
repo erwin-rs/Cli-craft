@@ -195,6 +195,7 @@ fn app_converts_legacy_scalar_defaults() {
     assert_eq!(cmd["input_schema"]["properties"]["color"]["default"], false);
 }
 
+#[cfg(unix)]
 #[test]
 fn discovers_stderr_help_and_bare_subcommands() {
     use std::os::unix::fs::PermissionsExt;
