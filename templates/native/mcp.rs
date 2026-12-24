@@ -95,9 +95,7 @@ fn reported_failure(result: &Value) -> Option<(String, Value)> {
         other => other.clone(),
     };
     let map = body.as_object()?;
-    let error = map
-        .get("error")
-        .filter(|e| e.as_str().is_some_and(|s| !s.is_empty()) || e.is_object())?;
+    let stated = |e: &&Value| e.as_str().is_some_and(|s| !s.is_empty()) || e.is_object();
     let refused = ["ok", "success"].iter().any(|key| map.get(*key) == Some(&json!(false)));
     let only_error = map.keys().all(|key| {
         matches!(
@@ -107,6 +105,14 @@ fn reported_failure(result: &Value) -> Option<(String, Value)> {
         )
     });
     let claims_success = ["ok", "success"].iter().any(|key| map.get(*key) == Some(&json!(true)));
+    // After a refusal the reason may also be `message` or `data.error`.
+    let nested = map.get("data").and_then(|data| data.get("error"));
+    let error = map.get("error").filter(stated).or_else(|| {
+        nested
+            .or_else(|| map.get("message"))
+            .filter(|_| refused)
+            .filter(stated)
+    })?;
     if !refused && (!only_error || claims_success) {
         return None;
     }

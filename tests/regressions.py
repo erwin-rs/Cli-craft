@@ -387,7 +387,7 @@ def mcp_sessions_and_honest_answers(c):
     server = c.write("state.py", f"""import json, os, sys
 page = "blank"
 def tool(name, props, text="d"): return {{"name": name, "description": text, "inputSchema": {{"type": "object", "properties": props}}}}
-TOOLS = [tool("open", {{"url": {{"type": "string"}}}}), tool("look", {{}}, "{long}"), tool("keys", {{}}), tool("fail", {{}}), tool("wrapped", {{}}),
+TOOLS = [tool("open", {{"url": {{"type": "string"}}}}), tool("look", {{}}, "{long}"), tool("keys", {{}}), tool("fail", {{}}), tool("refuse", {{}}), tool("wrapped", {{}}),
          tool("job", {{"id": {{"type": "string"}}, "cancel": {{"type": "boolean"}}}}),
          tool("tags", {{"names": {{"anyOf": [{{"type": "string"}}, {{"type": "array", "items": {{"type": "string"}}}}]}}}}),
          tool("set_cookie", {{"name": {{"type": "string"}}, "value": {{"type": "string"}}}}), tool("slow", {{}})]
@@ -400,14 +400,15 @@ for line in sys.stdin:
         name, a = m["params"]["name"], m["params"].get("arguments", {{}})
         if name == "open": page = a["url"]
         if name == "slow": import time; time.sleep(3)
-        text = {{"keys": "## App\\n**Client Secret:** `{fake}`\\nName: demo", "fail": json.dumps({{"ok": False, "error": "quota is over"}})}}.get(name, page)
+        text = {{"keys": "## App\\n**Client Secret:** `{fake}`\\nName: demo", "fail": json.dumps({{"ok": False, "error": "quota is over"}}),
+                "refuse": json.dumps({{"ok": False, "status": 400, "data": {{"error": {{"message": "bad token"}}}}}})}}.get(name, page)
         if name in ("tags", "job"): text = json.dumps(a)
         r = {{"content": [{{"type": "text", "text": text}}]}}
         if name == "wrapped": r["structuredContent"] = {{"result": json.dumps({{"items": [1, 2, 3], "page": page}})}}
     print(json.dumps({{"jsonrpc": "2.0", "id": m["id"], "result": r}}), flush=True)
 """.replace("page = a", "globals()['page'] = a"))
     profile = c.write("profile.json", {"command": sys.executable, "args": [str(server)]})
-    client, made = c.build("client", "--mcp", profile, *[x for n in ("open", "look", "keys", "fail", "wrapped", "job", "tags", "slow")
+    client, made = c.build("client", "--mcp", profile, *[x for n in ("open", "look", "keys", "fail", "refuse", "wrapped", "job", "tags", "slow")
                                                         for x in ("--read-only", n)], "--confirm", "job --cancel", "--confirm", "set_cookie")
     assert not any("do not declare" in str(w) for w in made.get("warnings", [])), made["warnings"]
     text = lambda *a, **kw: c.run(client, *a, **kw)["content"][0]["text"]
@@ -420,6 +421,8 @@ for line in sys.stdin:
     assert fake in (c.root / "private.json").read_text(encoding="utf-8")
     failed = c.run(client, "fail", code=1)
     assert failed["code"] == "MCP_TOOL_REPORTED_FAILURE" and "quota is over" in failed["message"]
+    refused = c.run(client, "refuse", code=1)
+    assert "bad token" in refused["message"] and refused["details"]["answer"]["status"] == 400
     page = c.run(client, "wrapped", "--unwrap", "--items-path", "/items", "--page-size", "2")
     assert (page["items"], page["total"], page["next_offset"]) == ([1, 2], 3, 2)
     assert json.loads(text("tags", "--names", "a", "--names", "b")) == {"names": ["a", "b"]}
