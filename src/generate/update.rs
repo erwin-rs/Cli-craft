@@ -122,8 +122,10 @@ pub(super) fn copy_tree(
                 path.display()
             );
             fs::copy(&path, &dest)?;
-            // Windows only flushes a handle that can write.
-            fs::OpenOptions::new().write(true).open(&dest)?.sync_all()?;
+            // Windows only flushes a handle that can write. A read-only file has no such handle.
+            if let Ok(file) = fs::OpenOptions::new().write(true).open(&dest) {
+                file.sync_all()?;
+            }
         }
     }
     Ok(())
