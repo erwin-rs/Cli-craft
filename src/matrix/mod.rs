@@ -470,6 +470,23 @@ fn is_binary_available(bin: &str, path_env: Option<&std::ffi::OsStr>) -> bool {
         if is_executable_file(&candidate) {
             return true;
         }
+        #[cfg(windows)]
+        {
+            let exts = env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".to_string());
+            let lower = trimmed.to_ascii_lowercase();
+            let has_ext = exts
+                .split(';')
+                .filter(|s| !s.is_empty())
+                .any(|e| lower.ends_with(&e.to_ascii_lowercase()));
+            if !has_ext {
+                for ext in exts.split(';').filter(|s| !s.is_empty()) {
+                    let with_ext = dir.join(format!("{trimmed}{}", ext.to_ascii_lowercase()));
+                    if is_executable_file(&with_ext) {
+                        return true;
+                    }
+                }
+            }
+        }
     }
     false
 }
@@ -486,7 +503,17 @@ fn is_executable_file(path: &Path) -> bool {
         use std::os::unix::fs::PermissionsExt;
         meta.permissions().mode() & 0o111 != 0
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
+    {
+        let exts = env::var("PATHEXT").unwrap_or_else(|_| ".EXE;.CMD;.BAT;.COM".to_string());
+        let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+            return false;
+        };
+        let dotted = format!(".{}", ext.to_ascii_lowercase());
+        exts.split(';')
+            .any(|allowed| allowed.eq_ignore_ascii_case(&dotted))
+    }
+    #[cfg(not(any(unix, windows)))]
     {
         true
     }
@@ -531,8 +558,8 @@ mod tests {
         )
         .expect("render paginated");
 
-        let expected =
-            include_str!("../../spec/cases/31-matrix-can-route.stdout").trim_end_matches('\n');
+        let expected = include_str!("../../spec/cases/31-matrix-can-route.stdout")
+            .trim_end_matches(['\r', '\n']);
         assert_eq!(actual, expected);
     }
 
@@ -547,8 +574,8 @@ mod tests {
         assert!(!outcome.all_covered, "media matrix has unresolved gap");
 
         let actual = serde_json::to_string(&outcome.payload).expect("serialize payload");
-        let expected =
-            include_str!("../../spec/cases/32-matrix-preflight-gaps.stdout").trim_end_matches('\n');
+        let expected = include_str!("../../spec/cases/32-matrix-preflight-gaps.stdout")
+            .trim_end_matches(['\r', '\n']);
         assert_eq!(actual, expected);
     }
 
@@ -600,7 +627,7 @@ mod tests {
         let bin_dir = tmp.path().join("bin");
         fs::create_dir(&bin_dir).expect("create bin dir");
 
-        let fake_tool = bin_dir.join("my_real_tool");
+        let fake_tool = bin_dir.join(format!("my_real_tool{}", env::consts::EXE_SUFFIX));
         fs::write(&fake_tool, b"#!/bin/sh\nexit 0\n").expect("write fake tool");
         #[cfg(unix)]
         {

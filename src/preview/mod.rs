@@ -727,7 +727,7 @@ mod tests {
         assert_eq!(err.exit_code, ExitCode::NotFound);
 
         let expected = include_str!("../../spec/cases/29-preview-capture-missing-artifact.stderr")
-            .trim_end_matches('\n');
+            .trim_end_matches(['\r', '\n']);
         assert_eq!(err.render_json(), expected);
     }
 
@@ -750,7 +750,7 @@ mod tests {
         let val = capture_with_xdg(&req, tmp.path(), &xdg).expect("dry-run succeeds");
         let actual = serde_json::to_string(&val).expect("compact json");
         let expected = include_str!("../../spec/cases/30-preview-capture-dry-run.stdout")
-            .trim_end_matches('\n');
+            .trim_end_matches(['\r', '\n']);
         assert_eq!(actual, expected);
         assert!(!xdg.state_dir.exists(), "dry-run must never write state");
     }

@@ -1209,6 +1209,7 @@ for raw in sys.stdin:
         assert!(!plan.to_string().contains("super-secret-value-123"));
     }
 
+    #[cfg(unix)]
     #[test]
     fn end_to_end_stdio_session_and_persistent_unix_socket_daemon_reuse_and_token_savings() {
         let tmp = tempfile::tempdir().expect("tempdir");
