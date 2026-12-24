@@ -2,6 +2,7 @@ pub mod client;
 // Windows calls servers directly, so the daemon compiles there without being used.
 #[cfg_attr(not(unix), allow(dead_code, unused_imports, unused_variables))]
 pub mod daemon;
+pub mod sessions;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;

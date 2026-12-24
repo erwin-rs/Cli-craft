@@ -129,7 +129,7 @@ else:print(json.dumps({'items':list(range(600)), 'cursor':'abc','size':len(p['da
     assert large["saved"] and len(json.loads((root/"large.json").read_bytes())["stdout"])==17000000
     data = json.dumps({"data": "x" * 200000, "n": 0})
     assert run(adapter, "sample", "--stdin", "--page-size", "2", stdin=data, env=env) == {
-        "items": [0, 1], "cursor": "abc", "size": 200000}
+        "items": [0, 1], "cursor": "abc", "size": 200000, "truncated": True, "total": 600, "next_offset": 2}
     assert run(adapter, "sample", "--stdin", "--result-file", "data.json", stdin=data, env=env)["saved"]
     assert len(json.loads((root / "data.json").read_text())["items"]) == 600
     run(adapter, "sample", "--stdin", "--result-file", "data.json", stdin=data, env=env, status=3)

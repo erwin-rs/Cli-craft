@@ -154,24 +154,114 @@ fn is_secret_name(key: &str) -> bool {
 }
 
 
-/// Hide `DB_PASSWORD=value` entries and the password of `scheme://user:password@host`.
+/// Hide credentials inside a text: JSON, `NAME=value` and `Label: value` lines, URLs with a
+/// password and tokens with a well-known prefix. None when there is nothing to hide.
 fn redact_text(s: &str) -> Option<String> {
-    if s.len() > 4096 || s.contains('\n') {
+    if s.starts_with(['{', '[']) && let Ok(mut inner) = serde_json::from_str::<Value>(s) {
+        let before = inner.clone();
+        redact(&mut inner);
+        return (inner != before).then(|| {
+            if s.contains('\n') {
+                serde_json::to_string_pretty(&inner).unwrap_or_default()
+            } else {
+                inner.to_string()
+            }
+        });
+    }
+    let mut changed = false;
+    let lines: Vec<String> = s
+        .split('\n')
+        .map(|line| {
+            let clean = redact_line(line);
+            changed |= clean.is_some();
+            clean.unwrap_or_else(|| line.to_owned())
+        })
+        .collect();
+    let text = lines.join("\n");
+    match hide_known(&text) {
+        Some(clean) => Some(clean),
+        None => changed.then_some(text),
+    }
+}
+
+fn redact_line(s: &str) -> Option<String> {
+    if s.len() > 4096 {
         return None;
     }
     if let Some((name, value)) = s.split_once('=')
-        && !value.is_empty()
+        && !value.trim().is_empty()
         && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
         && (is_secret_name(name)
             || words(name).last().is_some_and(|w| matches!(w.as_str(), "pass" | "pwd")))
     {
         return Some(format!("{name}={REDACTED}"));
     }
-    let (scheme, rest) = s.split_once("://")?;
-    let host = rest.split(['/', '?', '#']).next()?;
-    let (login, _) = host.rsplit_once('@')?;
-    let (user, password) = login.split_once(':')?;
-    (!password.is_empty()).then(|| format!("{scheme}://{user}:{REDACTED}{}", &rest[login.len()..]))
+    if let Some((scheme, rest)) = s.split_once("://")
+        && let Some(host) = rest.split(['/', '?', '#']).next()
+        && let Some((login, _)) = host.rsplit_once('@')
+        && let Some((user, password)) = login.split_once(':')
+        && !password.is_empty()
+    {
+        return Some(format!("{scheme}://{user}:{REDACTED}{}", &rest[login.len()..]));
+    }
+    // `**Client Secret:** abc123`, `- api_key: abc123` or `| Access token | abc123 |`.
+    let markup = |c: char| c.is_whitespace() || "*_`|#>-\"'".contains(c);
+    let start = s.len() - s.trim_start_matches(markup).len();
+    let end = start + s[start..].find([':', '=', '|'])?;
+    let label = s[start..end].trim_matches(markup);
+    if label.split_whitespace().count() > 4 || !is_secret_name(label) {
+        return None;
+    }
+    let tail = &s[end + 1..];
+    let mut from = end + 1 + tail.len() - tail.trim_start_matches(markup).len();
+    for scheme in ["Bearer ", "Basic "] {
+        if s[from..].starts_with(scheme) {
+            from += scheme.len();
+        }
+    }
+    let value = s[from..]
+        .split(|c: char| c.is_whitespace() || "`|\"',;*".contains(c))
+        .next()?;
+    let credential = value.len() >= 8
+        && (value.bytes().any(|b| b.is_ascii_digit()) || value.len() >= 20)
+        && !value.starts_with(['/', '~', '['])
+        && !value.contains("://")
+        && !value.contains(['(', ')', '{', '}', '<', '>', '$'])
+        && !value.contains("env.");
+    credential.then(|| format!("{}{REDACTED}{}", &s[..from], &s[from + value.len()..]))
+}
+
+/// Hide tokens that announce themselves, such as `ghp_...`, anywhere in a text.
+fn hide_known(text: &str) -> Option<String> {
+    let part = |c: char| c.is_ascii_alphanumeric() || "_-.".contains(c);
+    let known = |t: &str| {
+        let digit = t.bytes().any(|b| b.is_ascii_digit());
+        let upper = t.bytes().any(|b| b.is_ascii_uppercase());
+        let one_of = |list: &[&str]| list.iter().any(|p| t.starts_with(p));
+        t.len() >= 20
+            && digit
+            && (one_of(&["ghp_", "gho_", "ghu_", "ghs_", "github_pat_", "glpat-", "xoxb-", "xoxp-"])
+                || upper && one_of(&["sk-", "AIza", "APP_USR-"])
+                || t.starts_with("eyJ") && t.matches('.').count() == 2
+                || t.len() == 20 && t.starts_with("AKIA") && !t.contains(['-', '_', '.'])
+                || t.strip_prefix("TEST-").is_some_and(|r| {
+                    r.bytes().take_while(u8::is_ascii_digit).count() >= 10
+                }))
+    };
+    let mut out = String::new();
+    let mut copied = 0;
+    let mut at = 0;
+    while let Some(skip) = text[at..].find(part) {
+        let start = at + skip;
+        let len = text[start..].find(|c| !part(c)).unwrap_or(text.len() - start);
+        at = start + len;
+        if known(text[start..at].trim_end_matches('.')) {
+            out.push_str(&text[copied..start]);
+            out.push_str(REDACTED);
+            copied = at;
+        }
+    }
+    (copied > 0).then(|| out + &text[copied..])
 }
 
 /// Replace credential strings. Numbers, booleans, identifiers and the shape stay intact.
@@ -179,6 +269,16 @@ fn redact(v: &mut Value) {
     fn walk(v: &mut Value, inside_secret: bool) {
         match v {
             Value::Object(map) => {
+                // `{"name": "Authorization", "value": "..."}`
+                let names_secret = ["name", "key", "header"]
+                    .iter()
+                    .any(|k| map.get(*k).and_then(Value::as_str).is_some_and(is_secret_name));
+                if names_secret
+                    && let Some(Value::String(value)) = map.get_mut("value")
+                    && !value.is_empty()
+                {
+                    *value = REDACTED.to_owned();
+                }
                 for (key, item) in map {
                     let name = key.to_ascii_lowercase();
                     let holder = inside_secret && matches!(name.as_str(), "value" | "data" | "raw");
@@ -247,6 +347,7 @@ struct Options {
     flags: BTreeMap<String, Vec<Option<String>>>,
     headers: Vec<(String, String)>,
     rest: Vec<String>,
+    words: Vec<String>,
     dry: bool,
     yes: bool,
     help: bool,
@@ -259,6 +360,7 @@ struct Options {
     trust_base_url: bool,
     show_secrets: bool,
     unwrap: bool,
+    session: Option<String>,
     format: OutputFormat,
     base: Option<String>,
     auth: Option<String>,
@@ -377,6 +479,7 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
             "--trust-base-url" => opts.trust_base_url = true,
             "--show-secrets" => opts.show_secrets = true,
             "--unwrap" => opts.unwrap = true,
+            "--keep-session" => opts.session = Some(value()?),
             "--http-header" => {
                 let raw = value()?;
                 let (name, text) = raw
@@ -432,7 +535,9 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
             _ => cmd.push(arg),
         }
     }
-    Ok((cmd.join(" "), opts))
+    let name = cmd.join(" ");
+    opts.words = cmd;
+    Ok((name, opts))
 }
 
 fn reject_extra_flags(flags: &BTreeMap<String, Vec<Option<String>>>) -> Result<()> {
@@ -530,15 +635,19 @@ fn flag_value(values: &[Option<String>], schema: &Value, flag: &str) -> Result<V
             Some(raw) => typed(raw, schema, flag),
         };
     }
-    if !accepts(schema, "array") {
+    let list = [schema]
+        .into_iter()
+        .chain(["anyOf", "oneOf"].iter().flat_map(|key| schema[*key].as_array().into_iter().flatten()))
+        .find(|part| accepts(part, "array"));
+    let Some(list) = list else {
         return Err(invalid_code(
             "DUPLICATE_OPTION",
             &format!("--{flag} accepts one value"),
         ));
-    }
+    };
     values
         .iter()
-        .map(|raw| typed(raw.as_deref().ok_or_else(missing)?, &schema["items"], flag))
+        .map(|raw| typed(raw.as_deref().ok_or_else(missing)?, &list["items"], flag))
         .collect::<Result<Vec<_>>>()
         .map(Value::Array)
 }
@@ -555,7 +664,10 @@ fn input(op: &Value, opts: &Options) -> Result<Value> {
             "choose flags, --params or --stdin",
         ));
     }
-    let mut params = if opts.stdin {
+    // A wrapped program receives the original input, not parameters of this client.
+    let mut params = if opts.stdin && op["passthrough"] == true {
+        json!({})
+    } else if opts.stdin {
         let mut data = Vec::new();
         std::io::stdin()
             .take(16777217)
@@ -603,10 +715,37 @@ fn input(op: &Value, opts: &Options) -> Result<Value> {
     let validator = jsonschema::validator_for(&op["input_schema"])
         .map_err(|_| failure("invalid embedded parameter schema"))?;
     if let Err(e) = validator.validate(&params) {
+        use jsonschema::error::ValidationErrorKind as Kind;
+        // Never quote the value: it may be a credential.
+        let reason = match &e.kind {
+            Kind::Required { property } => {
+                let name = string(property);
+                let place = e.instance_path.to_string();
+                let key = match place.strip_prefix("/body") {
+                    Some(inner) => format!("/body{inner}/{name}"),
+                    None if place.is_empty() => name.to_owned(),
+                    None => format!("{place}/{name}"),
+                };
+                let flag = op["flags"]
+                    .as_object()
+                    .into_iter()
+                    .flatten()
+                    .find(|(_, target)| **target == key)
+                    .map_or(String::new(), |(flag, _)| format!(" (--{flag})"));
+                format!("missing '{name}'{flag}")
+            }
+            Kind::AdditionalProperties { unexpected } => {
+                format!("unknown parameter '{}'", unexpected.join("', '"))
+            }
+            Kind::Enum { options } => {
+                let list: String = options.to_string().chars().take(300).collect();
+                format!("expected one of {list}")
+            }
+            _ => e.schema_path.to_string(),
+        };
         return Err(invalid(&format!(
-            "invalid input at '{}' ({}) — run {NAME} schema {}",
+            "invalid input at '{}': {reason} — run {NAME} schema {}",
             e.instance_path,
-            e.schema_path,
             string(&op["command"])
         ))
         .with_hint(&format!(
@@ -690,6 +829,12 @@ fn descriptor(op: &Value, data: &Value) -> Value {
         out["base_url"] = op["base"].clone();
     }
 
+    if op["confirm_with"].is_array() {
+        out["requires_confirmation_with"] = op["confirm_with"].clone();
+    }
+    if op["description"].is_string() {
+        out["description"] = op["description"].clone();
+    }
     if op["passthrough"] == true {
         let name = op["backend_command"]
             .as_str()
@@ -699,7 +844,10 @@ fn descriptor(op: &Value, data: &Value) -> Value {
             .into_iter()
             .flatten()
             .filter(|(path, _)| {
-                name == "run" || **path == name || path.starts_with(&format!("{name} "))
+                op["command"] == "run"
+                    || path.starts_with('-')
+                    || **path == name
+                    || path.starts_with(&format!("{name} "))
             })
             .map(|(path, confirm)| (path.clone(), confirm.clone()))
             .collect();
@@ -729,6 +877,9 @@ fn print_help(data: &Value, list: &[&Value], path: &str) {
     for op in list {
         println!("  {:20} {}", string(&op["command"]), string(&op["summary"]));
         if path == string(&op["command"]) {
+            for line in string(&op["description"]).lines() {
+                println!("    {line}");
+            }
             if let Some(flags) = op["flags"].as_object() {
                 for (f, key) in flags {
                     let k = string(key);
@@ -765,6 +916,10 @@ fn print_help(data: &Value, list: &[&Value], path: &str) {
             }
             if op["passthrough"] == true {
                 println!("    -- <backend arguments>");
+                if data["backend"] == "cli" && op["command"] != "run" {
+                    let name = op["backend_command"].as_str().unwrap_or(string(&op["command"]));
+                    println!("    Help of the program: {NAME} run -- {name} --help");
+                }
             }
         }
     }
@@ -776,6 +931,9 @@ fn print_help(data: &Value, list: &[&Value], path: &str) {
     }
     if data["backend"] == "mcp" {
         println!("MCP: --unwrap prints the text content as plain JSON");
+        if !data["profile"]["command"].is_null() {
+            println!("     --keep-session NAME keeps the server open, so the next call finds the same state");
+        }
     }
     println!("Exit codes: 0=ok 1=error 2=usage 3=validation 4=auth 5=transient 6=not-found");
 }
@@ -820,7 +978,9 @@ fn identifiers(v: &Value, depth: u8, out: &mut serde_json::Map<String, Value>) {
 
 fn describes(op: &Value, word: &str) -> bool {
     string(&op["command"]).to_ascii_lowercase().contains(word)
-        || string(&op["summary"]).to_ascii_lowercase().contains(word)
+        || ["summary", "description"]
+            .iter()
+            .any(|key| string(&op[*key]).to_ascii_lowercase().contains(word))
 }
 
 /// Accept `issues create`, `issues/create` and `issues_create` for `issues-create`.
@@ -845,7 +1005,7 @@ fn unknown_command(ops: &[Value], path: &str, schema: bool) -> CliError {
     };
     let options = similar(ops, path);
     if options.is_empty() {
-        return error;
+        return error.with_hint(&format!("Search with '{NAME} schema --search TEXT'."));
     }
     error
         .with_hint(&format!(
@@ -855,17 +1015,35 @@ fn unknown_command(ops: &[Value], path: &str, schema: bool) -> CliError {
         .with_details(json!({ "similar": options }))
 }
 
-/// Commands that share most words with an unknown name.
+/// Commands that share most words with an unknown name, allowing for small typos.
 fn similar(ops: &[Value], name: &str) -> Vec<String> {
-    let asked = words(name);
+    let names: Vec<Vec<String>> = ops.iter().map(|op| words(string(&op["command"]))).collect();
+    // A word shared by most commands, such as a prefix, says nothing.
+    let telling = |w: &String| {
+        w.len() > 2 && names.iter().filter(|n| n.contains(w)).count() * 2 <= ops.len().max(4)
+    };
+    let mut asked = words(name);
+    if asked.iter().any(telling) {
+        asked.retain(telling);
+    }
     let mut found: Vec<(usize, usize, &str)> = ops
         .iter()
-        .filter_map(|op| {
+        .zip(&names)
+        .filter_map(|(op, parts)| {
             let command = string(&op["command"]);
-            let score = asked
+            let score: usize = asked
                 .iter()
-                .filter(|w| w.len() > 2 && describes(op, w.trim_end_matches('s')))
-                .count();
+                .filter(|w| w.len() > 2)
+                .map(|w| {
+                    if parts.contains(w) {
+                        4
+                    } else if parts.iter().any(|p| typo(p, w)) {
+                        3
+                    } else {
+                        usize::from(describes(op, w.trim_end_matches('s')))
+                    }
+                })
+                .sum();
             (score > 0).then_some((score, command.len(), command))
         })
         .collect();
@@ -877,18 +1055,42 @@ fn similar(ops: &[Value], name: &str) -> Vec<String> {
         .collect()
 }
 
+/// At most one edit apart, two in long words, or one is the start of the other.
+fn typo(a: &str, b: &str) -> bool {
+    if a.len().min(b.len()) > 3 && (a.starts_with(b) || b.starts_with(a)) {
+        return true;
+    }
+    let b: Vec<char> = b.chars().collect();
+    let mut row: Vec<usize> = (0..=b.len()).collect();
+    for (i, x) in a.chars().enumerate() {
+        let mut corner = std::mem::replace(&mut row[0], i + 1);
+        for (j, y) in b.iter().enumerate() {
+            let change = corner + usize::from(x != *y);
+            corner = row[j + 1];
+            row[j + 1] = change.min(corner + 1).min(row[j] + 1);
+        }
+    }
+    let longest = a.len().max(b.len());
+    longest > 2 && row[b.len()] <= if longest > 6 { 2 } else { 1 }
+}
 
 /// Possible subcommands in forwarded text. The word after an option may be its value or the
 /// command itself, as in `-s info object delete`, so both readings are returned.
 fn readings(rest: &[String]) -> Vec<Vec<&str>> {
     let mut all: Vec<Vec<&str>> = vec![vec![]];
     let mut after_option = false;
-    for arg in rest.iter().take(24) {
+    for arg in rest {
+        if all.iter().all(|words| words.len() >= 4) {
+            break;
+        }
         if arg.starts_with('-') {
             after_option = arg != "--" && !arg.contains('=');
             continue;
         }
-        let without = (after_option && all.len() < 16).then(|| all.clone());
+        if after_option && all.len() == 16 {
+            return vec![];
+        }
+        let without = after_option.then(|| all.clone());
         for words in &mut all {
             words.push(arg);
         }
@@ -918,18 +1120,49 @@ fn effect(data: &Value, op: &Value, rest: &[String]) -> Option<bool> {
             .collect()
     };
     let reviewed = data["effects"].as_object();
-    // An option can decide the effect: `-p` starts a paid session in some programs.
-    let by_option = reviewed.into_iter().flatten().any(|(key, confirm)| {
-        key.starts_with('-')
-            && confirm == true
-            && rest.iter().any(|a| {
-                a == key
-                    || a.strip_prefix(key.as_str())
-                        .is_some_and(|r| r.starts_with('='))
-            })
-    });
-    if by_option {
+    let options = rest.iter().any(|a| a.starts_with('-'));
+    // `backend-help network rm` only prints a text.
+    if op["command"] == "backend-help" && !options {
+        return Some(false);
+    }
+    let other = reviewed.and_then(|r| r.get("*")).and_then(Value::as_bool);
+    // The program alone may open a window or a paid session.
+    if op["command"] == "run" && rest.is_empty() {
+        return other.or(declared);
+    }
+    let readings = readings(rest);
+    // More interpretations than we can check, or an option that may consume the only command.
+    if readings.is_empty()
+        || (op["command"] == "run"
+            && other.or(declared) == Some(true)
+            && readings.iter().any(Vec::is_empty)
+            && !rest.iter().any(|s| matches!(s.as_str(), "--help" | "-h" | "--version" | "-V")))
+    {
         return Some(true);
+    }
+    // An option can decide the effect, everywhere (`-p`) or in one subcommand (`api -X`).
+    let by_option = |wanted: bool| {
+        reviewed.into_iter().flatten().any(|(key, confirm)| {
+            let (path, option) = match key.split_once(" -") {
+                Some((path, option)) => (path, &key[key.len() - option.len() - 1..]),
+                None => ("", key.as_str()),
+            };
+            option.starts_with('-')
+                && confirm == wanted
+                && rest.iter().any(|arg| arg == option || (wanted && uses(arg, option)))
+                && (path.is_empty()
+                    || readings.iter().any(|words| {
+                        let full: Vec<&str> = own.iter().chain(words).copied().collect();
+                        format!("{} ", full.join(" ")).starts_with(&format!("{path} "))
+                    }))
+        })
+    };
+    if options && by_option(true) {
+        return Some(true);
+    }
+    // `exp run --estimate` was reviewed as a read. Only trust it when nothing is ambiguous.
+    if options && readings.len() == 1 && by_option(false) {
+        return Some(false);
     }
     // Outer None: the first word is not a command of the program.
     let judge = |words: &[&str]| -> Option<Option<bool>> {
@@ -965,7 +1198,7 @@ fn effect(data: &Value, op: &Value, rest: &[String]) -> Option<bool> {
             .then_some(None)
     };
     let mut verdicts = vec![];
-    for words in readings(rest) {
+    for words in readings {
         let full: Vec<&str> = own.iter().copied().chain(words).collect();
         if !full.is_empty() {
             verdicts.push(judge(&full));
@@ -981,8 +1214,8 @@ fn effect(data: &Value, op: &Value, rest: &[String]) -> Option<bool> {
         return declared;
     }
     // "*" is the reviewed answer for words that are not a command of the program.
-    if let Some(other) = reviewed.and_then(|r| r.get("*")).and_then(Value::as_bool) {
-        return Some(other);
+    if other.is_some() {
+        return other;
     }
     // In a reviewed client, an unrecognized command behind options is not known to be safe.
     if reviewed.is_some() && rest.first().is_some_and(|a| a.starts_with('-')) {
@@ -991,13 +1224,27 @@ fn effect(data: &Value, op: &Value, rest: &[String]) -> Option<bool> {
     declared
 }
 
+/// True when an argument is this option: `--out=x` for `--out`, `-Xvalue` or `-iX` for `-X`.
+fn uses(arg: &str, option: &str) -> bool {
+    if option.len() == 2 && !arg.starts_with("--") {
+        let letter = &option[1..];
+        return arg.strip_prefix('-').is_some_and(|cluster| {
+            cluster.split('=').next().is_some_and(|flags| flags.contains(letter))
+        });
+    }
+    arg.strip_prefix(option)
+        .is_some_and(|tail| tail.is_empty() || tail.starts_with('='))
+}
+
 /// Verbs that discard data, as the first words after the known part of a command.
+/// `datapack-remove` counts as `remove`.
 fn guarded(op: &Value, words: &[&str]) -> bool {
     op["guard"].as_array().is_some_and(|list| {
-        words
-            .iter()
-            .take(2)
-            .any(|w| list.iter().any(|verb| verb == *w))
+        words.iter().take(2).any(|word| {
+            list.iter()
+                .filter_map(Value::as_str)
+                .any(|verb| *word == verb || word.split('-').any(|part| part == verb))
+        })
     })
 }
 
@@ -1049,7 +1296,14 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
             .filter(|op| match &search {
                 None => true,
 
-                Some(q) => q.split_whitespace().all(|word| describes(op, word)),
+                Some(q) => q.split_whitespace().all(|word| {
+                    let name = op["backend_command"].as_str().unwrap_or(string(&op["command"]));
+                    describes(op, word)
+                        || data["effects"].as_object().into_iter().flatten().any(|(path, _)| {
+                            path.strip_prefix(name)
+                                .is_some_and(|sub| sub.starts_with(' ') && sub.contains(word))
+                        })
+                }),
             })
             .map(|op| {
                 json!({
@@ -1089,11 +1343,12 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
     let mut named = resolve(ops, path);
     // `network ls` means `network -- ls` when the program has its own subcommands.
     if named.is_none() && !schema && !opts.help {
-        let given: Vec<&str> = path.split(' ').collect();
+        // The original words: one of them may be a file name with spaces.
+        let given = std::mem::take(&mut opts.words);
         for n in (1..given.len()).rev() {
             let owner = resolve(ops, &given[..n].join(" "));
             if let Some(op) = owner.filter(|op| op["passthrough"] == true) {
-                let mut rest: Vec<String> = given[n..].iter().map(|w| (*w).to_owned()).collect();
+                let mut rest = given[n..].to_vec();
                 rest.append(&mut opts.rest);
                 opts.rest = rest;
                 named = Some(op);
@@ -1145,6 +1400,9 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
     if opts.unwrap && data["backend"] != "mcp" {
         return Err(invalid("--unwrap only applies to MCP results"));
     }
+    if opts.session.is_some() && (data["profile"]["command"].is_null() || op["builtin"] == "sessions") {
+        return Err(invalid("--keep-session only applies to local MCP servers"));
+    }
     if opts.native
 
         && (!native_allowed(&data["backend"], op)
@@ -1175,8 +1433,24 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         secrets::configure(file, names);
     }
     let params = input(op, opts)?;
+    if opts.session.is_some() || op["builtin"] == "sessions" {
+        if !cfg!(unix) {
+            return Err(invalid("persistent MCP sessions require Linux or macOS"));
+        }
+        if let Some(name) = opts.session.as_deref().or_else(|| params["stop"].as_str())
+            && (!(1..=32).contains(&name.len())
+                || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))
+        {
+            return Err(invalid_code("INVALID_SESSION_NAME", "use 1 to 32 letters, digits, '-' or '_'"));
+        }
+    }
     let known = effect(&data, op, &opts.rest);
-    let confirm = known == Some(true);
+    let by_param = op["confirm_with"].as_array().into_iter().flatten().any(|key| {
+        let key = string(key);
+        let value = if key.starts_with('/') { params.pointer(key) } else { params.get(key) };
+        value.is_some_and(|v| !v.is_null() && *v != json!(false))
+    });
+    let confirm = known == Some(true) || by_param;
     if confirm && !opts.dry && !opts.yes {
         return Err(invalid_code(
             "CONFIRMATION_REQUIRED",
@@ -1207,9 +1481,13 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
             .as_object()
             .into_iter()
             .flatten()
-            .filter(|(key, _)| is_secret_name(key))
+            .filter(|(key, _)| {
+                is_secret_name(key)
+                    || *key == "value" && words(string(&op["command"])).iter().any(|w| is_secret_name(w))
+            })
             .filter_map(|(_, value)| value.as_str().map(str::to_owned))
             .collect();
+        scrub_value(&mut plan["params"], &hidden);
         scrub_value(&mut extra, &hidden);
         for (key, value) in extra.as_object().into_iter().flatten() {
             plan[key] = value.clone();
@@ -1218,6 +1496,15 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         plan["native"] = json!(opts.native);
         plan["planned_actions"] = json!([action]);
         redact(&mut plan);
+        // Filters describe the future answer, not this plan.
+        opts.page = None;
+        opts.offset = 0;
+        opts.items_path = None;
+        if opts.fields.as_deref().is_some_and(|fields| {
+            fields.split(',').any(|f| plan.get(f.trim()).is_none())
+        }) {
+            opts.fields = None;
+        }
         return Ok(Some(plan));
     }
     if opts.verbose && !opts.quiet {
@@ -1263,7 +1550,9 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         }
         let mut others = serde_json::Map::new();
         identifiers(&result, 0, &mut others);
-        others.shift_remove("id");
+        if receipt["id"] != Value::Null {
+            others.shift_remove("id");
+        }
         if !others.is_empty() {
             receipt["ids"] = Value::Object(others);
         }
@@ -1303,8 +1592,13 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
         let items = v.pointer_mut(pointer).unwrap().take();
         envelope = Some(std::mem::replace(&mut v, items));
     }
+    let mut more = None;
     if let Some(a) = v.as_array_mut() {
         let size = opts.page.unwrap_or(a.len());
+        let next = opts.offset.saturating_add(size);
+        if next < a.len() {
+            more = Some((a.len(), next));
+        }
         *a = std::mem::take(a)
             .into_iter()
             .skip(opts.offset)
@@ -1373,6 +1667,18 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
     if let Some(mut outer) = envelope {
         *outer.pointer_mut(path.unwrap()).unwrap() = v;
         v = outer;
+        // Say that the page is not everything, unless the backend already uses these names.
+        if let Some((total, next)) = more
+            && let Some(map) = v.as_object_mut()
+        {
+            for (key, value) in [
+                ("truncated", json!(true)),
+                ("total", json!(total)),
+                ("next_offset", json!(next)),
+            ] {
+                map.entry(key).or_insert(value);
+            }
+        }
     }
     let nd = opts.format == OutputFormat::Ndjson && v.is_array();
     let render = |value: &Value| {
@@ -1423,6 +1729,10 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
         }
         return Ok(short.to_string());
     }
+    // Keep part of the list that the caller asked for, not only the notice.
+    if let Some(items) = path.and_then(|p| v.pointer(p)).filter(|i| i.is_array()) {
+        v = items.clone();
+    }
     let total = v.as_array().map(Vec::len);
     let mut meta = json!({"truncated":true,"size_hint":{"max_bytes":limit,"full_bytes":out.len()+1},"recovery_hint":"Raise --max-bytes or use --result-file."});
     if let Some(n) = total {
@@ -1440,6 +1750,24 @@ fn output(mut v: Value, opts: &Options) -> Result<String> {
             if let Some(value) = obj.get(k) {
                 meta[k] = value.clone();
             }
+        }
+    }
+    // Plain text: keep the beginning.
+    if let Some((key, text)) = ["stdout", "text", "result"]
+        .iter()
+        .find_map(|key| Some((*key, v.get(*key)?.as_str()?)))
+    {
+        let mut size = text.len().min(limit);
+        while size > 0 {
+            while !text.is_char_boundary(size) {
+                size -= 1;
+            }
+            let mut candidate = meta.clone();
+            candidate[key] = json!(text[..size]);
+            if candidate.to_string().len() < limit {
+                return Ok(candidate.to_string());
+            }
+            size = size * 9 / 10;
         }
     }
     if let Some(items) = v.as_array() {
@@ -1686,10 +2014,48 @@ mod tests {
 
 
     #[test]
+    fn credentials_hide_inside_text() {
+        let fake = "Zz9".repeat(9);
+        for (text, seen) in [
+            (format!("## App\n**Client Secret:** `{fake}`\nName: demo"), "Name: demo"),
+            (format!("| Access Token | {fake} |"), "Access Token"),
+            (format!("MP_CLIENT_SECRET={fake}\nMODE=test"), "MODE=test"),
+            (format!("  - api_key: \"{fake}\""), "api_key"),
+            (format!("Authorization: Bearer {fake}"), "Bearer"),
+            (format!("login with ghp_{fake} now"), "now"),
+            (format!("eyJ{fake}.eyJ{fake}.{fake}, ok"), ", ok"),
+            (format!("{{\"token\":\"{fake}\",\"n\":1}}"), "\"n\":1"),
+            (format!("key APP_USR-{fake}."), "key"),
+            (format!("[{{\"name\":\"Authorization\",\"value\":\"{fake}\"}}]"), "Authorization"),
+        ] {
+            let clean = redact_text(&text).unwrap_or_else(|| panic!("nothing hidden in {text}"));
+            assert!(!clean.contains(&fake) && clean.contains(seen) && clean.contains(REDACTED), "{clean}");
+        }
+        for text in [
+            "Token: none", "next_page_token: abc12345678", "Password: required", "The API key: see /docs/keys2",
+            "token = getToken(user1)", "total_tokens: 12345678", "a\nb: c", "task-12345678901234567890", "{\"a\":1}",
+            "sk-learn-is-a-python-library-2", "secret: https://example.com/a1", "Password: ${DB_PASS1}",
+        ] {
+            assert_eq!(redact_text(text), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn typos_find_the_command() {
+        let ops: Vec<Value> = ["browser-navigate", "browser-click", "browser-fill", "browser-pdf", "browser-type"]
+            .iter()
+            .map(|c| json!({"command": c, "summary": "browser action"}))
+            .collect();
+        assert_eq!(similar(&ops, "browser-navegate"), ["browser-navigate"]);
+        assert_eq!(similar(&ops, "clik"), ["browser-click"]);
+        assert!(similar(&ops, "zzz").is_empty());
+    }
+
+    #[test]
     fn effects_survive_options_in_any_place() {
         let guard = json!(["rm", "delete"]);
         let data = json!({
-            "effects": {"info": false, "object delete": true, "object list": false, "search": false, "net": true, "net ls": false},
+            "effects": {"object -f": true, "object create --plan": false, "-X": true, "info": false, "object delete": true, "object list": false, "search": false, "net": true, "net ls": false},
             "commands": [
                 {"command": "run", "passthrough": true, "guard": guard},
                 {"command": "object", "passthrough": true, "guard": guard},
@@ -1704,11 +2070,11 @@ mod tests {
         };
         for line in [
             "-s info object delete X", "object delete X", "--a 1 --b 2 object delete X", "-v rm x",
-            "-c default volume rm x", "--timeout 5 net attach", "-x unknown thing", "--json net", "volume --driver d rm x",
+            "-c default volume rm x",             "--timeout 5 net attach", "-q unknown thing", "object list -fvalue", "info -iXPOST", "-XPUT info", "volume old-rm x", "--json net", "volume --driver d rm x",
         ] {
             assert_eq!(ask(0, line), Some(true), "{line}");
         }
-        for line in ["-s info object list", "info", "--json object list", "-c prod net ls", "search delete", "info --deep"] {
+        for line in ["-s info object list", "info", "--json object list", "-c prod net ls", "search delete", "info --deep", "info -f a", "--fast info", "object create x --plan"] {
             assert_eq!(ask(0, line), Some(false), "{line}");
         }
         for line in ["-s X object create Y", "-s info object create Y", "object create Y", "other", "--version", "", "volume ls"] {

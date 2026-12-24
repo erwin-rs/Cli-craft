@@ -24,7 +24,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 
 const DAEMON_SUBDIR: &str = "mcp";
-const DEFAULT_DAEMON_START_TIMEOUT_MS: u64 = 15_000;
+const DEFAULT_DAEMON_START_TIMEOUT_MS: u64 = 30_000;
 const DAEMON_POLL_INTERVAL_MS: u64 = 25;
 const DAEMON_IDLE_POLL_MAX_MS: u64 = 100;
 const DAEMON_STATUS_TIMEOUT_MS: u64 = 500;
@@ -82,6 +82,8 @@ struct DaemonRequest {
     tool: Option<String>,
     #[serde(default)]
     arguments: Option<Value>,
+    #[serde(default)]
+    timeout_ms: Option<u64>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -262,7 +264,6 @@ fn running(paths: &XdgPaths) -> Vec<Found> {
             &token,
             "status",
             None,
-            None,
             Duration::from_millis(DAEMON_STATUS_TIMEOUT_MS),
         )
         .ok()
@@ -298,7 +299,6 @@ fn responds(paths: &XdgPaths, instance: &str) -> bool {
             paths,
             instance,
             "status",
-            None,
             None,
             Duration::from_millis(DAEMON_STATUS_TIMEOUT_MS),
         )
@@ -375,15 +375,9 @@ pub fn stop_daemon(paths: &XdgPaths, server: &str) -> Result<bool, AppError> {
         } else {
             DEFAULT_RPC_TIMEOUT
         };
-        stopped |= send_authenticated_request_at_paths(
-            &daemon.sock,
-            &daemon.token,
-            "stop",
-            None,
-            None,
-            wait,
-        )
-        .is_ok_and(|r| r.ok);
+        stopped |=
+            send_authenticated_request_at_paths(&daemon.sock, &daemon.token, "stop", None, wait)
+                .is_ok_and(|r| r.ok);
         let deadline = Instant::now() + Duration::from_millis(DAEMON_STOP_WAIT_MS);
         while Instant::now() < deadline && owner_alive(&daemon.sock) {
             thread::sleep(Duration::from_millis(DAEMON_POLL_INTERVAL_MS));
@@ -457,6 +451,9 @@ pub fn ensure_daemon_running(paths: &XdgPaths, profile: &McpServerProfile) -> Re
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null());
+        // Ctrl-C in the terminal of the first caller must not close a shared session.
+        #[cfg(unix)]
+        std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
 
         for (key, dir) in [
             ("XDG_CONFIG_HOME", &paths.config_dir),
@@ -531,7 +528,6 @@ pub fn request_tools_list(
         &instance_name(profile),
         "tools_list",
         None,
-        None,
         QUEUE_TIMEOUT,
     )?;
     if !resp.ok {
@@ -559,14 +555,24 @@ pub fn call_tool_via_daemon(
     tool: &str,
     arguments: &Value,
 ) -> Result<DaemonCallResponse, AppError> {
+    call_tool_within(paths, profile, tool, arguments, DEFAULT_RPC_TIMEOUT)
+}
+
+/// Same call with the time limit of the caller.
+pub fn call_tool_within(
+    paths: &XdgPaths,
+    profile: &McpServerProfile,
+    tool: &str,
+    arguments: &Value,
+    limit: Duration,
+) -> Result<DaemonCallResponse, AppError> {
     ensure_daemon_running(paths, profile)?;
     let resp = send_authenticated_request(
         paths,
         &instance_name(profile),
         "tools_call",
-        Some(tool.to_string()),
-        Some(arguments.clone()),
-        QUEUE_TIMEOUT,
+        Some((tool.to_string(), arguments.clone(), limit)),
+        QUEUE_TIMEOUT + limit,
     )?;
     if !resp.ok {
         return Err(daemon_error_to_app_error(&resp, &profile.name));
@@ -980,7 +986,10 @@ fn handle_connection(
                 write_daemon_response(&mut stream, &app_error_to_response(&err));
                 return false;
             }
-            match session.call_tool(&tool, &arguments, DEFAULT_RPC_TIMEOUT) {
+            let limit = req.timeout_ms.map_or(DEFAULT_RPC_TIMEOUT, |ms| {
+                Duration::from_millis(ms.min(86_400_000))
+            });
+            match session.call_tool(&tool, &arguments, limit) {
                 Ok(result) => {
                     *calls_served = calls_served.saturating_add(1);
                     let resp = DaemonResponse {
@@ -1044,13 +1053,12 @@ fn send_authenticated_request(
     paths: &XdgPaths,
     instance: &str,
     op: &str,
-    tool: Option<String>,
-    arguments: Option<Value>,
+    call: Option<(String, Value, Duration)>,
     timeout: Duration,
 ) -> Result<DaemonResponse, AppError> {
     let sock = socket_path_for(paths, instance);
     let token_path = token_path_for(paths, instance);
-    send_authenticated_request_at_paths(&sock, &token_path, op, tool, arguments, timeout)
+    send_authenticated_request_at_paths(&sock, &token_path, op, call, timeout)
 }
 
 #[cfg(unix)]
@@ -1058,8 +1066,7 @@ fn send_authenticated_request_at_paths(
     sock_path: &Path,
     token_path: &Path,
     op: &str,
-    tool: Option<String>,
-    arguments: Option<Value>,
+    call: Option<(String, Value, Duration)>,
     timeout: Duration,
 ) -> Result<DaemonResponse, AppError> {
     let token = fs::read_to_string(token_path)
@@ -1077,7 +1084,7 @@ fn send_authenticated_request_at_paths(
         .trim()
         .to_string();
 
-    send_raw_request(sock_path, &token, op, tool, arguments, timeout)
+    send_raw_request(sock_path, &token, op, call, timeout)
 }
 
 #[cfg(not(unix))]
@@ -1085,8 +1092,7 @@ fn send_authenticated_request_at_paths(
     _sock_path: &Path,
     _token_path: &Path,
     _op: &str,
-    _tool: Option<String>,
-    _arguments: Option<Value>,
+    _call: Option<(String, Value, Duration)>,
     _timeout: Duration,
 ) -> Result<DaemonResponse, AppError> {
     Err(AppError::operational(
@@ -1101,8 +1107,7 @@ fn send_raw_request(
     sock_path: &Path,
     token: &str,
     op: &str,
-    tool: Option<String>,
-    arguments: Option<Value>,
+    call: Option<(String, Value, Duration)>,
     timeout: Duration,
 ) -> Result<DaemonResponse, AppError> {
     let mut stream = UnixStream::connect(sock_path).map_err(|e| {
@@ -1120,11 +1125,15 @@ fn send_raw_request(
     let _ = stream.set_read_timeout(Some(timeout));
     let _ = stream.set_write_timeout(Some(timeout));
 
+    let (tool, arguments, limit) = call.map_or((None, None, None), |(tool, arguments, limit)| {
+        (Some(tool), Some(arguments), Some(limit))
+    });
     let req = DaemonRequest {
         token: token.to_string(),
         op: op.to_string(),
         tool,
         arguments,
+        timeout_ms: limit.and_then(|t| u64::try_from(t.as_millis()).ok()),
     };
     let mut line = serde_json::to_string(&req).map_err(|e| {
         AppError::operational(
@@ -1442,7 +1451,6 @@ for line in sys.stdin:
             &sock_path,
             "0000000000000000000000000000000000000000000000000000000000000000",
             "status",
-            None,
             None,
             Duration::from_secs(2),
         )

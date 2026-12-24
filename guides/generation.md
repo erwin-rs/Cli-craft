@@ -45,7 +45,7 @@ Useful options:
 - `--base-url URL` sets the API root when the description has none, or a relative one.
 - `--read-only NAME` marks a reviewed command, tool or `"POST /search"` as a read.
 - `--timeout-ms NAME=MS` gives a slow command its own default deadline.
-- `--confirm NAME` asks for `--yes` on something that spends, sends or publishes.
+- `--confirm NAME` asks for `--yes` on something that spends, sends or publishes. `--confirm "NAME --option"` asks only when that parameter is present, and `--confirm "*"` on everything that is not a declared or reviewed read.
 
 Generated clients send credentials only to the host of the contract. `--trust-base-url` allows another host for one call. They refuse to send credentials over `http://` to another machine.
 
@@ -62,7 +62,7 @@ Every command declares its effect in `schema COMMAND`:
 - HTTP: `POST`, `PUT`, `PATCH` and `DELETE` need `--yes`.
 - MCP: a tool needs `--yes` unless it declares `readOnlyHint: true` or `destructiveHint: false`. This is the default of the protocol.
 - App manifests: set `"read_only": true` or `"destructive": true|false` on each command.
-- Existing programs: verbs such as `rm`, `delete`, `prune` or `reset` need `--yes`, also after `run --`. Other effects stay `null`. Correct them by subcommand: `--read-only "network ls" --confirm "network disconnect"`. The longest reviewed path wins, also after `run --` and behind global options. Mark the subcommand itself, not its group. `--confirm=-p` asks for `--yes` when an option has an effect of its own, and `--confirm "*"` when the text is not a listed command.
+- Existing programs: verbs such as `rm`, `delete`, `prune` or `reset` need `--yes`, also after `run --`. Other effects stay `null`. Correct them by subcommand: `--read-only "network ls" --confirm "network disconnect"`. The longest reviewed path wins, also after `run --` and behind global options. Mark the subcommand itself, not its group. `--confirm=-p` asks for `--yes` when an option has an effect of its own, `--confirm "api -X"` when it does in one subcommand, and `--confirm "*"` when the text is not a listed command or there is none. `--read-only "deploy --plan"` frees one harmless option.
 
 `--dry-run` shows the resolved request (URL, method, whether the credential is present) and fails for the same reasons as the real call, except for a missing `--yes`, which it reports as `requires_confirmation`.
 

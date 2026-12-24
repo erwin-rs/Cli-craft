@@ -27,6 +27,9 @@ This version fixes defects that could return wrong data or skip a confirmation. 
 - Timeouts left the processes of a script running.
 - Large adapters were accepted and could not start.
 - The Linux and macOS installer accepted archives without a checksum, and could not update.
+- Credentials inside plain text, tables and JSON strings were printed. A preview showed passwords of the command line.
+- An answer such as `{"ok": false, "error": "..."}` from an MCP tool exited with 0.
+- A failure that a program explains on standard output lost its reason, and so did messages on stderr after a success.
 - `audit` passed the tokens of the caller to the audited program.
 
 ### Added
@@ -41,5 +44,8 @@ This version fixes defects that could return wrong data or skip a confirmation. 
 - Manifests: a command can run its own program (`binary`), forward arguments (`passthrough`), relate parameters (`rules`) and check more file formats.
 - `--timeout-ms NAME=MS` sets the deadline of a slow command. A JSON error from an adapter arrives complete.
 - `generate --replace` rebuilds over an existing client with a backup, and keeps your own files, edited guides and version. `--read-only` and `--confirm` correct effects.
+- `--confirm=-p` marks an option, `--confirm "api -X"` an option of one subcommand, `--confirm "job --cancel"` a parameter, and `--confirm "*"` everything that nobody reviewed.
+- Clients of local MCP servers: `--keep-session NAME` keeps the server open between calls, and `sessions` lists or closes them.
+- Clients: `--stdin` forwards standard input to a wrapped program. `network ls` works without `--`. Complete descriptions in `schema`. A page of a list says how many items remain.
 - `audit` checks the behavior of HTTP clients against a local server.
 - Static Linux builds for x86-64 and ARM64, tested macOS ARM64 builds, and build attestations.

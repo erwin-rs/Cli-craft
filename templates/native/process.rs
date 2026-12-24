@@ -73,19 +73,25 @@ fn expand(template: &str, params: &Value) -> Result<Option<String>> {
     Ok(Some(arg))
 }
 
+/// The end of a message, cut between words.
 fn sanitize_stderr(bytes: &[u8]) -> String {
-    String::from_utf8_lossy(bytes)
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .filter(|c| !c.is_control())
-        .rev()
-        .take(300)
-        .collect::<Vec<_>>()
-        .into_iter()
-        .rev()
-        .collect()
+    let text = String::from_utf8_lossy(bytes);
+    let mut kept: Vec<&str> = vec![];
+    let mut size = 0;
+    let mut complete = true;
+    for word in text.split_whitespace().rev() {
+        size += word.chars().count() + 1;
+        if size > 300 && !kept.is_empty() {
+            complete = false;
+            break;
+        }
+        kept.push(word);
+    }
+    kept.reverse();
+    let tail: String = kept.join(" ").chars().filter(|c| !c.is_control()).collect();
+    let long = tail.chars().count().saturating_sub(300);
+    let tail: String = tail.chars().skip(long).collect();
+    if complete && long == 0 { tail } else { format!("… {tail}") }
 }
 
 /// Linux rejects one argument above 128 KiB and Windows limits the whole command line.
@@ -287,7 +293,9 @@ fn spawn_with_cross_platform_fallback(
     for candidate in candidates {
         let mut cmd = configure_command(candidate, data, op, params, opts, file)?;
         match cmd
-            .stdin(if script {
+            .stdin(if opts.stdin && op["passthrough"] == true {
+                Stdio::inherit()
+            } else if script {
                 Stdio::piped()
             } else {
                 Stdio::null()
@@ -355,10 +363,6 @@ fn hide_arguments(argv: Vec<String>) -> Vec<String> {
                 && !name.contains('/')
             {
                 return format!("{name}: {REDACTED}");
-            }
-            let known = ["eyJ", "ghp_", "gho_", "github_pat_", "sk-", "xoxb-", "xoxp-", "AKIA"];
-            if arg.len() >= 20 && !arg.contains(char::is_whitespace) && known.iter().any(|p| arg.starts_with(p)) {
-                return REDACTED.to_owned();
             }
             redact_text(&arg).unwrap_or(arg)
         })

@@ -116,6 +116,14 @@ fn main() {
     match load_bundle_for_exe(&exe) {
         Ok(Some(loaded)) => {
             let _ = BUNDLE.set(loaded);
+            let mut args = env::args().skip(1);
+            if args.next().as_deref() == Some("--mcp-daemon-serve")
+                && let Some(name) = args.next()
+            {
+                let served =
+                    mcp::sessions::serve(&bundle().catalog["profile"], &bundle().name, &name);
+                std::process::exit(i32::from(served.is_err()));
+            }
             run_packed_cli();
         }
         Ok(None) => {

@@ -360,7 +360,7 @@ def mcp_profile(c, version=1):
 def mcp_tools_ask_before_writing(c):
     profile, _ = mcp_profile(c)
     client, result = c.build("client", "--mcp", profile, "--confirm", "add_note", "--timeout-ms", "peek=700")
-    assert result["command_count"] == 5 and result["gap_details"][0]["id"] == "broken"
+    assert result["command_count"] == 6 and result["gap_details"][0]["id"] == "broken"
     schema = c.run(client, "schema", "wipe-database")
     assert schema["destructive"] is True and schema["annotations"]["requires_confirmation"]
     assert c.run(client, "wipe-database", code=3)["code"] == "CONFIRMATION_REQUIRED"
@@ -373,10 +373,76 @@ def mcp_tools_ask_before_writing(c):
     c.run(client, "tree", "--n", '{"c":{"c":{}}}')
     c.run(client, "tree", "--n", '{"c":{"c":3}}', code=3)
     assert c.run(client, "find-author", code=6)["code"] == "MCP_TOOL_NOT_FOUND"
+    every = c.build("every", "--mcp", profile, "--confirm", "*", "--read-only", "peek")[0]
+    assert c.run(every, "schema", "add-note")["destructive"] and not c.run(every, "schema", "peek")["destructive"]
     reviewed = c.craft("generate", "--mcp", profile, "--name", "client", "--read-only", "wipe_database",
                        "--output", c.root / "projects/client", "--bin-dir", c.bin, "--install", "--replace")
     assert (Path(c.root / reviewed["backup"]) / "project/commands.json").is_file()
     c.run(client, "wipe-database")
+
+
+def mcp_sessions_and_honest_answers(c):
+    fake = "Zz9" * 9
+    long = "First line.\\n" + "word " * 60 + "THE-END"
+    server = c.write("state.py", f"""import json, os, sys
+page = "blank"
+def tool(name, props, text="d"): return {{"name": name, "description": text, "inputSchema": {{"type": "object", "properties": props}}}}
+TOOLS = [tool("open", {{"url": {{"type": "string"}}}}), tool("look", {{}}, "{long}"), tool("keys", {{}}), tool("fail", {{}}), tool("wrapped", {{}}),
+         tool("job", {{"id": {{"type": "string"}}, "cancel": {{"type": "boolean"}}}}),
+         tool("tags", {{"names": {{"anyOf": [{{"type": "string"}}, {{"type": "array", "items": {{"type": "string"}}}}]}}}}),
+         tool("set_cookie", {{"name": {{"type": "string"}}, "value": {{"type": "string"}}}}), tool("slow", {{}})]
+for line in sys.stdin:
+    m = json.loads(line); r = {{}}
+    if "id" not in m: continue
+    if m["method"] == "initialize": r = {{"protocolVersion": m["params"]["protocolVersion"], "capabilities": {{"tools": {{}}}}, "serverInfo": {{"name": "s", "version": "1"}}}}
+    elif m["method"] == "tools/list": r = {{"tools": TOOLS}}
+    else:
+        name, a = m["params"]["name"], m["params"].get("arguments", {{}})
+        if name == "open": page = a["url"]
+        if name == "slow": import time; time.sleep(3)
+        text = {{"keys": "## App\\n**Client Secret:** `{fake}`\\nName: demo", "fail": json.dumps({{"ok": False, "error": "quota is over"}})}}.get(name, page)
+        if name in ("tags", "job"): text = json.dumps(a)
+        r = {{"content": [{{"type": "text", "text": text}}]}}
+        if name == "wrapped": r["structuredContent"] = {{"result": json.dumps({{"items": [1, 2, 3], "page": page}})}}
+    print(json.dumps({{"jsonrpc": "2.0", "id": m["id"], "result": r}}), flush=True)
+""".replace("page = a", "globals()['page'] = a"))
+    profile = c.write("profile.json", {"command": sys.executable, "args": [str(server)]})
+    client, made = c.build("client", "--mcp", profile, *[x for n in ("open", "look", "keys", "fail", "wrapped", "job", "tags", "slow")
+                                                        for x in ("--read-only", n)], "--confirm", "job --cancel", "--confirm", "set_cookie")
+    assert not any("do not declare" in str(w) for w in made.get("warnings", [])), made["warnings"]
+    text = lambda *a, **kw: c.run(client, *a, **kw)["content"][0]["text"]
+
+    schema = c.run(client, "schema", "look")
+    assert schema["summary"].endswith("…") and schema["description"].endswith("THE-END")
+    shown = text("keys")
+    assert fake not in shown and "[REDACTED]" in shown and "Name: demo" in shown
+    c.run(client, "keys", "--show-secrets", "--result-file", "private.json")
+    assert fake in (c.root / "private.json").read_text(encoding="utf-8")
+    failed = c.run(client, "fail", code=1)
+    assert failed["code"] == "MCP_TOOL_REPORTED_FAILURE" and "quota is over" in failed["message"]
+    page = c.run(client, "wrapped", "--unwrap", "--items-path", "/items", "--page-size", "2")
+    assert (page["items"], page["total"], page["next_offset"]) == ([1, 2], 3, 2)
+    assert json.loads(text("tags", "--names", "a", "--names", "b")) == {"names": ["a", "b"]}
+    assert json.loads(text("job", "--id", "7")) == {"id": "7"}
+    assert c.run(client, "job", "--id", "7", "--cancel", code=3)["code"] == "CONFIRMATION_REQUIRED"
+    assert fake not in json.dumps(c.run(client, "set-cookie", "--name", "a", "--value", fake, "--dry-run"))
+
+    assert "unknown parameter 'x'" in c.run(client, "open", "--params", '{"x":1}', code=3)["message"]
+    c.run(client, "open", "--url", "one")
+    assert text("look") == "blank"
+    if WINDOWS:
+        return
+    c.run(client, "open", "--url", "one", "--keep-session", "a")
+    c.run(client, "open", "--url", "two", "--keep-session", "b")
+    assert [text("look", "--keep-session", n) for n in "ab"] == ["one", "two"]
+    assert sorted(s["session"] for s in c.run(client, "sessions")["sessions"]) == ["a", "b"]
+    assert c.run(client, "slow", "--keep-session", "a", "--deadline-ms", "700", code=5)["code"] == "MCP_TIMEOUT"
+    for name in "ab":
+        assert c.run(client, "sessions", "--stop", name)["closed"]
+    assert c.run(client, "sessions") == {"sessions": []}
+    c.run(client, "look", "--keep-session", "a/b", code=3)
+    c.run(client, "look", "--keep-session", "a/b", "--dry-run", code=3)
+    c.run(client, "sessions", "--stop", "a/b", code=3)
 
 
 def daemon_keeps_one_session(c):
@@ -475,21 +541,28 @@ else:
                     ["run", "--", "--context", "default", "system", "prune"], ["run", "--", "-D", "net", "attach"], ["run", "--", "-s", "ps", "net", "attach"], ["run", "--", "-x", "unknown"]):
         assert c.run(client, *blocked, code=3)["code"] == "CONFIRMATION_REQUIRED", blocked
     assert c.run(client, "net", "ls", "rm") == ["net", "ls", "rm"], "a value after a reviewed read is not a verb"
+    assert c.run(client, "net", "ls", "my file.txt") == ["net", "ls", "my file.txt"], "a name with spaces was split"
+    assert c.run(client, "ps", "--dry-run", "--fields", "id", "--page-size", "1")["argv"][-1] == "ps"
+    assert "ps" in c.run(client, "pss", code=2)["details"]["similar"]
+    for args in ([], ["--", "--scope", "ps"], ["--", "-aipvalue", "ps"]):
+        assert c.run(client, "run", *args, code=3)["code"] == "CONFIRMATION_REQUIRED"
+    assert not c.run(client, "backend-help", "--dry-run", "--", "net", "rm")["requires_confirmation"]
     assert c.run(client, "run", "--", "--context", "prod", "net", "ls") == ["--context", "prod", "net", "ls"]
     assert c.run(client, "run", "--", "--version") == ["--version"]
     plan = c.run(client, "net", "--dry-run", "--", "ls", "--password", "hush", "--api-key=hush", "-H", "Authorization: hush", "a:b")
     assert "hush" not in json.dumps(plan) and plan["argv"][-1] == "a:b"
     assert c.run(client, "ps") == [{"id": 1}, {"id": 2, "Env": ["API_TOKEN=[REDACTED]", "HOME=/x"]}]
-    assert c.run(client, "schema", "net")["requires_confirmation_by_subcommand"] == {"net": True, "net ls": False, "net attach": True}
+    assert c.run(client, "schema", "net")["requires_confirmation_by_subcommand"] == {"net": True, "net ls": False, "net attach": True, "-p": True}
 
 
 def programs_are_quoted_completely(c):
-    program = c.write("tool.py", """import sys
+    program = c.write("tool.py", """import sys, json
 what = sys.argv[1:]
 if what == ['--help']: print('Network:  tool.py network <action>\\n\\nCommands:\\n  quiet, q <x>  Says it on stderr\\n  fail   Fails\\n  raw   Bytes')
 elif what[0] == 'quiet': print('Logged in', file=sys.stderr)
 elif what[0] == 'fail': print('{"error":"no such thing"}'); sys.exit(1)
 elif what[0] == 'raw': sys.stdout.buffer.write(b'\\xff\\xfe\\x00')
+elif what[0] == 'echo': print(json.dumps(sys.stdin.read()))
 elif what[0] == 'usage': print('bad flag -z ' + 'usage ' * 200, file=sys.stderr); sys.exit(2)
 """)
     client = c.build("wrapped", "--cli", sys.executable, "--cli-arg", program)[0]
@@ -497,6 +570,8 @@ elif what[0] == 'usage': print('bad flag -z ' + 'usage ' * 200, file=sys.stderr)
     assert c.run(client, "schema", "--search", "stderr")[0] == {"command": "quiet", "summary": "Says it on stderr", "destructive": None}
     assert c.run(client, "fail", code=1)["message"].endswith(": no such thing")
     assert c.run(client, "run", "--", "usage", code=1)["details"]["stderr_head"].startswith("bad flag -z")
+    assert c.run(client, "run", "--stdin", "--", "echo", stdin="{hi") == "{hi"
+    assert c.run(client, "run", "--", "echo", stdin="{hi") == ""
     c.run(client, "raw", "--result-file", "raw.bin")
     assert (c.root / "raw.bin").read_bytes() == b"\xff\xfe\x00"
 

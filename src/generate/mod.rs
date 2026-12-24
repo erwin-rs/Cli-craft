@@ -759,10 +759,59 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         if by_path(commands, name, true) {
             continue;
         }
+        // "*": everything that is not declared or reviewed as a read.
+        if name == "*" {
+            for op in commands.iter_mut() {
+                if op["annotations"]["readOnlyHint"] != true
+                    && !matches!(op["method"].as_str(), Some("GET" | "HEAD" | "OPTIONS"))
+                {
+                    op["destructive"] = json!(true);
+                    op["annotations"]["reviewed"] = json!(true);
+                }
+            }
+            continue;
+        }
+        // "job --cancel": only this parameter has an effect.
+        if let Some((command, flag)) = name.split_once(" --") {
+            let op = select(commands, command)?;
+            // Resolved below, when the options get their final names.
+            let mut flags = op["confirm_with"].as_array().cloned().unwrap_or_default();
+            flags.push(json!(flag));
+            op["confirm_with"] = json!(flags);
+            continue;
+        }
         let op = select(commands, name)?;
         op["destructive"] = json!(true);
         op["annotations"]["readOnlyHint"] = json!(false);
         op["annotations"]["reviewed"] = json!(true);
+    }
+
+    let backend = catalog["backend"].clone();
+    let commands = catalog["commands"]
+        .as_array_mut()
+        .context("missing commands")?;
+    let undeclared = commands
+        .iter()
+        .filter(|op| {
+            let hints = &op["annotations"];
+            let silent = match backend.as_str() {
+                Some("mcp") => hints["readOnlyHint"] != true && hints["destructiveHint"].is_null(),
+                Some("app") => op["destructive"].is_null(),
+                _ => false,
+            };
+            silent && hints["reviewed"] != true
+        })
+        .count();
+    if undeclared > 0 {
+        warnings.push(json!(if backend == "mcp" {
+            format!(
+                "{undeclared} tool(s) do not declare their effect, so they need --yes. Review them and pass --read-only NAME for the ones that only read"
+            )
+        } else {
+            format!(
+                "{undeclared} command(s) do not declare their effect. Set \"read_only\": true or \"destructive\": true|false in the manifest"
+            )
+        }));
     }
 
     for rule in &req.timeout_ms {
@@ -772,14 +821,14 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         let ms: u64 = ms
             .parse()
             .ok()
-            .filter(|ms| (1..=3_600_000).contains(ms))
-            .context("expected --timeout-ms NAME=1..3600000")?;
+            .filter(|ms| (1..=86_400_000).contains(ms))
+            .context("expected --timeout-ms NAME=1..86400000")?;
         select(commands, name)?["timeout_ms"] = json!(ms);
     }
 
     for path in effects.keys() {
         let first = path.split(' ').next().unwrap_or("");
-        if first == "*" || first.starts_with('-') {
+        if first.starts_with('-') || matches!(first, "*" | "help" | "version") {
             continue;
         }
         let known = commands
@@ -944,6 +993,16 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             for field in fields.into_iter().take(60) {
                 let escaped = field.replace('~', "~0").replace('/', "~1");
                 add(field, format!("/body/{escaped}"), true);
+            }
+        }
+        for wanted in op["confirm_with"].as_array_mut().into_iter().flatten() {
+            let flag = wanted.as_str().unwrap_or("");
+            // An update keeps the parameter names of the first generation.
+            if !flags.values().any(|key| key == flag) {
+                *wanted = flags
+                    .get(flag)
+                    .cloned()
+                    .with_context(|| format!("no option is called --{flag}"))?;
             }
         }
         op["flags"] = Value::Object(flags);
@@ -1129,14 +1188,19 @@ impl Build<'_> {
                 let staged = self.pack(stage.path(), &catalog, script.clone(), result)?;
                 artifact = Some((BuildMode::Pack, staged));
             }
+            let mut private = None;
             if self.output.exists() {
                 let saved = backup.dir(self.output, self.name)?.join("project");
                 fs::rename(self.output, &saved)
                     .context("cannot move the previous project to the backup")?;
+                private = fs::metadata(&saved).ok().map(|m| m.permissions());
                 backup.project = Some((self.output.to_path_buf(), saved));
             }
 
             emit::publish(self.output, self.name, &catalog, script, &report)?;
+            if let Some(mode) = private {
+                let _ = fs::set_permissions(self.output, mode);
+            }
             if let Some((_, old)) = &backup.project {
                 let kept = update::carry_over(old, self.output)?;
 
@@ -1282,6 +1346,7 @@ const RESERVED_FLAGS: &[&str] = &[
     "trust-base-url",
     "show-secrets",
     "unwrap",
+    "keep-session",
 ];
 
 fn runtime_dependencies(catalog: &Value) -> Vec<String> {
@@ -1304,12 +1369,32 @@ fn runtime_dependencies(catalog: &Value) -> Vec<String> {
     }
 }
 
+/// One line of at most 160 characters, cut between words.
 fn summary(value: &Value) -> String {
-    value
-        .as_str()
-        .unwrap_or("")
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(160)
-        .collect()
+    let text = value.as_str().unwrap_or("");
+    let line = text
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ");
+    if line.chars().count() <= 160 {
+        return line;
+    }
+    let head: String = line.chars().take(159).collect();
+    let cut = head.rfind(' ').filter(|n| *n > 80).unwrap_or(head.len());
+    format!("{}…", head[..cut].trim_end_matches([' ', ',', ';', ':']))
+}
+
+/// Keep the complete text when the summary leaves something out.
+fn describe(entry: &mut Value, text: &Value) {
+    let text = text.as_str().unwrap_or("").trim();
+    let words = |s: &str| s.split_whitespace().map(str::to_owned).collect::<Vec<_>>();
+    if words(text) != words(entry["summary"].as_str().unwrap_or("")) {
+        let kept: String = text
+            .chars()
+            .filter(|c| !c.is_control() || *c == '\n')
+            .take(4000)
+            .collect();
+        entry["description"] = json!(kept);
+    }
 }

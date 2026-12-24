@@ -132,7 +132,6 @@ pub(super) fn mcp(source: &str) -> Result<Value> {
     };
     let mut commands = vec![];
     let mut unsupported = vec![];
-    let mut undeclared = 0;
     let mut names = BTreeSet::new();
     for tool in tools {
         let name = tool["name"].as_str().unwrap_or_default();
@@ -166,9 +165,6 @@ pub(super) fn mcp(source: &str) -> Result<Value> {
         // MCP: an absent destructiveHint means true, unless the tool is read-only.
         let hints = &tool["annotations"];
         let safe = hints["readOnlyHint"] == true || hints["destructiveHint"] == false;
-        if !safe && hints["destructiveHint"].is_null() {
-            undeclared += 1;
-        }
         let mut entry = json!({
             "command": command,
             "id": name,
@@ -179,18 +175,31 @@ pub(super) fn mcp(source: &str) -> Result<Value> {
         if hints.is_object() {
             entry["annotations"] = hints.clone();
         }
+        describe(&mut entry, &tool["description"]);
         commands.push(entry);
+    }
+    // Local servers can stay open between calls.
+    if profile.transport == McpTransport::Stdio && names.insert("sessions".to_owned()) {
+        commands.push(json!({
+            "command": "sessions",
+            "id": "sessions",
+            "builtin": "sessions",
+            "summary": "List servers kept open with --keep-session NAME, or close one with --stop NAME",
+            "destructive": false,
+            "annotations": {"readOnlyHint": true, "openWorldHint": false},
+            "input_schema": {
+                "type": "object",
+                "properties": {"stop": {"type": "string", "description": "Close this session and its server"}},
+                "required": [],
+                "additionalProperties": false
+            }
+        }));
     }
     let mut out = json!({"backend":"mcp","profile":profile,"commands":commands});
     if !unsupported.is_empty() {
         out["unsupported_operations"] = json!(unsupported);
     }
 
-    if undeclared > 0 {
-        notes.push(format!(
-            "{undeclared} tool(s) do not declare their effect, so they need --yes. Review them and pass --read-only NAME for the ones that only read"
-        ));
-    }
     if !notes.is_empty() {
         out["warnings"] = json!(notes);
     }
@@ -230,7 +239,6 @@ pub(super) fn app(doc: Value) -> Result<Value> {
     );
     let binary = executable(doc["binary"].as_str().context("missing app binary")?)?;
     let mut commands = vec![];
-    let mut undeclared = 0;
     for (name, spec) in doc["commands"].as_object().context("missing command map")? {
         let mut properties = json!({});
         let mut defaults = json!({});
@@ -409,7 +417,7 @@ pub(super) fn app(doc: Value) -> Result<Value> {
         }
         jsonschema::validator_for(&entry["input_schema"])
             .map_err(|e| anyhow::anyhow!("invalid parameters or rules in {command}: {e}"))?;
-        undeclared += usize::from(destructive.is_null());
+        describe(&mut entry, &spec["description"]);
         commands.push(entry);
     }
 
@@ -420,11 +428,6 @@ pub(super) fn app(doc: Value) -> Result<Value> {
             "effects maps a subcommand to true (needs --yes) or false (reads)"
         );
         out["effects"] = doc["effects"].clone();
-    }
-    if undeclared > 0 {
-        out["warnings"] = json!([format!(
-            "{undeclared} command(s) do not declare their effect. Set \"read_only\": true or \"destructive\": true|false in the manifest"
-        )]);
     }
     Ok(out)
 }
@@ -522,7 +525,7 @@ pub(super) fn cli(source: &str, fixed: &[String], saved_help: Option<&Path>) -> 
         let args: Vec<&str> = fixed.iter().map(String::as_str).chain(own).collect();
         let destructive = match cmd {
             "backend-help" => json!(false),
-            _ if GUARDED.contains(&cmd) => json!(true),
+            _ if cmd.split('-').any(|part| GUARDED.contains(&part)) => json!(true),
             _ => Value::Null,
         };
         commands.push(json!({"command":cmd,"summary":description,"argv":args,"passthrough":true,"destructive":destructive,"backend_command":if taken { json!(given) } else { Value::Null },"guard":GUARDED,"timeout_ms":30000,"input_schema":{"type":"object","properties":{},"additionalProperties":false}}));

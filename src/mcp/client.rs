@@ -9,6 +9,8 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use ureq::Agent;
 
+/// Error type of every call, for the generated clients.
+pub use crate::core::error::AppError as CallError;
 use crate::core::error::{AppError, ExitCode};
 use crate::core::security::REDACTED;
 use crate::mcp::{McpServerProfile, McpTransport};
@@ -969,7 +971,13 @@ pub fn check_tool_result_error(
 
     Err(
         AppError::operational("MCP_TOOL_ERROR", msg, "Inspect tool arguments and retry.")
-            .with_details(json!({ "tool": tool, "is_error": true })),
+            .with_details({
+                let mut details = json!({ "tool": tool, "is_error": true });
+                if let Some(answer) = result.get("structuredContent").filter(|v| !v.is_null()) {
+                    details["answer"] = answer.clone();
+                }
+                details
+            }),
     )
 }
 
