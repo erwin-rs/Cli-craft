@@ -3,11 +3,13 @@
   "binary": "python3",
   "commands": {
     "page title": {
+      "read_only": true,
       "summary": "Read the title of an HTML page",
       "argv": ["title"],
       "params": {"url": {"type": "string", "required": true, "pattern": "^https?://"}}
     },
     "page headings": {
+      "read_only": true,
       "summary": "List headings in document order",
       "argv": ["headings"],
       "params": {"url": {"type": "string", "required": true, "pattern": "^https?://"}}

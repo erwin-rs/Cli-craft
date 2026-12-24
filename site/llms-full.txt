@@ -285,7 +285,7 @@ notes count-words --text "hello there" --unwrap
 ## Other sources
 
 - **GitHub**: `cli-craft generate https://github.com/owner/repo --name NAME --install` downloads the repository over HTTPS, without Git.
-- **Existing program**: `cli-craft generate --cli git --name git-client --install`. Use `git-client run --native -- ARGS` for the original streams.
+- **Existing program**: `cli-craft generate --cli git --name git-client --install`. Use `git-client run --native -- ARGS` for the original streams. For a program that starts through an interpreter, add its fixed arguments: `--cli python3 --cli-arg=-m --cli-arg my_tool`. If the program cannot print its help with an empty home directory, save the help and pass `--cli-help FILE`.
 - **Blender**: `cli-craft generate --app blender --install`.
 
 ## Observe before you trust the documentation

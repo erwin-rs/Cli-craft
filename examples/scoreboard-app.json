@@ -3,6 +3,7 @@
   "binary": "node",
   "commands": {
     "best": {
+      "read_only": true,
       "summary": "Find the highest score",
       "argv": [
         "best"
@@ -31,6 +32,7 @@
       }
     },
     "leaderboard": {
+      "read_only": true,
       "summary": "Rank all players",
       "argv": [
         "leaderboard"

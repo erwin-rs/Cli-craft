@@ -109,7 +109,27 @@ pub(super) fn mcp(source: &str) -> Result<Value> {
             );
         }
     }
-    let tools = mcp::client::fetch_tools_list(&profile).map_err(TypedError)?;
+
+    let mut notes = vec![];
+    let tools = match mcp::client::fetch_tools_list(&profile) {
+        // Many servers list their tools to anybody and only protect the calls.
+        Err(e) if e.code == "MISSING_ENV_VAR" => {
+            let mut open = profile.clone();
+            open.header_env.clear();
+            let tools = mcp::client::fetch_tools_list(&open).map_err(|_| TypedError(e.clone()))?;
+            notes.push(format!(
+                "tools were listed without a credential. Calls need {}",
+                profile
+                    .header_env
+                    .values()
+                    .cloned()
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+            tools
+        }
+        other => other.map_err(TypedError)?,
+    };
     let mut commands = vec![];
     let mut unsupported = vec![];
     let mut undeclared = 0;
@@ -165,10 +185,14 @@ pub(super) fn mcp(source: &str) -> Result<Value> {
     if !unsupported.is_empty() {
         out["unsupported_operations"] = json!(unsupported);
     }
+
     if undeclared > 0 {
-        out["warnings"] = json!([format!(
+        notes.push(format!(
             "{undeclared} tool(s) do not declare their effect, so they need --yes. Review them and pass --read-only NAME for the ones that only read"
-        )]);
+        ));
+    }
+    if !notes.is_empty() {
+        out["warnings"] = json!(notes);
     }
     Ok(out)
 }
@@ -414,11 +438,13 @@ const GUARDED: &[&str] = &[
     "terminate",
 ];
 
-pub(super) fn cli(source: &str) -> Result<Value> {
-    let binary = executable(source)?;
+/// Run `PROGRAM --help` with an empty home directory. Returns the text and whether it used stderr.
+fn probe_help(binary: &str, fixed: &[String]) -> Result<(String, bool)> {
     let dir = tempfile::tempdir()?;
-    let mut cmd = Command::new(&binary);
-    cmd.arg("--help")
+    let mut cmd = Command::new(binary);
+
+    cmd.args(fixed)
+        .arg("--help")
         .current_dir(dir.path())
         .env("HOME", dir.path())
         .env("NO_COLOR", "1")
@@ -439,19 +465,35 @@ pub(super) fn cli(source: &str) -> Result<Value> {
     }
     ensure!(
         result.status.success(),
-        "--help probe failed in isolated HOME. Use an absolute executable with resolved dependencies or a reviewed --app manifest"
+        "--help failed with an empty home directory: {}. Save the help yourself and pass --cli-help FILE, or write an --app manifest",
+        String::from_utf8_lossy(&result.stderr)
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .chars()
+            .take(240)
+            .collect::<String>()
     );
     ensure!(
         result.stdout.len() <= 2 * 1024 * 1024 && result.stderr.len() <= 2 * 1024 * 1024,
         "incomplete help exceeds 2 MiB, supply a reviewed --app manifest"
     );
 
-    let help_on_stderr = result.stdout.iter().all(u8::is_ascii_whitespace);
-    let help = String::from_utf8_lossy(if help_on_stderr {
+    let on_stderr = result.stdout.iter().all(u8::is_ascii_whitespace);
+    let bytes = if on_stderr {
         &result.stderr
     } else {
         &result.stdout
-    });
+    };
+    Ok((String::from_utf8_lossy(bytes).into_owned(), on_stderr))
+}
+
+pub(super) fn cli(source: &str, fixed: &[String], saved_help: Option<&Path>) -> Result<Value> {
+    let binary = executable(source)?;
+    let (help, help_on_stderr) = match saved_help {
+        Some(path) => (String::from_utf8_lossy(&read(path)?).into_owned(), false),
+        None => probe_help(&binary, fixed)?,
+    };
     let basename = Path::new(&binary)
         .file_name()
         .and_then(|b| b.to_str())
@@ -459,7 +501,8 @@ pub(super) fn cli(source: &str) -> Result<Value> {
     let prefix = format!("{basename} ");
     let mut commands = vec![];
     let mut section = false;
-    let mut push = |cmd: &str, description: &str, args: Vec<&str>| {
+    let mut push = |cmd: &str, description: &str, own: Vec<&str>| {
+        let args: Vec<&str> = fixed.iter().map(String::as_str).chain(own).collect();
         let destructive = match cmd {
             "backend-help" => json!(false),
             _ if GUARDED.contains(&cmd) => json!(true),
@@ -469,7 +512,10 @@ pub(super) fn cli(source: &str) -> Result<Value> {
     };
     push("run", "Forward arguments after --", vec![]);
     push("backend-help", "Show original help", vec!["--help"]);
+
     let mut seen = BTreeSet::new();
+    // Some programs group commands under an indented title, with the names one level deeper.
+    let mut grouped = false;
     for line in help.lines() {
         let text = line.trim();
         let heading = text.trim_end_matches(':').to_ascii_lowercase();
@@ -494,6 +540,7 @@ pub(super) fn cli(source: &str) -> Result<Value> {
                 section = false;
                 continue;
             }
+            grouped = false;
             section =
                 (basename == "git" && !text.starts_with("usage:") && !text.starts_with("See "))
                     || matches!(
@@ -511,6 +558,13 @@ pub(super) fn cli(source: &str) -> Result<Value> {
                         && !matches!(
                             heading.as_str(),
                             "usage"
+                                | "name"
+                                | "description"
+                                | "version"
+                                | "about"
+                                | "author"
+                                | "authors"
+                                | "copyright"
                                 | "examples"
                                 | "example"
                                 | "options"
@@ -528,7 +582,13 @@ pub(super) fn cli(source: &str) -> Result<Value> {
                                 | "learn more"
                         ));
             continue;
-        } else if section && line.starts_with("  ") && !line.starts_with("     ") {
+        } else if section && text.ends_with(':') && text.split_whitespace().count() <= 3 {
+            grouped = true;
+            continue;
+        } else if section
+            && line.starts_with("  ")
+            && (!line.starts_with("     ") || grouped && !line.starts_with("         "))
+        {
             text
         } else {
             continue;
@@ -537,7 +597,7 @@ pub(super) fn cli(source: &str) -> Result<Value> {
             .split_once(char::is_whitespace)
             .unwrap_or((candidate, ""));
         let name = first
-            .trim_end_matches(':')
+            .trim_end_matches([':', ','])
             .split('|')
             .next()
             .unwrap_or_default();

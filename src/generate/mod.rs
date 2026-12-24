@@ -225,6 +225,13 @@ pub struct Generate {
     /// Trusted executable. Probes --help.
     #[arg(long)]
     cli: Option<String>,
+
+    /// Fixed argument placed before every command of --cli, such as -m or a script path (repeatable)
+    #[arg(long, requires = "cli", allow_hyphen_values = true, value_name = "ARG")]
+    cli_arg: Vec<String>,
+    /// Saved help text of --cli, for a program that cannot print it with an empty home directory
+    #[arg(long, requires = "cli", value_name = "FILE")]
+    cli_help: Option<PathBuf>,
     /// Refresh the engine of a generated project into a new directory. Edited engines are preserved.
     #[arg(long, requires="output", conflicts_with_all=["adapter","script"])]
     update: Option<String>,
@@ -677,7 +684,7 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             )?,
             Kind::Openapi => openapi::compile(&document(Path::new(source))?, &origin)?,
             Kind::Mcp => discover::mcp(source)?,
-            Kind::Cli => discover::cli(source)?,
+            Kind::Cli => discover::cli(source, &req.cli_arg, req.cli_help.as_deref())?,
             Kind::App if source == "blender" => discover::blender()?,
             Kind::App
                 if source.ends_with(".json")
@@ -686,7 +693,7 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             {
                 discover::app(document(Path::new(source))?)?
             }
-            Kind::App => discover::cli(source)?,
+            Kind::App => discover::cli(source, &req.cli_arg, req.cli_help.as_deref())?,
             Kind::Repo => discover::repository(source, &origin)?,
         }
     };

@@ -33,6 +33,8 @@ This version fixes defects that could return wrong data or skip a confirmation. 
 - OpenAPI: Swagger 2.0, HTTPS sources, OAuth 2 and OpenID Connect tokens, cookies, forms, multipart uploads, files, every query style, recursive types, `--base-url`.
 - Clients: flags for the fields of a JSON body, repeated flags for lists, `--params @file`, `--unwrap` for MCP, `--http-header`, `--show-secrets` into a private file, binary downloads, response field names in `schema`.
 - `--secrets-file FILE`: a client reads a declared credential from one private file when the environment does not have it.
+- `--cli-arg` and `--cli-help` wrap programs that start through an interpreter or need a login. Help with grouped commands is understood.
+- MCP servers that list their tools without a credential can be generated before you have it.
 - Manifests: a command can run its own program (`binary`), forward arguments (`passthrough`), relate parameters (`rules`) and check more file formats.
 - `generate --replace` rebuilds over an existing client with a backup. `--read-only` and `--confirm` correct effects.
 - `audit` checks the behavior of HTTP clients against a local server.

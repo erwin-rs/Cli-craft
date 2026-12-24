@@ -275,6 +275,26 @@ def help_on_stderr_is_captured(c):
     assert "first" in c.run(client, "backend-help")["stdout"]
 
 
+def grouped_help_and_fixed_arguments(c):
+    source = c.write("tool.py", """import sys
+if sys.argv[1:] == ['--help']:
+    print('NAME:\\n   tool - a tool\\n\\nDESCRIPTION:\\n   tool connects things.\\n     the rest of the text\\n\\nCOMMANDS:')
+    print('   update     Update it\\n   Access:\\n     access, forward  Access things\\n   Tunnel:\\n     tunnel  Use it')
+else:
+    print(sys.argv[1:])
+""")
+    client = c.build("wrapped", "--cli", sys.executable, "--cli-arg", source)[0]
+    names = [item["command"] for item in c.run(client, "schema")]
+    assert names == ["run", "backend-help", "update", "access", "tunnel"], names
+    assert c.run(client, "tunnel", "--", "list")["stdout"] == "['tunnel', 'list']"
+    broken = c.write("broken.py", "import sys\nsys.exit('needs a login')\n")
+    error = c.craft("generate", "--cli", sys.executable, "--cli-arg", broken, "--name", "b", "--output", "b", code=3)
+    assert "needs a login" in error["message"]
+    saved = c.write("help.txt", "Commands:\n  first   Test\n")
+    out = c.craft("generate", "--cli", sys.executable, "--cli-arg", broken, "--cli-help", saved, "--name", "b", "--output", "b")
+    assert out["command_count"] == 3
+
+
 def large_catalogs_are_paged(c):
     c.spec({f"/r{i}": {"get": op(f"read-{i}")} for i in range(130)})
     client = c.build("client", "--openapi", "api.json")[0]

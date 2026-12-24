@@ -4,6 +4,7 @@
   "timeout_ms": 180000,
   "commands": {
     "scene create": {
+      "destructive": false,
       "summary": "Save a new factory scene with camera, cube and light",
       "argv": [
         "--background",
@@ -25,6 +26,7 @@
       }
     },
     "scene inspect": {
+      "read_only": true,
       "summary": "List objects and materials in a scene",
       "argv": [
         "--background",
@@ -41,6 +43,7 @@
       }
     },
     "object add": {
+      "destructive": false,
       "summary": "Add a mesh to a scene and save a new file",
       "argv": [
         "--background",
@@ -90,6 +93,7 @@
       }
     },
     "material create": {
+      "destructive": false,
       "summary": "Assign an RGB material to a mesh and save a new file",
       "argv": [
         "--background",
@@ -139,6 +143,7 @@
       }
     },
     "render": {
+      "destructive": false,
       "summary": "Render a PNG using Cycles on CPU",
       "argv": [
         "--background",

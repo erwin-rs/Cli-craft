@@ -76,6 +76,8 @@ pub fn all_command_specs() -> Vec<Value> {
                     "openapi": { "type": "string", "description": "OpenAPI 3 or Swagger 2.0, JSON or YAML, local file or HTTPS URL" },
                     "mcp": { "type": "string", "description": "Trusted MCP profile file or registered server name" },
                     "cli": { "type": "string", "description": "Trusted executable to probe with --help" },
+                    "cli_arg": { "type": "array", "items": { "type": "string" }, "description": "Fixed arguments placed before every command of --cli" },
+                    "cli_help": { "type": "string", "description": "Saved help text of --cli" },
                     "app": { "type": "string", "description": "Local app manifest, 'blender', or trusted executable" },
                     "name": { "type": "string", "description": "Lowercase executable and package name" },
                     "output": { "type": "string", "description": "Destination project directory (default ~/cli-projects/NAME)" },
