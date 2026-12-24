@@ -10,21 +10,20 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
-Set-Location $ScriptDir
+$manifest = Join-Path $PSScriptRoot "SHA256SUMS"
 
-if (-not (Test-Path "SHA256SUMS")) {
-    throw "SHA256SUMS not found in $ScriptDir. Extract the official release archive first."
+if (-not (Test-Path -LiteralPath $manifest)) {
+    throw "SHA256SUMS not found in $PSScriptRoot. Extract the official release archive first."
 }
 
-$entries = Get-Content "SHA256SUMS" | Where-Object { $_.Trim() -ne "" }
+$entries = Get-Content -LiteralPath $manifest | Where-Object { $_.Trim() -ne "" }
 foreach ($line in $entries) {
     $parts = $line -split "\s+", 2
     if ($parts.Count -ne 2) { throw "Malformed SHA256SUMS line: $line" }
     $expected = $parts[0].Trim().ToLowerInvariant()
-    $file = $parts[1].Trim().TrimStart('*')
-    if (-not (Test-Path $file)) { throw "Missing artifact listed in SHA256SUMS: $file" }
-    $actual = (Get-FileHash -Path $file -Algorithm SHA256).Hash.ToLowerInvariant()
+    $file = Join-Path $PSScriptRoot $parts[1].Trim().TrimStart('*')
+    if (-not (Test-Path -LiteralPath $file)) { throw "Missing artifact listed in SHA256SUMS: $file" }
+    $actual = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($actual -ne $expected) {
         throw "SHA-256 mismatch for ${file}: expected $expected, got $actual"
     }
@@ -45,17 +44,19 @@ New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
 
 $bins = @("cli-craft.exe", "cli-craft-runtime.exe")
 foreach ($bin in $bins) {
-    if (-not (Test-Path $bin)) {
-        if ($bin -eq "cli-craft.exe") { throw "Missing $bin in $ScriptDir" }
-        continue
-    }
+    $source = Join-Path $PSScriptRoot $bin
+    if (-not (Test-Path -LiteralPath $source)) { throw "Missing $bin in $PSScriptRoot" }
     $dest = Join-Path $BinDir $bin
     if ((Test-Path $dest) -and (-not $Force)) {
         throw "Destination already exists: $dest. Pass -BinDir <dir> for side-by-side install or -Force to replace."
     }
-    $tmpDest = Join-Path $BinDir ".$bin.$([Guid]::NewGuid().ToString('N')).tmp"
+}
+foreach ($bin in $bins) {
+    $source = Join-Path $PSScriptRoot $bin
+    $dest = Join-Path $BinDir $bin
+    $tmpDest = Join-Path $BinDir ".$([Guid]::NewGuid().ToString('N')).$bin"
     try {
-        Copy-Item -Path $bin -Destination $tmpDest -Force
+        Copy-Item -LiteralPath $source -Destination $tmpDest -Force
         if ($bin -eq "cli-craft.exe") {
             & $tmpDest --version | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Smoke test failed for $bin" }

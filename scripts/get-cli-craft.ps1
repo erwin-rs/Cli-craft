@@ -31,16 +31,23 @@ if (-not $asset) {
     throw "No Windows x86_64 release archive found in $Repo release $tag."
 }
 
+# Older bundled installers change to their extraction directory.
+if ($BinDir) {
+    $BinDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($BinDir)
+} elseif ($Local -and -not $Temp) {
+    $BinDir = Join-Path (Get-Location).Path ".cli-craft-tools\bin"
+}
+
 $work = Join-Path $env:TEMP "cli-craft-dl-$([Guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 try {
     $zipPath = Join-Path $work $asset.name
-    Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zipPath -Headers $Headers
+    Invoke-WebRequest -UseBasicParsing -Uri $asset.browser_download_url -OutFile $zipPath -Headers $Headers
 
     $sumsAsset = $release.assets | Where-Object { $_.name -eq "SHA256SUMS" } | Select-Object -First 1
     if ($sumsAsset) {
         $sumsPath = Join-Path $work "RELEASE_SHA256SUMS"
-        Invoke-WebRequest -Uri $sumsAsset.browser_download_url -OutFile $sumsPath -Headers $Headers
+        Invoke-WebRequest -UseBasicParsing -Uri $sumsAsset.browser_download_url -OutFile $sumsPath -Headers $Headers
         $matchLine = Get-Content $sumsPath | Where-Object { $_ -like "*$($asset.name)*" } | Select-Object -First 1
         if ($matchLine) {
             $expected = ($matchLine -split "\s+")[0].Trim().ToLowerInvariant()
@@ -62,7 +69,8 @@ try {
         if ($Temp) { $params["Temp"] = $true }
         if ($AddToPath) { $params["AddToPath"] = $true }
         if ($Force) { $params["Force"] = $true }
-        & $installer.FullName @params
+        Push-Location
+        try { & $installer.FullName @params } finally { Pop-Location }
     } else {
         # Fallback for archives without bundled install.ps1
         if ([string]::IsNullOrWhiteSpace($BinDir)) {

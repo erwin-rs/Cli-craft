@@ -14,6 +14,20 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  windows-install:
+    runs-on: windows-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify PowerShell project-local installation from the public release
+        shell: powershell
+        run: |
+          $project = (Get-Location).Path
+          .\scripts\get-cli-craft.ps1 -Local
+          if ((Get-Location).Path -ne $project) { throw "Installer changed working directory" }
+          & "$project\.cli-craft-tools\bin\cli-craft.exe" env check --for pack --strict --json
+          if ($LASTEXITCODE) { throw "Local installation is incomplete" }
+
   rust:
     name: Rust (fmt, clippy, test, self-audit, standalone)
     runs-on: ubuntu-latest
@@ -147,6 +161,14 @@ jobs:
           else
             shasum -a 256 "$exe" "$rt" > SHA256SUMS
           fi
+      - name: Test the packaged installer from a separate project
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $project = (Get-Location).Path
+          .\dist\install.ps1 -Local
+          if ((Get-Location).Path -ne $project) { throw "Installer changed working directory" }
+          & "$project\.cli-craft-tools\bin\cli-craft.exe" env check --for pack --strict --json
       - uses: actions/upload-artifact@v4
         with:
           name: cli-craft-${{ runner.os }}-${{ runner.arch }}
