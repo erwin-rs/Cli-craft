@@ -878,6 +878,26 @@ fn similar(ops: &[Value], name: &str) -> Vec<String> {
 }
 
 
+/// Possible subcommands in forwarded text. The word after an option may be its value or the
+/// command itself, as in `-s info object delete`, so both readings are returned.
+fn readings(rest: &[String]) -> Vec<Vec<&str>> {
+    let mut all: Vec<Vec<&str>> = vec![vec![]];
+    let mut after_option = false;
+    for arg in rest.iter().take(24) {
+        if arg.starts_with('-') {
+            after_option = arg != "--" && !arg.contains('=');
+            continue;
+        }
+        let without = (after_option && all.len() < 16).then(|| all.clone());
+        for words in &mut all {
+            words.push(arg);
+        }
+        all.extend(without.into_iter().flatten());
+        after_option = false;
+    }
+    all
+}
+
 /// Effect of a command: true asks for --yes, false was reviewed as a read, None is unknown.
 ///
 /// Passthrough commands forward free text, so look at the subcommand that the backend will
@@ -888,70 +908,84 @@ fn effect(data: &Value, op: &Value, rest: &[String]) -> Option<bool> {
         return declared;
     }
     let forwarder = matches!(string(&op["command"]), "run" | "backend-help");
-    let mut path: Vec<&str> = vec![];
-    if !forwarder {
+    let own: Vec<&str> = if forwarder {
+        vec![]
+    } else {
         let original = op["backend_command"].as_str();
-        path.extend(
-            original
-                .unwrap_or(string(&op["command"]))
-                .split_whitespace(),
-        );
-    }
-    path.extend(
-        rest.iter()
-            .filter(|a| !a.starts_with('-'))
-            .map(String::as_str),
-    );
-
+        original
+            .unwrap_or(string(&op["command"]))
+            .split_whitespace()
+            .collect()
+    };
     let reviewed = data["effects"].as_object();
     // An option can decide the effect: `-p` starts a paid session in some programs.
     let by_option = reviewed.into_iter().flatten().any(|(key, confirm)| {
         key.starts_with('-')
             && confirm == true
-            && rest
-                .iter()
-                .any(|a| a == key || a.strip_prefix(key.as_str()).is_some_and(|r| r.starts_with('=')))
+            && rest.iter().any(|a| {
+                a == key
+                    || a.strip_prefix(key.as_str())
+                        .is_some_and(|r| r.starts_with('='))
+            })
     });
     if by_option {
         return Some(true);
     }
-    // Global options may come first, as in `--context prod system prune`. Their values look
-    // like words, so the command can start a little later.
-    let shifted = forwarder && rest.first().is_some_and(|a| a.starts_with('-'));
-    for start in 0..=if shifted { 3 } else { 0 } {
-        let words = path.get(start..).unwrap_or_default();
+    // Outer None: the first word is not a command of the program.
+    let judge = |words: &[&str]| -> Option<Option<bool>> {
         for n in (1..=words.len().min(4)).rev() {
             let known = reviewed.and_then(|r| r.get(&words[..n].join(" ")));
-
             if let Some(confirm) = known.and_then(Value::as_bool) {
                 // What follows a reviewed read is a value: `lib search reset`.
-                return Some(confirm);
+                return Some(Some(confirm));
             }
         }
-    }
-
-    if !forwarder && op["annotations"]["readOnlyHint"] == true {
-        return Some(false);
-    }
-    let own = usize::from(!forwarder);
-    if guarded(op, path.get(own..).unwrap_or_default())
-        || shifted && path.iter().skip(2).take(2).any(|w| guarded(op, &[w]))
-    {
-        return Some(true);
-    }
-
-    // "*" is the reviewed answer for words that are not a command of the program.
-    if forwarder && let Some(first) = path.first() {
-        let listed = data["commands"].as_array().into_iter().flatten().any(|c| {
-            c["command"] == *first || c["backend_command"] == *first
-        });
-        let other = reviewed.and_then(|r| r.get("*")).and_then(Value::as_bool);
-        if !listed && other.is_some() {
-            return other;
+        if !forwarder && op["annotations"]["readOnlyHint"] == true {
+            return Some(Some(false));
+        }
+        if guarded(op, &words[own.len()..]) {
+            return Some(Some(true));
+        }
+        if !forwarder {
+            return Some(declared);
+        }
+        let first = *words.first()?;
+        let commands = data["commands"].as_array().into_iter().flatten();
+        let listed = commands
+            .filter(|c| c["command"] != "run" && c["command"] != "backend-help")
+            .find(|c| c["command"] == first || c["backend_command"] == first);
+        if let Some(command) = listed {
+            return Some(command["destructive"].as_bool());
+        }
+        let head = format!("{first} ");
+        reviewed
+            .into_iter()
+            .flatten()
+            .any(|(path, _)| path.starts_with(&head))
+            .then_some(None)
+    };
+    let mut verdicts = vec![];
+    for words in readings(rest) {
+        let full: Vec<&str> = own.iter().copied().chain(words).collect();
+        if !full.is_empty() {
+            verdicts.push(judge(&full));
         }
     }
+    // The most careful reading wins.
+    for verdict in [Some(Some(true)), Some(None), Some(Some(false))] {
+        if verdicts.contains(&verdict) {
+            return verdict.flatten();
+        }
+    }
+    if verdicts.is_empty() {
+        return declared;
+    }
+    // "*" is the reviewed answer for words that are not a command of the program.
+    if let Some(other) = reviewed.and_then(|r| r.get("*")).and_then(Value::as_bool) {
+        return Some(other);
+    }
     // In a reviewed client, an unrecognized command behind options is not known to be safe.
-    if shifted && reviewed.is_some() && !path.is_empty() {
+    if reviewed.is_some() && rest.first().is_some_and(|a| a.starts_with('-')) {
         return Some(true);
     }
     declared
@@ -1649,6 +1683,44 @@ mod tests {
         );
     }
 
+
+
+    #[test]
+    fn effects_survive_options_in_any_place() {
+        let guard = json!(["rm", "delete"]);
+        let data = json!({
+            "effects": {"info": false, "object delete": true, "object list": false, "search": false, "net": true, "net ls": false},
+            "commands": [
+                {"command": "run", "passthrough": true, "guard": guard},
+                {"command": "object", "passthrough": true, "guard": guard},
+                {"command": "volume", "passthrough": true, "guard": guard},
+                {"command": "net", "passthrough": true, "destructive": true, "guard": guard},
+                {"command": "rm", "passthrough": true, "destructive": true, "guard": guard}
+            ]
+        });
+        let ask = |n: usize, line: &str| {
+            let rest: Vec<String> = line.split_whitespace().map(str::to_owned).collect();
+            effect(&data, &data["commands"][n], &rest)
+        };
+        for line in [
+            "-s info object delete X", "object delete X", "--a 1 --b 2 object delete X", "-v rm x",
+            "-c default volume rm x", "--timeout 5 net attach", "-x unknown thing", "--json net", "volume --driver d rm x",
+        ] {
+            assert_eq!(ask(0, line), Some(true), "{line}");
+        }
+        for line in ["-s info object list", "info", "--json object list", "-c prod net ls", "search delete", "info --deep"] {
+            assert_eq!(ask(0, line), Some(false), "{line}");
+        }
+        for line in ["-s X object create Y", "-s info object create Y", "object create Y", "other", "--version", "", "volume ls"] {
+            assert_eq!(ask(0, line), None, "{line}");
+        }
+        assert_eq!(ask(1, "--mode fast delete X"), Some(true));
+        assert_eq!(ask(1, "--mode fast list"), None, "`fast` could be the subcommand");
+        assert_eq!(ask(1, "--mode=fast list"), Some(false));
+        assert_eq!(ask(2, "--driver d rm x"), Some(true));
+        assert_eq!(ask(3, "--format json ls"), Some(true), "`json` could be the subcommand");
+        assert_eq!(ask(3, "--format=json ls"), Some(false));
+    }
 
     #[test]
     fn receipts_keep_references_inside_text() {

@@ -294,9 +294,10 @@ else:
     broken = c.write("broken.py", "import sys\nsys.exit('needs a login')\n")
     error = c.craft("generate", "--cli", sys.executable, "--cli-arg", broken, "--name", "b", "--output", "b", code=3)
     assert "needs a login" in error["message"]
-    saved = c.write("help.txt", "Commands:\n  first   Test\n")
+    same_name = Path(sys.executable).name
+    saved = c.write("help.txt", f"Commands:\n  first   Test\n  {same_name}   Same name as the program\n")
     out = c.craft("generate", "--cli", sys.executable, "--cli-arg", broken, "--cli-help", saved, "--name", "b", "--output", "b")
-    assert out["command_count"] == 3
+    assert out["command_count"] == (4 if same_name.replace("-", "").isalnum() else 3), out
 
 
 def large_catalogs_are_paged(c):
@@ -471,7 +472,7 @@ else:
     for blocked in (["net"], ["net", "--", "x"], ["net", "--", "attach"], ["run", "--", "net", "attach"], ["run", "--", "plugin", "x"], ["backend-run"], ["run", "--", "run", "x"],
                     ["run", "--", "volume", "rm", "x"], ["run", "--", "--context", "prod", "rm"], ["net", "x"], ["run", "--", "-p", "hi"], ["run", "--", "free text"],
                     ["backend-help", "--", "--help=false", "net", "attach"], ["net", "rm", "x"],
-                    ["run", "--", "--context", "default", "system", "prune"], ["run", "--", "-D", "net", "attach"], ["run", "--", "-x", "unknown"]):
+                    ["run", "--", "--context", "default", "system", "prune"], ["run", "--", "-D", "net", "attach"], ["run", "--", "-s", "ps", "net", "attach"], ["run", "--", "-x", "unknown"]):
         assert c.run(client, *blocked, code=3)["code"] == "CONFIRMATION_REQUIRED", blocked
     assert c.run(client, "net", "ls", "rm") == ["net", "ls", "rm"], "a value after a reviewed read is not a verb"
     assert c.run(client, "run", "--", "--context", "prod", "net", "ls") == ["--context", "prod", "net", "ls"]

@@ -540,9 +540,12 @@ pub(super) fn cli(source: &str, fixed: &[String], saved_help: Option<&Path>) -> 
             section = text.contains(" Commands ");
             continue;
         }
+
         let candidate = if let Some(usage) = line
             .strip_prefix(&prefix)
             .or_else(|| line.strip_prefix(&format!("  {prefix}")))
+            // `python   Run code` lists a subcommand that shares the name of the program.
+            .filter(|usage| !usage.starts_with(' '))
         {
             usage.trim_start()
         } else if let Some((_, usage)) = line.split_once(':').filter(|(label, rest)| {
