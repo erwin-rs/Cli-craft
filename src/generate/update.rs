@@ -122,7 +122,8 @@ pub(super) fn copy_tree(
                 path.display()
             );
             fs::copy(&path, &dest)?;
-            fs::File::open(&dest)?.sync_all()?;
+            // Windows only flushes a handle that can write.
+            fs::OpenOptions::new().write(true).open(&dest)?.sync_all()?;
         }
     }
     Ok(())

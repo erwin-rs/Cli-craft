@@ -23,6 +23,7 @@ This version fixes defects that could return wrong data or skip a confirmation. 
 - The MCP daemon started a second server during a long call, and kept old credentials and registrations.
 - `--update --check` approved edited code that it never compiled, and updates from 0.4.1 changed nothing.
 - `--dry-run` stopped daemons and started servers.
+- `--update` always failed on Windows.
 - Timeouts left the processes of a script running.
 - Large adapters were accepted and could not start.
 - The Linux and macOS installer accepted archives without a checksum, and could not update.
