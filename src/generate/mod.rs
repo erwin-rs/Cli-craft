@@ -852,7 +852,7 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
 
     for path in effects.keys() {
         let first = path.split(' ').next().unwrap_or("");
-        if first.starts_with('-') || matches!(first, "*" | "help" | "version") {
+        if backend != "cli" || first.starts_with('-') || matches!(first, "*" | "help" | "version") {
             continue;
         }
         let known = commands

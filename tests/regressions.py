@@ -254,6 +254,7 @@ def manifests_mix_scripts_and_programs(c):
     manifest = c.write("mix.json", {"binary": python, "commands": {
         "hello": {"argv": ["x"], "read_only": True},
         "raw": {"binary": "git", "argv": [], "passthrough": True},
+        "run": {"binary": "git", "argv": [], "passthrough": True, "destructive": True},
         "cut": {"argv": ["x"], "params": {"start": {"type": "number"}, "end": {"type": "number"}},
                 "rules": {"dependentRequired": {"start": ["end"], "end": ["start"]}}, "read_only": True},
         "save": {"argv": ["x"], "params": {"out": {"type": "path", "required": True}},
@@ -265,6 +266,7 @@ def manifests_mix_scripts_and_programs(c):
     assert c.run(client, "raw", "--", "--version")["stdout"].startswith("git version")
     assert c.run(client, "raw", "--native", "--", "--version", raw=True).startswith("git version")
     assert c.run(client, "raw", "--", "clean", code=3)["code"] == "CONFIRMATION_REQUIRED"
+    c.run(client, "run", "--", "hello", code=3)  # the typed `hello` says nothing about `git hello`
     c.run(client, "cut", "--start", "1", code=3)
     c.run(client, "cut", "--start", "1", "--end", "2")
     assert c.run(client, "save", "--out", "new.txt")["bytes"] == 12
@@ -573,6 +575,7 @@ else:
     assert c.run(client, "run", "--", "--context", "prod", "net", "ls") == ["--context", "prod", "net", "ls"]
     assert c.run(client, "run", "--", "--version") == ["--version"]
     assert not c.run(client, "run", "--dry-run", "--", "net", "attach", "--help")["requires_confirmation"]
+    assert c.run(client, "net", "attach", "--help") == ["net", "attach", "--help"]
     assert "-- --bad" in c.run(client, "net", "--bad", code=2)["recovery_hint"]
     plan = c.run(client, "net", "--dry-run", "--", "ls", "-HAuthorization: hush", "--headers=Cookie:hush", "https://a.b/?token=hushhush", "--password", "hush", "--api-key=hush", "-H", "Authorization: hush", "a:b")
     assert "hush" not in json.dumps(plan) and plan["argv"][-1] == "a:b"

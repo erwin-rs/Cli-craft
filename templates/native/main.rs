@@ -1235,7 +1235,14 @@ fn effect(data: &Value, op: &Value, rest: &[String]) -> Option<bool> {
                 && (path.is_empty()
                     || readings.iter().any(|words| {
                         let full: Vec<&str> = own.iter().chain(words).copied().collect();
+                        // A rule of a group does not free a subcommand that needs --yes.
+                        let depth = path.split(' ').count();
+                        let stricter = (depth + 1..=full.len()).any(|n| {
+                            let deeper = full[..n].join(" ");
+                            reviewed.and_then(|r| r.get(&deeper)) == Some(&json!(true))
+                        });
                         format!("{} ", full.join(" ")).starts_with(&format!("{path} "))
+                            && (wanted || !stricter)
                     }))
         })
     };
@@ -1282,6 +1289,8 @@ fn effect(data: &Value, op: &Value, rest: &[String]) -> Option<bool> {
         let first = *words.first()?;
         let commands = data["commands"].as_array().into_iter().flatten();
         let listed = commands
+            // A typed command of a manifest only shares its name with a word of the program.
+            .filter(|c| c["passthrough"] == true)
             .filter(|c| c["command"] != "run" && c["command"] != "backend-help")
             .find(|c| c["command"] == first || c["backend_command"] == first);
         if let Some(command) = listed {
@@ -1439,7 +1448,7 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
 
     let mut named = resolve(ops, path);
     // `network ls` means `network -- ls` when the program has its own subcommands.
-    if named.is_none() && !schema && !opts.help {
+    if named.is_none() && !schema {
         // The original words: one of them may be a file name with spaces.
         let given = std::mem::take(&mut opts.words);
         for n in (1..given.len()).rev() {
@@ -1447,6 +1456,10 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
             if let Some(op) = owner.filter(|op| op["passthrough"] == true) {
                 let mut rest = given[n..].to_vec();
                 rest.append(&mut opts.rest);
+                // `memories list --help` is the help of the original program.
+                if std::mem::take(&mut opts.help) {
+                    rest.push("--help".into());
+                }
                 opts.rest = rest;
                 named = Some(op);
                 break;
@@ -2189,7 +2202,7 @@ mod tests {
     fn effects_survive_options_in_any_place() {
         let guard = json!(["rm", "delete"]);
         let data = json!({
-            "effects": {"object -f": true, "object create --plan": false, "-X": true, "info": false, "object delete": true, "object list": false, "search": false, "net": true, "net ls": false},
+            "effects": {"object -f": true, "object create --plan": false, "object --dry": false, "-X": true, "info": false, "object delete": true, "object list": false, "search": false, "net": true, "net ls": false},
             "commands": [
                 {"command": "run", "passthrough": true, "guard": guard},
                 {"command": "object", "passthrough": true, "guard": guard},
@@ -2210,13 +2223,13 @@ mod tests {
         }
         let many = "object list --a 1 --b 2 --c 3 --d 4 --e 5 --f 6 --g 7 --h 8 --i 9";
         assert_eq!(ask(0, many), Some(false));
-        for line in ["-s info object list", "info", "--json object list", "-c prod net ls", "search delete", "info --deep", "info -f a", "--fast info", "object create x --plan"] {
+        for line in ["-s info object list", "info", "--json object list", "-c prod net ls", "search delete", "info --deep", "info -f a", "--fast info", "object create x --plan", "object create x --dry"] {
             assert_eq!(ask(0, line), Some(false), "{line}");
         }
         for line in ["object delete --help", "net -h"] {
             assert_eq!(ask(0, line), Some(false), "{line}");
         }
-        for line in ["object delete X --help", "net --a --help", "object create x -d --plan"] {
+        for line in ["object delete X --help", "net --a --help", "object create x -d --plan", "object delete X --dry"] {
             assert_ne!(ask(0, line), Some(false), "{line}");
         }
         for line in ["-s X object create Y", "-s info object create Y", "object create Y", "other", "--version", "", "volume ls"] {
