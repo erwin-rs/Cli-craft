@@ -330,6 +330,10 @@ for line in sys.stdin:
         name, args = m["params"]["name"], m["params"]["arguments"]
         calls += 1
         time.sleep(args.get("s", 0))
+        if name == "add_note":
+            import subprocess
+            subprocess.Popen([sys.executable, "-c", "import time; time.sleep(1.5); open('job-done', 'w')"],
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         if name == "find_author":
             out["error"] = {"code": -32000, "message": "author 'borges' does not exist"}
         else:
@@ -353,6 +357,9 @@ def mcp_tools_ask_before_writing(c):
     assert schema["destructive"] is True and schema["annotations"]["requires_confirmation"]
     assert c.run(client, "wipe-database", code=3)["code"] == "CONFIRMATION_REQUIRED"
     c.run(client, "add-note", code=3)
+    c.run(client, "add-note", "--yes")
+    time.sleep(2.5)
+    assert (c.root / "job-done").exists(), "closing the session killed a background job"
     assert c.run(client, "wipe-database", "--yes", "--unwrap")["tool"] == "wipe_database"
     c.run(client, "tree", "--n", '{"c":{"c":{}}}')
     c.run(client, "tree", "--n", '{"c":{"c":3}}', code=3)

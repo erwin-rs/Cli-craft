@@ -32,15 +32,12 @@ pub(super) fn files(
         }
         "mcp" => {
             features = r#"["network", "protocol"]"#;
-            main.push_str("\npub mod core {\n    pub mod error;\n    pub mod tree;\n    pub mod security {\n        pub const REDACTED: &str = \"[REDACTED]\";\n    }\n}\npub mod mcp;\n");
+            main.push_str("\npub mod core {\n    pub mod error;\n    pub mod security {\n        pub const REDACTED: &str = \"[REDACTED]\";\n    }\n}\npub mod mcp;\n");
             add(
                 "src/core/error.rs",
                 adapt_embedded_error(strip_tests(include_str!("../core/error.rs")), name),
             );
-            add(
-                "src/core/tree.rs",
-                include_str!("../core/tree.rs").to_owned(),
-            );
+
             add(
                 "src/mcp/client.rs",
                 capture_source(&adapt_embedded_mcp_client(

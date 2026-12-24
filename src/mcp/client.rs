@@ -386,7 +386,10 @@ impl StdioMcpSession {
                 Ok(None) => thread::sleep(Duration::from_millis(10)),
             }
         }
-        crate::core::tree::kill_tree(&mut self.child);
+
+        // Only the server itself. It may have started jobs that must outlive this session.
+        let _ = self.child.kill();
+        let _ = self.child.wait();
     }
 }
 

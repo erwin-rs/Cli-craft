@@ -9,7 +9,6 @@ const ENGINE: &[&str] = &[
     "src/backend.rs",
     "src/secrets.rs",
     "src/core/error.rs",
-    "src/core/tree.rs",
     "src/mcp/client.rs",
     "src/mcp/mod.rs",
 ];
