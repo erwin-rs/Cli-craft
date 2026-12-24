@@ -124,10 +124,20 @@ pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
-/// Return `$XDG_RUNTIME_DIR/cli-craft/mcp`.
+/// Return `$XDG_RUNTIME_DIR/cli-craft/mcp`, or a short private directory in `/tmp`.
+///
+/// A socket path has about 100 usable characters, and the temporary directory of macOS
+/// already takes half of them.
 #[must_use]
 pub fn runtime_mcp_dir(paths: &XdgPaths) -> PathBuf {
-    paths.runtime_dir.join(DAEMON_SUBDIR)
+    let dir = paths.runtime_dir.join(DAEMON_SUBDIR);
+    let longest_name = "/s-0123456789abcdef.sock".len();
+    if cfg!(unix) && dir.as_os_str().len() + longest_name > UNIX_SUN_PATH_SAFE_MAX {
+        let user = crate::core::storage::current_uid_suffix();
+        let owner = short_hash(&dir.to_string_lossy());
+        return PathBuf::from("/tmp").join(format!("cli-craft-{user}-{}", &owner[..8]));
+    }
+    dir
 }
 
 /// Variables that change what a server can reach. Session noise would restart servers for nothing.
@@ -1303,6 +1313,31 @@ mod tests {
         assert!(!constant_time_eq(b"abcdef0123", b"abcdef0124"));
         assert!(!constant_time_eq(b"short", b"longer"));
         assert!(constant_time_eq(b"", b""));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn socket_paths_fit_in_long_runtime_directories() {
+        let long = PathBuf::from(format!("/var/folders/{}/T/run/cli-craft", "x".repeat(70)));
+        let paths = XdgPaths {
+            config_dir: long.clone(),
+            data_dir: long.clone(),
+            state_dir: long.clone(),
+            cache_dir: long.clone(),
+            runtime_dir: long,
+        };
+        for instance in [
+            "a+0123456789ab",
+            &format!("{}+0123456789ab", "n".repeat(60)),
+        ] {
+            let sock = socket_path_for(&paths, instance);
+            assert!(
+                sock.as_os_str().len() <= UNIX_SUN_PATH_SAFE_MAX,
+                "{}",
+                sock.display()
+            );
+            assert!(sock.starts_with("/tmp"));
+        }
     }
 
     #[test]
