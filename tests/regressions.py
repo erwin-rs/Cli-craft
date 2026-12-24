@@ -40,7 +40,7 @@ class Backend(BaseHTTPRequestHandler):
 
     def handle_any(self):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
-        self.seen.append({"method": self.command, "path": self.path, "headers": dict(self.headers), "body": body})
+        self.seen.append({"method": self.command, "path": self.path, "headers": {k.lower(): v for k, v in self.headers.items()}, "body": body})
         route = self.path.split("?")[0]
         fixed = {
             "/v1/files": {"files": [{"id": 1}], "nextPageToken": "PAGE2"},
@@ -226,6 +226,53 @@ def bodies_and_parameter_styles(c):
     assert c.run(client, "image")["binary"]
     c.run(client, "image", "--result-file", "out.png")
     assert (c.root / "out.png").read_bytes() == b"\x89PNG\r\n\x1a\n\xff\xfe"
+
+
+def credentials_from_a_private_file(c):
+    store = c.write("private/secrets.env", f'OTHER=x\nexport STORED_KEY="{SECRET}"\n')
+    c.spec({"/files": {"get": op("list-files")}}, components={"securitySchemes": {
+        "k": {"type": "apiKey", "in": "header", "name": "X-Api-Key"}}}, security=[{"k": []}])
+    client = c.build("client", "--openapi", "api.json", "--credential-env", "k=STORED_KEY", "--secrets-file", store)[0]
+    assert json.loads((c.root / "projects/client/commands.json").read_text())["secrets_file"] == "~/private/secrets.env"
+    if not WINDOWS:
+        store.chmod(0o644)
+        assert "chmod 600" in c.run(client, "files", "list", code=4)["message"]
+    store.chmod(0o600)
+    c.run(client, "files", "list")
+    mine = [r for r in Backend.seen if r["path"] == "/v1/files" and r["headers"].get("x-api-key") == SECRET]
+    assert mine and c.run(client, "files", "list", "--dry-run")["auth"]["ready"]
+    # Only names declared by the contract may be read from the file.
+    c.run(client, "files", "list", "--auth-env", "OTHER", code=4)
+
+
+def manifests_mix_scripts_and_programs(c):
+    python = "python" if WINDOWS else "python3"
+    manifest = c.write("mix.json", {"binary": python, "commands": {
+        "hello": {"argv": ["x"], "read_only": True},
+        "raw": {"binary": "git", "argv": [], "passthrough": True},
+        "cut": {"argv": ["x"], "params": {"start": {"type": "number"}, "end": {"type": "number"}},
+                "rules": {"dependentRequired": {"start": ["end"], "end": ["start"]}}, "read_only": True},
+        "save": {"argv": ["x"], "params": {"out": {"type": "path", "required": True}},
+                 "verify_output": {"param": "out", "expected_magic": "text:{\"format\":"}}}})
+    script = c.write("mix.py", "import sys,json\np=json.loads(sys.argv[2])\n"
+                               "if 'out' in p: open(p['out'],'w').write('{\"format\":1}')\nprint(json.dumps({'ran': sys.argv[1]}))\n")
+    client = c.build("mix", "--app", manifest, "--script", script)[0]
+    assert c.run(client, "hello") == {"ran": "hello"}
+    assert c.run(client, "raw", "--", "--version")["stdout"].startswith("git version")
+    assert c.run(client, "raw", "--native", "--", "--version", raw=True).startswith("git version")
+    assert c.run(client, "raw", "--", "clean", code=3)["code"] == "CONFIRMATION_REQUIRED"
+    c.run(client, "cut", "--start", "1", code=3)
+    c.run(client, "cut", "--start", "1", "--end", "2")
+    assert c.run(client, "save", "--out", "new.txt")["bytes"] == 12
+
+
+def help_on_stderr_is_captured(c):
+    if WINDOWS:
+        return
+    program = c.write("tool", "#!/bin/sh\necho 'Commands:' >&2\necho '  first   Test' >&2\n")
+    program.chmod(0o755)
+    client = c.build("wrapped", "--cli", program)[0]
+    assert "first" in c.run(client, "backend-help")["stdout"]
 
 
 def large_catalogs_are_paged(c):

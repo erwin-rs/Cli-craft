@@ -20,7 +20,7 @@ fn main() {
 
     let adapted = body
         .replacen("#![forbid(unsafe_code)]\n", "", 1)
-        .replacen("mod backend;\n", "", 1)
+        .replacen("mod backend;\nmod secrets;\n", "use cli_craft::core::secrets;\n", 1)
         .replacen(
             "const NAME: &str = env!(\"CARGO_PKG_NAME\");",
             "const NAME: RuntimeName = RuntimeName;",
@@ -49,6 +49,11 @@ fn main() {
     assert!(
         adapted.contains("\"version\": bundle().version.as_str(),"),
         "build.rs failed to adapt the version in templates/native/main.rs"
+    );
+
+    assert!(
+        adapted.contains("use cli_craft::core::secrets;"),
+        "build.rs failed to adapt the modules of templates/native/main.rs"
     );
     assert!(
         adapted.contains("fn run_packed_cli() {"),

@@ -41,6 +41,7 @@ The source is a file or an HTTPS URL, in JSON or YAML. OpenAPI 3.0, 3.1 and Swag
 Useful options:
 
 - `--credential-env SCHEME=VARIABLE` maps a credential to an environment variable name. If the description declares no scheme, use `bearer=VARIABLE`, `basic=VARIABLE`, `header:NAME=VARIABLE` or `query:NAME=VARIABLE`.
+- `--secrets-file FILE` names one private `NAME=value` file (mode 600). A client reads a mapped credential from it when the environment does not have the variable. Also works with `--mcp`.
 - `--base-url URL` sets the API root when the description has none, or a relative one.
 - `--read-only NAME` marks a reviewed command, tool or `"POST /search"` as a read.
 - `--confirm NAME` asks for `--yes` on something that spends, sends or publishes.
@@ -78,6 +79,17 @@ cli-craft generate --app examples/page-app.json --script examples/page-adapter.p
 | `.js` | `node` | `process.argv[1]` | JSON text in `process.argv[2]` |
 
 A PowerShell adapter starts with `param([string]$Command, [string]$Json)`. It stops at the first error, so it never goes on with missing input. Text is UTF-8 on every system.
+
+A manifest command accepts these keys besides `argv`, `params` and `summary`:
+
+| Key | Use |
+|---|---|
+| `read_only`, `destructive` | Declare the effect |
+| `binary` | Run this program directly, in a manifest whose other commands use the script |
+| `passthrough` | Forward what follows `--`. Adds `--native` for direct streams |
+| `rules` | JSON Schema relations between parameters, such as `{"dependentRequired": {"start": ["end"]}}` |
+| `verify_output` | Check the created file: `{"param": "out", "expected_magic": "mp4"}`. `text:` plus the first characters checks a text format |
+| `timeout_ms` | Default deadline |
 
 Print JSON to standard output. Exit with 2 (usage), 3 (validation), 4 (credentials), 5 (temporary) or 6 (not found) to report the kind of failure. A timeout also stops the processes that the script started.
 

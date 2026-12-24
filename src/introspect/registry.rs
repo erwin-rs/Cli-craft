@@ -64,6 +64,7 @@ pub fn all_command_specs() -> Vec<Value> {
                 "properties": {
                     "update":{"type":"string","description":"Refresh a trusted project into a new output directory for review"},
                     "base_url":{"type":"string","description":"API root for a description without a usable server"},
+                    "secrets_file":{"type":"string","description":"Private NAME=value file used when a mapped variable is not in the environment"},
                     "read_only":{"type":"array","items":{"type":"string"},"description":"Reviewed commands, tools or METHOD /path that only read"},
                     "confirm":{"type":"array","items":{"type":"string"},"description":"Commands, tools or METHOD /path that must ask for --yes"},
                     "replace":{"type":"boolean","default":false,"description":"Rebuild over an existing project and Cli-craft executable, with a backup"},

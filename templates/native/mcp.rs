@@ -3,6 +3,8 @@ use super::*;
 pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> Result<Value> {
     let profile: crate::mcp::McpServerProfile = serde_json::from_value(data["profile"].clone())
         .map_err(|_| failure_code("INVALID_MCP_PROFILE", "invalid server profile"))?;
+
+    crate::mcp::client::use_secret_lookup(crate::secrets::lookup);
     let result = crate::mcp::client::call_tool_with_timeout(
         &profile,
         string(&op["id"]),
@@ -30,7 +32,7 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
     let secrets: Vec<String> = profile
         .header_env
         .values()
-        .filter_map(|key| env::var(key).ok())
+        .filter_map(|key| crate::secrets::lookup(key))
         .filter(|secret| !secret.is_empty())
         .collect();
     let mut result = match result.get("structuredContent").filter(|v| !v.is_null()) {

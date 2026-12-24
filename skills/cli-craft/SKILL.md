@@ -29,6 +29,8 @@ Work only on targets that the user is allowed to use. Deliver an installed progr
 | Existing program | `cli-craft generate --cli PROGRAM --name NAME --install` |
 | Research folder or repository | `cli-craft generate PATH_OR_URL --name NAME --install` |
 
+Add `--secrets-file FILE` when the user keeps credentials in one private file, so the client works without exported variables. For a local program that needs both typed commands and free arguments, use a manifest with a `passthrough` command instead of editing Rust.
+
 Then read `gap_details` and `warnings` in the result. They are part of the answer.
 
 ## 4. Review the effects

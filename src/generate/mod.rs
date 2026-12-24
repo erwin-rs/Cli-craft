@@ -237,6 +237,10 @@ pub struct Generate {
     /// Exempt one reviewed read-only OpenAPI POST path from confirmation
     #[arg(long, value_name = "PATH")]
     read_only_post: Vec<String>,
+
+    /// Private NAME=value file (mode 600) used when a mapped variable is not in the environment
+    #[arg(long, value_name = "FILE")]
+    secrets_file: Option<String>,
     /// Mark a reviewed command, tool or "METHOD /path" as read-only, so it needs no --yes (repeatable)
     #[arg(long, value_name = "NAME")]
     read_only: Vec<String>,
@@ -517,6 +521,7 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             req.credential_env.is_empty()
                 && req.read_only_post.is_empty()
                 && req.base_url.is_none()
+                && req.secrets_file.is_none()
                 && req.evidence.is_none(),
             "update preserves the original contract. Use a fresh source for contract changes"
         );
@@ -625,6 +630,18 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
                 .push(json!({"op":"install","path":bin}));
         }
         return Ok(result);
+    }
+
+    if let Some(file) = &req.secrets_file {
+        ensure!(
+            crate::core::secrets::expand(file).is_file(),
+            "secrets file not found: {file}"
+        );
+        if kind == Kind::Mcp {
+            let names = discover::header_variables(source)?;
+            crate::core::secrets::configure(file, names);
+            crate::mcp::client::use_secret_lookup(crate::core::secrets::lookup);
+        }
     }
     let origin = openapi::Origin {
         base_url: req.base_url.as_deref(),
@@ -751,6 +768,20 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             "unknown authentication scheme or header '{key}'. If the API declares none, use bearer=ENV, basic=ENV or header:NAME=ENV"
         );
     }
+
+    if let Some(file) = &req.secrets_file {
+        ensure!(
+            matches!(catalog["backend"].as_str(), Some("openapi" | "mcp")),
+            "--secrets-file applies to HTTP and MCP clients"
+        );
+        // Store a path relative to the home directory, so the contract names no user.
+        let full = fs::canonicalize(crate::core::secrets::expand(file))?;
+        let home = crate::core::storage::user_home_dir().and_then(|h| h.canonicalize().ok());
+        catalog["secrets_file"] = match home.as_deref().and_then(|h| full.strip_prefix(h).ok()) {
+            Some(rest) => json!(format!("~/{}", rest.to_string_lossy().replace('\\', "/"))),
+            None => json!(full),
+        };
+    }
     catalog["generator_version"] = json!(env!("CARGO_PKG_VERSION"));
     let script = if let Some(path) = &req.script {
         ensure!(
@@ -779,8 +810,9 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         catalog["evidence_sha256"] = json!(format!("{:x}", Sha256::digest(read(file)?)));
     }
     catalog["name"] = json!(name);
+
     ensure!(
-        catalog["binary"] != name && catalog["profile"]["command"] != name,
+        kind == Kind::Update || catalog["binary"] != name && catalog["profile"]["command"] != name,
         "choose a different name from the backend"
     );
     let commands = catalog["commands"]

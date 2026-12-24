@@ -7,6 +7,7 @@ use sha2::{Digest, Sha256};
 const ENGINE: &[&str] = &[
     "src/main.rs",
     "src/backend.rs",
+    "src/secrets.rs",
     "src/core/error.rs",
     "src/core/tree.rs",
     "src/mcp/client.rs",
@@ -272,7 +273,7 @@ mod tests {
         }
         assert!(customized(dir.path(), &recorded, "demo").is_empty());
         // Without a record, an engine that no release wrote counts as edited.
-        assert_eq!(customized(dir.path(), &doc, "demo").len(), 2);
+        assert_eq!(customized(dir.path(), &doc, "demo").len(), 3);
         fs::write(dir.path().join("src/main.rs"), "fn main() {}").unwrap();
         assert_eq!(customized(dir.path(), &recorded, "demo"), ["src/main.rs"]);
     }

@@ -32,9 +32,8 @@ fn is_loopback(url: &str) -> bool {
 }
 
 fn read_secret(var: &str) -> Option<String> {
-    env::var(var)
-        .ok()
-        .filter(|s| !s.is_empty() && !s.chars().any(char::is_control))
+
+    crate::secrets::lookup(var).filter(|s| !s.chars().any(char::is_control))
 }
 
 /// Each outer entry of `security` is an alternative. Every scheme in a group is needed.
@@ -100,7 +99,12 @@ fn credentials(op: &Value, opts: &Options) -> Result<Vec<(Value, String)>> {
     } else {
         format!("Set {} in the environment, or pass --auth-env NAME.", names.join(" or "))
     };
-    Err(auth_err("MISSING_AUTH_ENV", "required credentials unavailable")
+        let cause = crate::secrets::problem()
+        .map_or("required credentials unavailable".to_owned(), |p| {
+            format!("required credentials unavailable: {p}")
+        });
+    Err(
+        auth_err("MISSING_AUTH_ENV", &cause)
         .with_hint(&hint)
         .with_details(json!({"env": names})))
 }

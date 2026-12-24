@@ -77,6 +77,11 @@ pub(super) fn files(
             r#"default = ["network", "protocol"]"#,
             &format!("default = {features}"),
         );
+
+    add(
+        "src/secrets.rs",
+        strip_tests(include_str!("../core/secrets.rs")).replace("//! ", "// "),
+    );
     add("coverage.json", serde_json::to_string_pretty(report)?);
     add("Cargo.toml", manifest);
     add(

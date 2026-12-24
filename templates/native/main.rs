@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod backend;
+mod secrets;
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, env, io::Read};
 
@@ -651,7 +652,7 @@ fn descriptor(op: &Value, data: &Value) -> Value {
         "destructive": op["destructive"],
         "passthrough": op["passthrough"] == true,
     });
-    out["native_supported"] = json!(data["backend"] == "cli" && op["passthrough"] == true);
+    out["native_supported"] = json!(native_allowed(&data["backend"], op));
     out["capture_bytes"] = json!(capture_bytes());
     out["deadline_ms"] = json!(op["timeout_ms"].as_u64().unwrap_or(30000));
     if data["backend"] == "openapi" {
@@ -665,6 +666,13 @@ fn descriptor(op: &Value, data: &Value) -> Value {
         }
     }
     out
+}
+
+
+/// Direct streams only make sense when the backend is a program and takes free arguments.
+fn native_allowed(backend: &Value, op: &Value) -> bool {
+    op["passthrough"] == true
+        && (backend == "cli" || backend == "app" || op["binary"].is_string())
 }
 
 fn print_help(data: &Value, list: &[&Value], path: &str) {
@@ -873,8 +881,8 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         return Err(invalid("--unwrap only applies to MCP results"));
     }
     if opts.native
-        && (data["backend"] != "cli"
-            || op["passthrough"] != true
+
+        && (!native_allowed(&data["backend"], op)
             || opts.stdin
             || opts.deadline.is_some()
             || opts.bytes.is_some()
@@ -888,6 +896,18 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         return Err(invalid(
             "--native requires a passthrough command without capture, deadline or output filters",
         ));
+    }
+
+    if let Some(file) = data["secrets_file"].as_str() {
+        let declared = op["security"].as_array().into_iter().flatten();
+        let mut names: Vec<String> = declared
+            .filter_map(Value::as_array)
+            .flatten()
+            .filter_map(|s| s["env"].as_str().map(str::to_owned))
+            .collect();
+        let headers = data["profile"]["header_env"].as_object();
+        names.extend(headers.into_iter().flatten().map(|(_, v)| text(v)));
+        secrets::configure(file, names);
     }
     let params = input(op, opts)?;
     let confirm = op["destructive"] == true || guarded(op, &opts.rest);

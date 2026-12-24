@@ -27,8 +27,18 @@ fn check_file(path: &str, kind: &str) -> Result<u64> {
         "gif" => head.starts_with(b"GIF8"),
         "svg" => String::from_utf8_lossy(&head).contains("<svg"),
         "webp" => head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WEBP"),
+
         "blend" => head.starts_with(b"BLENDER"),
-        _ => false,
+        "mp4" | "mov" | "m4a" => head.get(4..8) == Some(b"ftyp"),
+        "webm" | "mkv" => head.starts_with(b"\x1a\x45\xdf\xa3"),
+        "wav" => head.starts_with(b"RIFF") && head.get(8..12) == Some(b"WAVE"),
+        "mp3" => head.starts_with(b"ID3") || head.starts_with(b"\xff\xfb"),
+        "ogg" => head.starts_with(b"OggS"),
+        "flac" => head.starts_with(b"fLaC"),
+        "gz" => head.starts_with(b"\x1f\x8b"),
+        "json" => head.iter().find(|b| !b.is_ascii_whitespace()).is_some_and(|b| b"{[".contains(b)),
+        // Text after "text:" is the exact start of the file.
+        _ => kind.strip_prefix("text:").is_some_and(|start| head.starts_with(start.as_bytes())),
     };
     if !valid {
         return Err(failure_code(
@@ -196,6 +206,15 @@ fn expanded(op: &Value, params: &Value, opts: &Options) -> Result<Vec<String>> {
     Ok(args)
 }
 
+
+/// A manifest may mix script commands with commands that run a program directly.
+fn effective<'a>(data: &'a Value, op: &'a Value) -> (&'a str, &'a str) {
+    match op["binary"].as_str() {
+        Some(own) => (own, "app"),
+        None => (string(&data["binary"]), string(&data["backend"])),
+    }
+}
+
 fn configure_command(
     binary: &str,
     data: &Value,
@@ -204,8 +223,9 @@ fn configure_command(
     opts: &Options,
     file: Option<&AdapterFile>,
 ) -> Result<Command> {
+
     let mut cmd = Command::new(binary);
-    match string(&data["backend"]) {
+    match effective(data, op).1 {
         "script" => {
             adapter_command(&mut cmd, binary, string(&op["command"]), file);
             cmd.args(&opts.rest);
@@ -237,8 +257,9 @@ fn configure_command(
 
 pub(super) fn plan(data: &Value, op: &Value, params: &Value, opts: &Options) -> Result<Value> {
     check_paths(op, params)?;
-    let binary = string(&data["binary"]);
-    if matches!(string(&data["backend"]), "script" | "blender") {
+
+    let (binary, backend) = effective(data, op);
+    if matches!(backend, "script" | "blender") {
         return Ok(json!({"binary": binary}));
     }
     let mut argv = vec![binary.to_owned()];
@@ -329,7 +350,8 @@ fn check_paths(op: &Value, params: &Value) -> Result<()> {
 }
 
 pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> Result<Value> {
-    let primary_binary = string(&data["binary"]);
+
+    let (primary_binary, backend) = effective(data, op);
     check_paths(op, params)?;
     let verify = &op["verify_output"];
     let output = string(&params[string(&verify["param"])]);
@@ -349,7 +371,7 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
             std::process::exit(status.code().unwrap_or(1));
         }
     }
-    let script = data["backend"] == "script";
+    let script = backend == "script";
     let file = if script {
         AdapterFile::create(primary_binary)?
     } else {
@@ -386,6 +408,10 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
             });
         let _ = tx.send(result);
     });
+
+    // Some programs print their help to stderr. The generator marks that command.
+    let from_stderr = op["output"] == "stderr";
+    let stderr_limit = if from_stderr { crate::capture_bytes() } else { MAX_STDERR_BYTES as usize };
     let (err_tx, err_rx) = std::sync::mpsc::channel();
     thread::spawn(move || {
         let mut bytes = Vec::new();
@@ -396,7 +422,7 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
                     break;
                 }
                 bytes.extend_from_slice(&buf[..n]);
-                bytes.drain(..bytes.len().saturating_sub(MAX_STDERR_BYTES as usize));
+                bytes.drain(..bytes.len().saturating_sub(stderr_limit));
             }
         }
         let _ = err_tx.send(bytes);
@@ -456,8 +482,16 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
             ),
         );
     }
+
+    let bytes = if bytes.iter().all(u8::is_ascii_whitespace) && from_stderr {
+        err_rx
+            .recv_timeout(Duration::from_secs(2))
+            .unwrap_or_default()
+    } else {
+        bytes
+    };
     let s = String::from_utf8(bytes).map_err(|_| failure("expected UTF-8 output"))?;
-    let mut result = if data["backend"] == "blender" {
+    let mut result = if backend == "blender" {
         let line = s
             .lines()
             .find_map(|l| l.strip_prefix("CRAFT_RESULT "))

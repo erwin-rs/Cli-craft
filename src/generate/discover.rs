@@ -17,9 +17,9 @@ fn executable(s: &str) -> Result<String> {
     Ok(s.to_string())
 }
 
-pub(super) fn mcp(source: &str) -> Result<Value> {
+fn profile(source: &str) -> Result<McpServerProfile> {
     let path = Path::new(source);
-    let mut profile = if path.is_file() {
+    let profile = if path.is_file() {
         let mut doc = document(path)?;
         if let Some(servers) = doc.get("mcpServers") {
             let servers = servers.as_object().context("expected mcpServers object")?;
@@ -55,6 +55,15 @@ pub(super) fn mcp(source: &str) -> Result<Value> {
         mcp::load_server_profile(&XdgPaths::resolve(), source)
             .map_err(|_| anyhow::anyhow!("MCP profile not registered"))?
     };
+    Ok(profile)
+}
+
+pub(super) fn header_variables(source: &str) -> Result<Vec<String>> {
+    Ok(profile(source)?.header_env.into_values().collect())
+}
+
+pub(super) fn mcp(source: &str) -> Result<Value> {
+    let mut profile = profile(source)?;
     for (k, v) in &profile.header_env {
         ensure!(
             k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
@@ -252,7 +261,10 @@ pub(super) fn app(doc: Value) -> Result<Value> {
             }
         }
         let argv = spec["argv"].as_array().context("missing argv")?;
-        ensure!(!argv.is_empty(), "empty argv");
+        ensure!(
+            !argv.is_empty() || spec["passthrough"] == true,
+            "empty argv"
+        );
         for part in argv {
             let template = part.as_str().context("argv entries must be strings")?;
             for segment in template.split('{').skip(1) {
@@ -285,11 +297,33 @@ pub(super) fn app(doc: Value) -> Result<Value> {
                 .get("expected_magic")
                 .and_then(Value::as_str)
                 .context("verify_output requires expected_magic")?;
+
             ensure!(
                 matches!(
                     magic,
-                    "png" | "pdf" | "zip" | "jpeg" | "jpg" | "gif" | "svg" | "webp" | "blend"
-                ),
+                    "png"
+                        | "pdf"
+                        | "zip"
+                        | "jpeg"
+                        | "jpg"
+                        | "gif"
+                        | "svg"
+                        | "webp"
+                        | "blend"
+                        | "mp4"
+                        | "mov"
+                        | "m4a"
+                        | "webm"
+                        | "mkv"
+                        | "wav"
+                        | "mp3"
+                        | "ogg"
+                        | "flac"
+                        | "gz"
+                        | "json"
+                ) || magic
+                    .strip_prefix("text:")
+                    .is_some_and(|start| !start.is_empty()),
                 "unsupported verify_output.expected_magic: {magic}"
             );
         }
@@ -314,9 +348,38 @@ pub(super) fn app(doc: Value) -> Result<Value> {
             spec["destructive"].clone()
         };
         let mut entry = json!({"command":command,"summary":summary(&spec["summary"]),"argv":argv,"defaults":defaults,"paths":paths,"timeout_ms":timeout,"verify_output":spec["verify_output"],"destructive":destructive,"input_schema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}});
+
         if read_only {
             entry["annotations"] = json!({"readOnlyHint": true});
         }
+        if spec["passthrough"] == true {
+            entry["passthrough"] = json!(true);
+            entry["guard"] = json!(GUARDED);
+        }
+        if let Some(own) = spec["binary"].as_str() {
+            entry["binary"] = json!(executable(own)?);
+        }
+        // Relations between parameters, written as JSON Schema keywords.
+        for (keyword, rule) in spec["rules"].as_object().into_iter().flatten() {
+            ensure!(
+                matches!(
+                    keyword.as_str(),
+                    "dependentRequired"
+                        | "dependentSchemas"
+                        | "oneOf"
+                        | "anyOf"
+                        | "allOf"
+                        | "not"
+                        | "if"
+                        | "then"
+                        | "else"
+                ),
+                "unsupported rule {keyword} in {command}"
+            );
+            entry["input_schema"][keyword] = rule.clone();
+        }
+        jsonschema::validator_for(&entry["input_schema"])
+            .map_err(|e| anyhow::anyhow!("invalid parameters or rules in {command}: {e}"))?;
         undeclared += usize::from(destructive.is_null());
         commands.push(entry);
     }
@@ -382,7 +445,9 @@ pub(super) fn cli(source: &str) -> Result<Value> {
         result.stdout.len() <= 2 * 1024 * 1024 && result.stderr.len() <= 2 * 1024 * 1024,
         "incomplete help exceeds 2 MiB, supply a reviewed --app manifest"
     );
-    let help = String::from_utf8_lossy(if result.stdout.iter().all(u8::is_ascii_whitespace) {
+
+    let help_on_stderr = result.stdout.iter().all(u8::is_ascii_whitespace);
+    let help = String::from_utf8_lossy(if help_on_stderr {
         &result.stderr
     } else {
         &result.stdout
@@ -486,6 +551,10 @@ pub(super) fn cli(source: &str) -> Result<Value> {
         {
             push(name, &summary(&json!(desc.trim())), vec![name]);
         }
+    }
+
+    if help_on_stderr {
+        commands[1]["output"] = json!("stderr");
     }
     Ok(json!({"backend":"cli","commands":commands,"binary":binary}))
 }

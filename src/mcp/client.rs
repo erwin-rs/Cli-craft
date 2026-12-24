@@ -396,6 +396,13 @@ impl Drop for StdioMcpSession {
     }
 }
 
+static SECRET_LOOKUP: std::sync::OnceLock<fn(&str) -> Option<String>> = std::sync::OnceLock::new();
+
+/// Let the caller answer for a credential that is not in the environment.
+pub fn use_secret_lookup(lookup: fn(&str) -> Option<String>) {
+    let _ = SECRET_LOOKUP.set(lookup);
+}
+
 pub type ResolvedHeaders = (Vec<(String, String)>, Vec<String>);
 
 /// Resolve configured `Header -> ENV_VAR` pairs from the current process environment.
@@ -409,7 +416,8 @@ pub fn resolve_header_env(
     let mut secrets = Vec::with_capacity(header_env.len());
 
     for (header_name, env_var) in header_env {
-        let value = env::var(env_var).map_err(|_| {
+        let stored = || SECRET_LOOKUP.get().and_then(|find| find(env_var));
+        let value = env::var(env_var).or_else(|e| stored().ok_or(e)).map_err(|_| {
             AppError::new(
                 ExitCode::Auth,
                 "MISSING_ENV_VAR",
