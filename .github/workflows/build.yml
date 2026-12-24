@@ -24,11 +24,11 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           targets: ${{ matrix.target }}
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Install the static C library
         if: runner.os == 'Linux'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq musl-tools
@@ -60,6 +60,7 @@ jobs:
         run: |
           dir=$(find "$PWD/dist" -mindepth 1 -maxdepth 1 -type d)
           for image in debian:11-slim ubuntu:20.04 alpine:3.20; do
+            docker pull -q "$image" >/dev/null
             out=$(docker run --rm --network none -v "$dir:/x:ro" -v "$PWD/examples:/e:ro" "$image" sh -c \
               'HOME=/tmp /x/cli-craft generate --openapi /e/petstore.json --name pets --install --json >/dev/null && /tmp/.local/bin/pets pets list --limit 3 --dry-run' 2>&1)
             echo "$image: $out"
@@ -83,7 +84,7 @@ jobs:
           if ((Get-Location).Path -ne $project) { throw "Installer changed working directory" }
           & "$project\.cli-craft-tools\bin\cli-craft.exe" env check --for pack --strict --json
           if ($LASTEXITCODE) { throw "Local installation is incomplete" }
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: package-${{ matrix.slug }}
           path: |
