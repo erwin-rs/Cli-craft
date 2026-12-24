@@ -42,21 +42,26 @@ trap 'rm -rf "$WORK"' EXIT
 ARCHIVE="$WORK/$(basename "$ASSET_URL")"
 curl -fsSL "$ASSET_URL" -o "$ARCHIVE"
 
-if [ -n "$SUMS_URL" ]; then
-    curl -fsSL "$SUMS_URL" -o "$WORK/SHA256SUMS"
-    NAME=$(basename "$ARCHIVE")
-    EXPECTED=$(grep " $NAME\$" "$WORK/SHA256SUMS" | awk '{print $1}' | head -n 1 || true)
-    if [ -n "$EXPECTED" ]; then
-        if command -v sha256sum >/dev/null 2>&1; then
-            ACTUAL=$(sha256sum "$ARCHIVE" | awk '{print $1}')
-        else
-            ACTUAL=$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')
-        fi
-        if [ "$ACTUAL" != "$EXPECTED" ]; then
-            echo "SHA-256 mismatch for $NAME: expected $EXPECTED, got $ACTUAL" >&2
-            exit 1
-        fi
-    fi
+# Never install an archive that cannot be verified.
+if [ -z "$SUMS_URL" ]; then
+    echo "Release $VERSION has no SHA256SUMS, so the archive cannot be verified. Nothing was installed." >&2
+    exit 1
+fi
+curl -fsSL "$SUMS_URL" -o "$WORK/SHA256SUMS"
+NAME=$(basename "$ARCHIVE")
+EXPECTED=$(awk -v name="$NAME" '{ file=$2; sub(/^\*/, "", file); if (file == name) print $1 }' "$WORK/SHA256SUMS")
+if ! printf '%s' "$EXPECTED" | grep -Eq '^[0-9a-fA-F]{64}$'; then
+    echo "Expected exactly one checksum for $NAME in SHA256SUMS. Nothing was installed." >&2
+    exit 1
+fi
+if command -v sha256sum >/dev/null 2>&1; then
+    ACTUAL=$(sha256sum "$ARCHIVE" | awk '{print $1}')
+else
+    ACTUAL=$(shasum -a 256 "$ARCHIVE" | awk '{print $1}')
+fi
+if [ "$ACTUAL" != "$EXPECTED" ]; then
+    echo "SHA-256 mismatch for $NAME: expected $EXPECTED, got $ACTUAL" >&2
+    exit 1
 fi
 
 mkdir -p "$WORK/extracted"
@@ -64,12 +69,8 @@ tar -xzf "$ARCHIVE" -C "$WORK/extracted"
 
 INSTALLER=$(find "$WORK/extracted" -name "install-local.sh" | head -n 1)
 DEST="${CLI_CRAFT_INSTALL_DIR:-$HOME/.local/bin}"
-if [ -n "$INSTALLER" ]; then
-    sh "$INSTALLER" "$DEST"
-else
-    mkdir -p "$DEST"
-    find "$WORK/extracted" -maxdepth 2 -type f \( -name "cli-craft" -o -name "cli-craft-runtime" \) -exec cp {} "$DEST/" \;
-    chmod 755 "$DEST/cli-craft"
-    [ -f "$DEST/cli-craft-runtime" ] && chmod 755 "$DEST/cli-craft-runtime"
-    "$DEST/cli-craft" --version
+if [ -z "$INSTALLER" ]; then
+    echo "The archive has no installer. Nothing was installed." >&2
+    exit 1
 fi
+sh "$INSTALLER" "$DEST"

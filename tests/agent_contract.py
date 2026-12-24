@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory() as tmp, ThreadingHTTPServer(("127.0.0.1", 0),
                 "query": {"type": "apiKey", "in": "query", "name": "key"},
                 "basic": {"type": "http", "scheme": "basic"},
                 "bearer": {"type": "http", "scheme": "bearer"},
-                "unknown": {"type": "oauth2"}}}, "security": [{"riot": []}], "paths": {}}
+                "unknown": {"type": "http", "scheme": "digest"}}}, "security": [{"riot": []}], "paths": {}}
     for name in ("status", "denied", "busy", "bearer", "query", "basic", "unknown"):
         op = {"operationId": name}
         if name in spec["components"]["securitySchemes"]:

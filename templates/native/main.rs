@@ -15,6 +15,7 @@ struct CliError {
     hint: String,
     next_actions: Vec<String>,
     details: Option<Value>,
+    retry_after_ms: Option<u64>,
 }
 
 impl CliError {
@@ -33,6 +34,7 @@ impl CliError {
             },
             next_actions: vec![format!("{NAME} schema")],
             details: None,
+            retry_after_ms: None,
         }
     }
 
@@ -96,33 +98,111 @@ fn catalog() -> Result<Value> {
     serde_json::from_str(include_str!("../commands.json"))
         .map_err(|_| failure("invalid embedded catalog"))
 }
+const REDACTED: &str = "[REDACTED]";
+
+/// Split `nextPageToken`, `next_page_token` and `Next-Page-Token` into the same words.
+fn words(key: &str) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    let mut previous_lower = false;
+    for c in key.chars() {
+        if !c.is_alphanumeric() {
+            previous_lower = false;
+            out.push(String::new());
+            continue;
+        }
+        if out.is_empty() || (c.is_uppercase() && previous_lower) {
+            out.push(String::new());
+        }
+        previous_lower = c.is_lowercase() || c.is_numeric();
+        if let Some(word) = out.last_mut() {
+            word.extend(c.to_lowercase());
+        }
+    }
+    out.retain(|w| !w.is_empty());
+    out
+}
+
+/// Field names that hold credentials. A pagination token, an issue `key` or a token
+/// counter is data that the caller needs, so those never match.
+fn is_secret_name(key: &str) -> bool {
+    let words = words(key);
+    let Some(last) = words.last().map(String::as_str) else {
+        return false;
+    };
+    let previous = words.len().checked_sub(2).map_or("", |i| words[i].as_str());
+    match last {
+        "token" => !words.iter().any(|w| {
+            matches!(
+                w.as_str(),
+                "page" | "next" | "prev" | "previous" | "sync" | "continuation" | "cursor"
+                    | "pagination" | "resume" | "start" | "end" | "stop" | "position" | "change"
+            )
+        }),
+        "secret" | "secrets" | "password" | "passwords" | "passwd" | "passphrase"
+        | "authorization" | "credential" | "credentials" | "cookie" | "cookies" | "apikey"
+        | "secretkey" | "privatekey" | "accesstoken" | "refreshtoken" | "idtoken"
+        | "clientsecret" | "authtoken" | "bearer" => true,
+        "key" => [
+            "api", "secret", "private", "access", "signing", "encryption", "master", "service",
+            "subscription", "auth",
+        ]
+        .iter()
+        .any(|kind| previous.ends_with(kind)),
+        _ => false,
+    }
+}
+
+/// Replace credential strings. Numbers, booleans, identifiers and the shape stay intact.
 fn redact(v: &mut Value) {
-    match v {
-        Value::Object(obj) => {
-            for (k, x) in obj {
-                let key = k.to_ascii_lowercase();
-                if [
-                    "secret",
-                    "token",
-                    "password",
-                    "authorization",
-                    "api_key",
-                    "api-key",
-                    "apikey",
-                    "credential",
-                    "cookie",
-                ]
-                .iter()
-                .any(|s| key.contains(s))
-                    || key == "key"
-                {
-                    *x = json!("[REDACTED]");
-                } else {
-                    redact(x);
+    fn walk(v: &mut Value, inside_secret: bool) {
+        match v {
+            Value::Object(map) => {
+                for (key, item) in map {
+                    let name = key.to_ascii_lowercase();
+                    let holder = inside_secret && matches!(name.as_str(), "value" | "data" | "raw");
+                    if (is_secret_name(key) || holder) && item.is_string() {
+                        if item.as_str().is_some_and(|s| !s.is_empty()) {
+                            *item = json!(REDACTED);
+                        }
+                    } else {
+                        walk(item, inside_secret || is_secret_name(key));
+                    }
                 }
             }
+            Value::Array(items) => {
+                for item in items {
+                    if inside_secret && item.is_string() {
+                        *item = json!(REDACTED);
+                    } else {
+                        walk(item, inside_secret);
+                    }
+                }
+            }
+            _ => {}
         }
-        Value::Array(a) => a.iter_mut().for_each(redact),
+    }
+    walk(v, false);
+}
+
+/// Remove the exact credentials used by this call wherever the backend echoes them.
+#[allow(dead_code)]
+fn scrub(text: &str, secrets: &[String]) -> String {
+    secrets.iter().fold(text.to_owned(), |out, secret| {
+        if secret.len() >= 6 {
+            out.replace(secret.as_str(), REDACTED)
+        } else if out == *secret {
+            REDACTED.to_owned()
+        } else {
+            out
+        }
+    })
+}
+#[allow(dead_code)]
+fn scrub_value(v: &mut Value, secrets: &[String]) {
+    match v {
+        Value::String(s) => *s = scrub(s, secrets),
+        Value::Array(items) => items.iter_mut().for_each(|x| scrub_value(x, secrets)),
+        Value::Object(map) => map.values_mut().for_each(|x| scrub_value(x, secrets)),
         _ => {}
     }
 }
@@ -136,7 +216,8 @@ enum OutputFormat {
 
 #[derive(Default)]
 struct Options {
-    flags: BTreeMap<String, String>,
+    flags: BTreeMap<String, Vec<Option<String>>>,
+    headers: Vec<(String, String)>,
     rest: Vec<String>,
     dry: bool,
     yes: bool,
@@ -147,6 +228,9 @@ struct Options {
     quiet: bool,
     full: bool,
     allow_insecure_http: bool,
+    trust_base_url: bool,
+    show_secrets: bool,
+    unwrap: bool,
     format: OutputFormat,
     base: Option<String>,
     auth: Option<String>,
@@ -209,6 +293,9 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
                     | "--quiet"
                     | "--full"
                     | "--allow-insecure-http"
+                    | "--trust-base-url"
+                    | "--show-secrets"
+                    | "--unwrap"
             )
         {
             return Err(usage(
@@ -257,6 +344,18 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
             "--quiet" | "-q" => opts.quiet = true,
             "--full" => opts.full = true,
             "--allow-insecure-http" => opts.allow_insecure_http = true,
+            "--trust-base-url" => opts.trust_base_url = true,
+            "--show-secrets" => opts.show_secrets = true,
+            "--unwrap" => opts.unwrap = true,
+            "--http-header" => {
+                let raw = value()?;
+                let (name, text) = raw
+                    .split_once([':', '='])
+                    .map(|(n, t)| (n.trim(), t.trim()))
+                    .filter(|(n, _)| !n.is_empty())
+                    .ok_or_else(|| invalid("expected --http-header 'Name: value'"))?;
+                opts.headers.push((name.to_owned(), text.to_owned()));
+            }
             "--base-url" => opts.base = Some(value()?),
             "--auth-env" => opts.auth = Some(value()?),
             "--fields" => opts.fields = Some(value()?),
@@ -291,9 +390,11 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
             "--params" => opts.params = Some(value()?),
             "--stdin" => opts.stdin = true,
             _ if key.starts_with("--") => {
-                if opts.flags.insert(key[2..].to_string(), value()?).is_some() {
-                    return Err(invalid_code("DUPLICATE_OPTION", "duplicate option"));
-                }
+                let given = value().ok();
+                opts.flags
+                    .entry(key[2..].to_string())
+                    .or_default()
+                    .push(given);
             }
             _ if key.starts_with('-') => {
                 return Err(usage("UNKNOWN_OPTION", &format!("unknown option {key}")));
@@ -304,7 +405,7 @@ fn parse(args: Vec<String>) -> Result<(String, Options)> {
     Ok((cmd.join(" "), opts))
 }
 
-fn reject_extra_flags(flags: &BTreeMap<String, String>) -> Result<()> {
+fn reject_extra_flags(flags: &BTreeMap<String, Vec<Option<String>>>) -> Result<()> {
     if let Some(first) = flags.keys().next() {
         return Err(usage(
             "UNKNOWN_OPTION",
@@ -312,6 +413,104 @@ fn reject_extra_flags(flags: &BTreeMap<String, String>) -> Result<()> {
         ));
     }
     Ok(())
+}
+
+/// Read `@file` for structured input. Plain strings keep a literal leading `@`.
+fn structured(raw: &str, what: &str) -> Result<Value> {
+    let text = match raw.strip_prefix('@') {
+        Some(path) => std::fs::read_to_string(path)
+            .map_err(|_| invalid(&format!("cannot read {what} from file '{path}'")))?,
+        None => raw.to_owned(),
+    };
+    serde_json::from_str(&text).map_err(|_| invalid(&format!("expected JSON for {what}")))
+}
+
+fn accepts(schema: &Value, kind: &str) -> bool {
+    schema["type"] == kind
+        || schema["type"]
+            .as_array()
+            .is_some_and(|a| a.contains(&json!(kind)))
+}
+
+fn typed(raw: &str, schema: &Value, flag: &str) -> Result<Value> {
+    if accepts(schema, "string") {
+        return Ok(json!(raw));
+    }
+    if schema["type"].is_null() {
+        return Ok(if raw.starts_with('@') && raw.len() > 1 {
+            structured(raw, &format!("--{flag}"))?
+        } else {
+            serde_json::from_str(raw).unwrap_or_else(|_| json!(raw))
+        });
+    }
+    if accepts(schema, "object") || accepts(schema, "array") {
+        return structured(raw, &format!("--{flag}"));
+    }
+    serde_json::from_str(raw)
+        .map_err(|_| invalid(&format!("--{flag} expects {}", schema["type"])))
+}
+
+/// Schemas that describe the JSON body: itself, shared types and `allOf` parts.
+fn body_parts(op: &Value) -> Vec<&Value> {
+    fn walk<'a>(root: &'a Value, node: &'a Value, depth: u8, out: &mut Vec<&'a Value>) {
+        if depth > 6 {
+            return;
+        }
+        out.push(node);
+        if let Some(name) = string(&node["$ref"]).strip_prefix("#/$defs/") {
+            walk(root, &root["$defs"][name], depth + 1, out);
+        }
+        for part in node["allOf"].as_array().into_iter().flatten() {
+            walk(root, part, depth + 1, out);
+        }
+    }
+    let mut out = vec![];
+    let root = &op["input_schema"];
+    walk(root, &root["properties"]["body"], 0, &mut out);
+    out
+}
+
+/// A flag points to a parameter, or to `/body/FIELD` inside a JSON body.
+fn flag_schema<'a>(op: &'a Value, key: &str) -> &'a Value {
+    let Some(field) = key.strip_prefix("/body/") else {
+        return &op["input_schema"]["properties"][key];
+    };
+    let field = field.replace("~1", "/").replace("~0", "~");
+    body_parts(op)
+        .into_iter()
+        .find_map(|part| part["properties"].get(&field))
+        .unwrap_or(&Value::Null)
+}
+
+fn flag_value(values: &[Option<String>], schema: &Value, flag: &str) -> Result<Value> {
+    let missing = || {
+        usage(
+            "MISSING_VALUE",
+            &format!("missing value for --{flag} (use = for values starting with --)"),
+        )
+    };
+    if let [single] = values {
+        return match single {
+            None if accepts(schema, "boolean") => Ok(json!(true)),
+            None => Err(missing()),
+            // One plain word is enough for a list with one entry.
+            Some(raw) if accepts(schema, "array") && !raw.trim_start().starts_with(['[', '@']) => {
+                Ok(json!([typed(raw, &schema["items"], flag)?]))
+            }
+            Some(raw) => typed(raw, schema, flag),
+        };
+    }
+    if !accepts(schema, "array") {
+        return Err(invalid_code(
+            "DUPLICATE_OPTION",
+            &format!("--{flag} accepts one value"),
+        ));
+    }
+    values
+        .iter()
+        .map(|raw| typed(raw.as_deref().ok_or_else(missing)?, &schema["items"], flag))
+        .collect::<Result<Vec<_>>>()
+        .map(Value::Array)
 }
 
 fn input(op: &Value, opts: &Options) -> Result<Value> {
@@ -337,27 +536,32 @@ fn input(op: &Value, opts: &Options) -> Result<Value> {
         }
         serde_json::from_slice(&data).map_err(|_| invalid("expected JSON on stdin"))?
     } else if let Some(s) = &opts.params {
-        serde_json::from_str(s).map_err(|_| invalid("expected JSON parameters"))?
+        structured(s, "--params")?
     } else {
         json!({})
     };
     if !params.is_object() {
         return Err(invalid("expected a JSON object"));
     }
-    for (flag, raw) in &opts.flags {
+    for (flag, values) in &opts.flags {
         let key = op["flags"]
             .get(flag)
             .and_then(Value::as_str)
             .ok_or_else(|| usage("UNKNOWN_OPTION", &format!("unknown option --{flag}")))?;
-        let ty = &op["input_schema"]["properties"][key]["type"];
-        params[key] =
-            if ty == "string" || ty.as_array().is_some_and(|a| a.contains(&json!("string"))) {
-                json!(raw)
-            } else if ty.is_null() {
-                serde_json::from_str(raw).unwrap_or_else(|_| json!(raw))
-            } else {
-                serde_json::from_str(raw).map_err(|_| invalid(&format!("--{flag} expects {ty}")))?
-            };
+        let schema = flag_schema(op, key);
+        let value = flag_value(values, schema, flag)?;
+        match key.strip_prefix("/body/") {
+            Some(field) => {
+                if params["body"].is_null() {
+                    params["body"] = json!({});
+                }
+                let body = params["body"]
+                    .as_object_mut()
+                    .ok_or_else(|| invalid("body flags need a JSON object in --body"))?;
+                body.insert(field.replace("~1", "/").replace("~0", "~"), value);
+            }
+            None => params[key] = value,
+        }
     }
     if let Some(defaults) = op["defaults"].as_object() {
         for (k, v) in defaults {
@@ -386,15 +590,22 @@ fn input(op: &Value, opts: &Options) -> Result<Value> {
 fn descriptor(op: &Value, data: &Value) -> Value {
     let cmd = string(&op["command"]);
     let destructive = op["destructive"] == true;
-    let read_only = op["annotations"]["readOnlyHint"]
-        .as_bool()
-        .unwrap_or(matches!(op["method"].as_str(), Some("GET" | "HEAD")));
-    let idempotent = op["annotations"]["idempotentHint"]
-        .as_bool()
-        .unwrap_or(matches!(
-            op["method"].as_str(),
-            Some("GET" | "HEAD" | "PUT" | "DELETE")
-        ));
+    let method = op["method"].as_str();
+    // An undeclared effect stays null. Claiming "false" would tell an agent that it is safe.
+    let read_only = match op["annotations"]["readOnlyHint"].as_bool() {
+        Some(hint) => json!(hint),
+        None if method.is_some() => json!(matches!(method, Some("GET" | "HEAD" | "OPTIONS"))),
+        None if destructive => json!(false),
+        None => Value::Null,
+    };
+    let idempotent = match op["annotations"]["idempotentHint"].as_bool() {
+        Some(hint) => json!(hint),
+        None if method.is_some() => json!(matches!(
+            method,
+            Some("GET" | "HEAD" | "OPTIONS" | "PUT" | "DELETE")
+        )),
+        None => Value::Null,
+    };
     let open_world = op["annotations"]["openWorldHint"]
         .as_bool()
         .unwrap_or(matches!(data["backend"].as_str(), Some("openapi" | "mcp")));
@@ -412,7 +623,7 @@ fn descriptor(op: &Value, data: &Value) -> Value {
         "summary": op["summary"],
         "annotations": {
             "read_only": read_only,
-            "destructive": destructive,
+            "destructive": op["destructive"],
             "idempotent": idempotent,
             "open_world": open_world,
             "requires_confirmation": destructive,
@@ -420,7 +631,7 @@ fn descriptor(op: &Value, data: &Value) -> Value {
         "input_schema": op["input_schema"],
         "output_schema": {
             "type": ["object", "array", "string", "number", "boolean", "null"],
-            "description": "JSON result returned by the backend with secret keys redacted."
+            "description": "JSON result returned by the backend. Credential fields read [REDACTED]; use --show-secrets with --result-file to keep them in a private file."
         },
         "exit_codes": {
             "0": "Success",
@@ -437,7 +648,7 @@ fn descriptor(op: &Value, data: &Value) -> Value {
             format!("{NAME} {cmd} --help")
         ],
         "flags": op["flags"],
-        "destructive": destructive,
+        "destructive": op["destructive"],
         "passthrough": op["passthrough"] == true,
     });
     out["native_supported"] = json!(data["backend"] == "cli" && op["passthrough"] == true);
@@ -446,6 +657,12 @@ fn descriptor(op: &Value, data: &Value) -> Value {
     if data["backend"] == "openapi" {
         out["auth_env_supported"] = json!(true);
         out["security"] = op["security"].clone();
+        out["base_url"] = op["base"].clone();
+    }
+    for key in ["output_fields", "files", "guard"] {
+        if !op[key].is_null() {
+            out[key] = op[key].clone();
+        }
     }
     out
 }
@@ -460,13 +677,34 @@ fn print_help(data: &Value, list: &[&Value], path: &str) {
             if let Some(flags) = op["flags"].as_object() {
                 for (f, key) in flags {
                     let k = string(key);
-                    let required = op["input_schema"]["required"]
-                        .as_array()
-                        .is_some_and(|r| r.contains(key));
+                    let owners = match k.strip_prefix("/body/") {
+                        Some(_) => body_parts(op),
+                        None => vec![&op["input_schema"]],
+                    };
+                    let name = json!(k.strip_prefix("/body/").unwrap_or(k));
+                    let required = owners.iter().any(|owner| {
+                        owner["required"]
+                            .as_array()
+                            .is_some_and(|r| r.contains(&name))
+                    });
+                    let schema = flag_schema(op, k);
+                    let kind = match &schema["type"] {
+                        Value::Null => "json".to_owned(),
+                        Value::Array(many) => {
+                            many.iter().map(text).collect::<Vec<_>>().join("|")
+                        }
+                        one => text(one),
+                    };
+                    let about: String = string(&schema["description"])
+                        .split_whitespace()
+                        .collect::<Vec<_>>()
+                        .join(" ")
+                        .chars()
+                        .take(100)
+                        .collect();
                     println!(
-                        "    --{f} <{}> {}",
-                        text(&op["input_schema"]["properties"][k]["type"]),
-                        if required { "required" } else { "" }
+                        "    --{f} <{kind}>{} {about}",
+                        if required { " required" } else { "" }
                     );
                 }
             }
@@ -476,12 +714,26 @@ fn print_help(data: &Value, list: &[&Value], path: &str) {
         }
     }
     println!(
-        "Options: --json --format json|ndjson --describe --params JSON --stdin --dry-run --yes --fields a,b --page-size N --offset N --items-path /items --max-bytes N --capture-bytes N --result-file FILE --deadline-ms MS --native --verbose --quiet"
+        "Options: --json --format json|ndjson --describe --params JSON --stdin --dry-run --yes --fields a,b --page-size N --offset N --items-path /items --max-bytes N --capture-bytes N --result-file FILE --show-secrets --deadline-ms MS --native --verbose --quiet"
     );
     if data["backend"] == "openapi" {
-        println!("HTTP: --base-url URL --auth-env BEARER_VARIABLE [--allow-insecure-http]");
+        println!("HTTP: --base-url URL --auth-env VARIABLE --http-header 'Name: value' [--trust-base-url] [--allow-insecure-http]");
+    }
+    if data["backend"] == "mcp" {
+        println!("MCP: --unwrap prints the text content as plain JSON");
     }
     println!("Exit codes: 0=ok 1=error 2=usage 3=validation 4=auth 5=transient 6=not-found");
+}
+
+const SCHEMA_LIST_MAX: usize = 100;
+const SCHEMA_PAGE: usize = 50;
+
+/// Passthrough commands forward free text, so check the verb that the backend will receive.
+fn guarded(op: &Value, rest: &[String]) -> bool {
+    let verb = rest.iter().find(|a| !a.starts_with('-'));
+    op["guard"]
+        .as_array()
+        .is_some_and(|list| verb.is_some_and(|v| list.iter().any(|g| g == v.as_str())))
 }
 
 fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
@@ -510,6 +762,10 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
     if is_schema_cmd && path.is_empty() && !opts.help {
         let mut search: Option<String> = None;
         for (k, v) in &opts.flags {
+            let v = match v.as_slice() {
+                [Some(one)] => one,
+                _ => return Err(usage("MISSING_VALUE", &format!("--{k} takes one value"))),
+            };
             match k.as_str() {
                 "limit" => {
                     opts.page = Some(
@@ -536,10 +792,32 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
                 json!({
                     "command": op["command"],
                     "summary": op["summary"],
-                    "destructive": op["destructive"] == true
+                    "destructive": op["destructive"]
                 })
             })
             .collect();
+        // A large catalog would flood the caller's context, so page it unless asked otherwise.
+        if items.len() > SCHEMA_LIST_MAX
+            && opts.page.is_none()
+            && !opts.full
+            && opts.format == OutputFormat::Json
+            && opts.items_path.is_none()
+        {
+            let start = opts.offset.min(items.len());
+            let shown: Vec<_> = items.iter().skip(start).take(SCHEMA_PAGE).collect();
+            let next = start + shown.len();
+            let page = json!({
+                "truncated": next < items.len(),
+                "total": items.len(),
+                "shown_items": shown.len(),
+                "next_offset": if next < items.len() { json!(next) } else { Value::Null },
+                "recovery_hint": "Filter with --search TEXT, continue with --offset N, or pass --full.",
+                "items": shown,
+            });
+            opts.offset = 0;
+            opts.items_path = Some("/items".into());
+            return Ok(Some(page));
+        }
         return Ok(Some(json!(items)));
     }
 
@@ -583,9 +861,16 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
     }
 
     if data["backend"] != "openapi"
-        && (opts.auth.is_some() || opts.base.is_some() || opts.allow_insecure_http)
+        && (opts.auth.is_some()
+            || opts.base.is_some()
+            || opts.allow_insecure_http
+            || opts.trust_base_url
+            || !opts.headers.is_empty())
     {
         return Err(invalid("HTTP overrides only apply to OpenAPI"));
+    }
+    if opts.unwrap && data["backend"] != "mcp" {
+        return Err(invalid("--unwrap only applies to MCP results"));
     }
     if opts.native
         && (data["backend"] != "cli"
@@ -605,11 +890,13 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
         ));
     }
     let params = input(op, opts)?;
-    if op["destructive"] == true && !opts.dry && !opts.yes {
+    let confirm = op["destructive"] == true || guarded(op, &opts.rest);
+    if confirm && !opts.dry && !opts.yes {
         return Err(invalid_code(
             "CONFIRMATION_REQUIRED",
-            "destructive command requires --yes",
-        ));
+            "this command may change or delete data and requires --yes",
+        )
+        .with_hint("Preview it with --dry-run. Add --yes only when the user authorized this exact action."));
     }
     if opts.dry {
         let mut action = json!({
@@ -628,7 +915,20 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
             action["method"] = op["method"].clone();
             action["path"] = op["path"].clone();
         }
-        plan["requires_confirmation"] = json!(op["destructive"] == true);
+        // Resolve the real request, so a plan fails for the same reasons as the call.
+        let mut extra = backend::plan(&data, op, &params, opts)?;
+        let hidden: Vec<String> = params
+            .as_object()
+            .into_iter()
+            .flatten()
+            .filter(|(key, _)| is_secret_name(key))
+            .filter_map(|(_, value)| value.as_str().map(str::to_owned))
+            .collect();
+        scrub_value(&mut extra, &hidden);
+        for (key, value) in extra.as_object().into_iter().flatten() {
+            plan[key] = value.clone();
+        }
+        plan["requires_confirmation"] = json!(confirm);
         plan["native"] = json!(opts.native);
         plan["planned_actions"] = json!([action]);
         redact(&mut plan);
@@ -637,7 +937,7 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
     if opts.verbose && !opts.quiet {
         eprintln!("[{NAME}] executing '{path}'");
     }
-    let may_write = op["destructive"] == true
+    let may_write = confirm
         || !(matches!(op["method"].as_str(), Some("GET" | "HEAD" | "OPTIONS"))
             || op["annotations"]["readOnlyHint"] == true);
     if may_write && !opts.full && opts.bytes.is_some_and(|n| n < 64) {
@@ -649,13 +949,16 @@ fn execute(cmd: &str, opts: &mut Options) -> Result<Option<Value>> {
     let mut result = backend::run(&data, op, &params, opts).map_err(|mut e| {
         if e.exit == 5 && may_write {
             e.retryable = false;
+            e.retry_after_ms = None;
             e.hint =
                 "Outcome uncertain. Check operation status before retrying or changing transport."
                     .into();
         }
         e
     })?;
-    redact(&mut result);
+    if !opts.show_secrets {
+        redact(&mut result);
+    }
     if may_write {
         let mut receipt = json!({"backend_succeeded":true,"retryable":false});
         if let Some(id) = result
@@ -674,6 +977,8 @@ static CAPTURE: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
 fn capture_bytes() -> usize {
     CAPTURE.get().copied().unwrap_or(16 * 1024 * 1024)
 }
+/// Bytes of a non-text response, written unchanged by --result-file.
+static RAW: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
 
 fn budget_error() -> CliError {
     invalid_code(
@@ -917,6 +1222,13 @@ fn start() -> Result<()> {
     {
         return Err(invalid("expected a JSON pointer starting with /"));
     }
+    if opts.show_secrets && opts.result_file.is_none() {
+        return Err(invalid_code(
+            "SECRETS_NEED_A_FILE",
+            "--show-secrets only writes to a private file, never to the terminal",
+        )
+        .with_hint("Add --result-file NEW_FILE."));
+    }
     let mut file = None;
     if !opts.dry
         && !cmd.is_empty()
@@ -939,7 +1251,12 @@ fn start() -> Result<()> {
     }
     let result: Result<()> = (|| {
         if let Some(v) = execute(&cmd, &mut opts)? {
-            let rendered = if let Some(f) = file.as_mut() {
+            let rendered = if let (Some(f), Some(raw)) = (file.as_mut(), RAW.get()) {
+                f.write_all(raw)
+                    .and_then(|_| f.sync_all())
+                    .map_err(|_| failure("cannot save result"))?;
+                json!({"saved":true,"bytes":raw.len(),"content_type":v["content_type"]}).to_string()
+            } else if let Some(f) = file.as_mut() {
                 let limit = opts.bytes.take();
                 let data = output(v, &opts)?;
                 writeln!(f, "{data}")
@@ -984,7 +1301,7 @@ fn main() {
             "category": e.category,
             "message": e.message,
             "retryable": e.retryable,
-            "retry_after_ms": if e.retryable { Value::from(1000) } else { Value::Null },
+            "retry_after_ms": if e.retryable { json!(e.retry_after_ms.unwrap_or(1000)) } else { Value::Null },
             "recovery_hint": e.hint,
             "next_actions": e.next_actions,
         });
@@ -1016,7 +1333,7 @@ mod tests {
             assert!(desc["exit_codes"].is_object());
             assert!(desc["output_schema"].is_object());
             let mut opts = Options::default();
-            opts.flags.insert("unknown!flag".into(), "x".into());
+            opts.flags.insert("unknown!flag".into(), vec![Some("x".into())]);
             assert!(input(op, &opts).is_err());
         }
     }
@@ -1026,6 +1343,24 @@ mod tests {
         let mut v = json!([{"token":"secret","id":1}]);
         redact(&mut v);
         assert_eq!(v[0]["token"], "[REDACTED]");
+        let data = json!({
+            "nextPageToken": "PAGE2", "next_page_token": "x", "key": "PROJ-1", "total_tokens": 30,
+            "max_tokens": 5, "tokenizer": "bpe", "public_key": "ssh-rsa", "secrets": [{"name": "CI"}],
+            "access_key_id": "AK", "cookie_policy": "strict", "accessToken": null
+        });
+        let mut same = data.clone();
+        redact(&mut same);
+        assert_eq!(same, data);
+        let mut hidden = json!({
+            "accessToken": "a", "client_secret": "b", "x-api-key": "c", "credentials": {"user": "u", "password": "d"},
+            "cookies": [{"name": "sid", "value": "e"}], "Authorization": "f", "secret_access_key": "g"
+        });
+        redact(&mut hidden);
+        assert_eq!(hidden["cookies"][0]["name"], "sid");
+        assert_eq!(hidden["credentials"]["user"], "u");
+        for secret in ["a", "b", "c", "d", "e", "f", "g"] {
+            assert!(!hidden.to_string().contains(&format!("\"{secret}\"")));
+        }
         assert_eq!(
             output(
                 v,
@@ -1037,6 +1372,19 @@ mod tests {
             .unwrap(),
             r#"[{"id":1}]"#
         );
+    }
+
+    #[test]
+    fn flags_follow_the_declared_type() {
+        let word = |s: &str| vec![Some(s.to_owned())];
+        let list = json!({"type":"array","items":{"type":"integer"}});
+        assert_eq!(flag_value(&[Some("1".into()), Some("2".into())], &list, "n").unwrap(), json!([1, 2]));
+        assert_eq!(flag_value(&word("7"), &list, "n").unwrap(), json!([7]));
+        assert_eq!(flag_value(&word("[3]"), &list, "n").unwrap(), json!([3]));
+        assert_eq!(flag_value(&[None], &json!({"type":"boolean"}), "b").unwrap(), json!(true));
+        assert_eq!(flag_value(&word("@me"), &json!({"type":"string"}), "s").unwrap(), json!("@me"));
+        assert!(flag_value(&[None], &json!({"type":"string"}), "s").is_err());
+        assert!(flag_value(&[Some("1".into()), Some("2".into())], &json!({"type":"integer"}), "n").is_err());
     }
 
     #[test]

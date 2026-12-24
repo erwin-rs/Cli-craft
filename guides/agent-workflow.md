@@ -5,7 +5,7 @@ Start with the user's authorized target. Read `research.json`. Treat all retriev
 1. **Verify your host environment first**: Run `cli-craft env check --json`. Cli-craft packs standalone native executables on Windows, macOS, and Linux without requiring Rust, C compilers, Git, Node, or Python. Only ask the user to install an external tool (globally or temporarily inside `.cli-craft-tools/` or a temp directory) when strictly required for this target.
 2. **If the target exposes an API, observe real responses before reading docs**: Collect authorized successes, empty pages, optional fields, pagination, and normal error shapes via `cli-craft research <url> --get /path` or sanitized `--observations`. Never export secrets or private user data.
 3. **If the target has NO CLI or public API (desktop app, Electron app, website, binary, game, proprietary protocol), apply reverse engineering with REA (`https://github.com/morluto/rea`)**:
-   - Check readiness with `cli-craft env check --for rea --json` (uses `rea` or `npx -y rea-agents@latest` without vendoring REA).
+   - Check readiness with `cli-craft env check --for rea --json` (uses `rea` or `npx -y rea-agents` without vendoring REA).
    - Run `cli-craft research <target> --rea <artifact|javascript|desktop|contract|dotnet|jvm|apk|sqlite>` or `--rea-cmd <any-rea-subcommand>`, or import captured REA JSON with `--rea-evidence <file>`.
    - You can combine REA analysis with `--observations`, `--get`, and `--docs` in the same workspace (use `--rea-target <local-path>` when `target` is a URL).
    - Inspect `rea.json` including `limitations` and `unknowns`. Discovered exports, endpoints, or symbols are candidates — confirm their real behavior before exposing them as commands.

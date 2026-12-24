@@ -5,7 +5,7 @@ description: Cross-platform native-first CLI builder. Research APIs, reverse-eng
 
 # cli-craft
 
-Native-first CLI builder (`0.5.0`, `agent-first-cli/2026`) for Windows, macOS, and Linux. Packs standalone native CLIs without installing Rust, C compilers, Git, Node, or Python when `cli-craft-runtime` is present; notifies clearly with global or temporary/project-local install options only when an external tool is strictly required. Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
+Native-first CLI builder (`0.6.0`, `agent-first-cli/2026`) for Windows, macOS, and Linux. Packs standalone native CLIs without installing Rust, C compilers, Git, Node, or Python when `cli-craft-runtime` is present; notifies clearly with global or temporary/project-local install options only when an external tool is strictly required. Outputs compact JSON by default when `stdout` is not a TTY; all errors emit RFC 9457 JSON envelopes on `stderr`.
 
 ## Build workflow
 

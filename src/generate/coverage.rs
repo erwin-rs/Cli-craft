@@ -114,7 +114,11 @@ pub(super) fn verify(
             ])
             .stdin(Stdio::null());
         if let Some(url) = check["base_url"].as_str() {
-            action.arg("--base-url").arg(url);
+            action.arg("--base-url").arg(url).arg("--trust-base-url");
+        }
+        // Only a reviewed inventory entry may authorize a check that writes.
+        if check["confirm"] == true {
+            action.arg("--yes");
         }
         if let Some(key) = check["auth_env"].as_str() {
             action.arg("--auth-env").arg(key);

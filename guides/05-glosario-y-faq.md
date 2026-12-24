@@ -12,7 +12,7 @@ Una CLI nativa independiente con su contrato embebido (`commands.json`), más un
 
 ## ¿Cómo se integra REA (`morluto/rea`)?
 
-Cli-craft no copia ni duplica el código de REA. En cambio, enlaza e invoca a [REA](https://github.com/morluto/rea) bajo demanda (`rea` en PATH o `npx -y rea-agents@latest`) para hacer ingeniería inversa de apps, webs, binarios o juegos sin CLI ni API pública, e importa esa evidencia directo al workspace de construcción.
+Cli-craft no copia ni duplica el código de REA. En cambio, enlaza e invoca a [REA](https://github.com/morluto/rea) bajo demanda (`rea` en PATH o `npx -y rea-agents`) para hacer ingeniería inversa de apps, webs, binarios o juegos sin CLI ni API pública, e importa esa evidencia directo al workspace de construcción.
 
 ## ¿Cómo la usa una IA?
 
@@ -21,3 +21,11 @@ El agente solo necesita acceso a la terminal. Puede empezar ejecutando `cli-craf
 ## ¿Qué significa que una capacidad esté verificada?
 
 Que se ejecutó un caso real del inventario contra el ejecutable construido y devolvió lo esperado (`--verify`). Una operación que falló (por ejemplo HTTP 403) o un símbolo descubierto por REA sin probar todavía queda marcado como `gap` hasta ser verificado.
+
+## ¿Cómo actualizo un cliente?
+
+Para rehacerlo desde cero, repetí el comando original con `--replace`. El proyecto y el programa anteriores quedan en `.cli-craft-backups/`. Para renovar solo el motor y conservar tus cambios, usá `cli-craft generate --update PROYECTO --output CARPETA_NUEVA`.
+
+## ¿Por qué veo `[REDACTED]`?
+
+Ese campo contiene una credencial. Si la necesitás, agregá `--show-secrets --result-file archivo.json` y queda en un archivo privado. Los tokens de paginación, los identificadores `key` y los contadores no se ocultan.

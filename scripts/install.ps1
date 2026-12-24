@@ -47,8 +47,12 @@ foreach ($bin in $bins) {
     $source = Join-Path $PSScriptRoot $bin
     if (-not (Test-Path -LiteralPath $source)) { throw "Missing $bin in $PSScriptRoot" }
     $dest = Join-Path $BinDir $bin
+    # Running the installer again updates an earlier Cli-craft. Other programs stay untouched.
     if ((Test-Path $dest) -and (-not $Force)) {
-        throw "Destination already exists: $dest. Pass -BinDir <dir> for side-by-side install or -Force to replace."
+        $found = try { (& $dest --version 2>$null) -join " " } catch { "" }
+        if ($found -notmatch '^cli-craft ' -and $found -notmatch '"cli-craft-runtime"') {
+            throw "$dest is another program. Pass -BinDir <dir> for side-by-side install or -Force to replace it."
+        }
     }
 }
 foreach ($bin in $bins) {
@@ -61,10 +65,7 @@ foreach ($bin in $bins) {
             & $tmpDest --version | Out-Null
             if ($LASTEXITCODE -ne 0) { throw "Smoke test failed for $bin" }
         }
-        if ($Force -and (Test-Path $dest)) {
-            Remove-Item -Path $dest -Force
-        }
-        Move-Item -Path $tmpDest -Destination $dest
+        Move-Item -Path $tmpDest -Destination $dest -Force
     } finally {
         if (Test-Path $tmpDest) { Remove-Item -Path $tmpDest -Force -ErrorAction SilentlyContinue }
     }

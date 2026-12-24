@@ -102,21 +102,31 @@ pub(super) fn mcp(source: &str) -> Result<Value> {
     }
     let tools = mcp::client::fetch_tools_list(&profile).map_err(TypedError)?;
     let mut commands = vec![];
+    let mut unsupported = vec![];
+    let mut undeclared = 0;
     let mut names = BTreeSet::new();
     for tool in tools {
-        let name = tool["name"].as_str().context("missing tool name")?;
-        let input = tool.get("inputSchema").context("missing inputSchema")?;
-        let mut schema = openapi::resolve(input, input, 0, &mut 50000)?;
-        if let Some(o) = schema.as_object_mut() {
-            if !o.contains_key("type") && o.contains_key("properties") {
-                o.insert("type".into(), json!("object"));
+        let name = tool["name"].as_str().unwrap_or_default();
+        let schema = match tool_schema(&tool) {
+            Ok(schema) if !name.is_empty() => schema,
+            Ok(_) => {
+                unsupported.push(json!({"id": "unnamed tool", "reason": "missing tool name"}));
+                continue;
             }
-            o.entry("additionalProperties").or_insert(json!(false));
-        }
-        ensure!(schema["type"] == "object", "expected MCP object schema");
+            Err(e) => {
+                unsupported.push(json!({"id": name, "reason": format!("{e:#}")}));
+                continue;
+            }
+        };
         let mut base = name.to_kebab_case();
-        if matches!(base.as_str(), "help" | "version" | "schema") {
-            base = format!("tool-{base}");
+        if base.is_empty()
+            || !base.is_ascii()
+            || matches!(base.as_str(), "help" | "version" | "schema")
+        {
+            let ascii: String = base.chars().filter(char::is_ascii).collect();
+            base = format!("tool-{}", ascii.trim_matches('-'))
+                .trim_end_matches('-')
+                .to_owned();
         }
         let mut command = base.clone();
         let mut suffix = 2;
@@ -124,19 +134,60 @@ pub(super) fn mcp(source: &str) -> Result<Value> {
             command = format!("{base}-{suffix}");
             suffix += 1;
         }
+        // MCP: an absent destructiveHint means true, unless the tool is read-only.
+        let hints = &tool["annotations"];
+        let safe = hints["readOnlyHint"] == true || hints["destructiveHint"] == false;
+        if !safe && hints["destructiveHint"].is_null() {
+            undeclared += 1;
+        }
         let mut entry = json!({
             "command": command,
             "id": name,
             "summary": summary(&tool["description"]),
             "input_schema": schema,
-            "destructive": tool["annotations"]["destructiveHint"] == true,
+            "destructive": !safe,
         });
-        if tool.get("annotations").is_some_and(Value::is_object) {
-            entry["annotations"] = tool["annotations"].clone();
+        if hints.is_object() {
+            entry["annotations"] = hints.clone();
         }
         commands.push(entry);
     }
-    Ok(json!({"backend":"mcp","profile":profile,"commands":commands}))
+    let mut out = json!({"backend":"mcp","profile":profile,"commands":commands});
+    if !unsupported.is_empty() {
+        out["unsupported_operations"] = json!(unsupported);
+    }
+    if undeclared > 0 {
+        out["warnings"] = json!([format!(
+            "{undeclared} tool(s) do not declare their effect, so they need --yes. Review them and pass --read-only NAME for the ones that only read"
+        )]);
+    }
+    Ok(out)
+}
+
+fn tool_schema(tool: &Value) -> Result<Value> {
+    let input = tool.get("inputSchema").context("missing inputSchema")?;
+    let mut copies = openapi::Schemas::new(input);
+    let mut schema = copies.copy(input, 0)?;
+    let defs = std::mem::take(&mut copies.defs);
+    let map = schema
+        .as_object_mut()
+        .context("expected MCP object schema")?;
+    if map.contains_key("properties") {
+        map.entry("type").or_insert(json!("object"));
+    }
+    ensure!(
+        map.get("type").is_some_and(|t| t == "object"),
+        "expected MCP object schema"
+    );
+    if map.get("additionalProperties") == Some(&json!({})) {
+        map.insert("additionalProperties".into(), json!(true));
+    }
+    map.entry("additionalProperties").or_insert(json!(false));
+    if !defs.is_empty() {
+        map.insert("$defs".into(), Value::Object(defs));
+    }
+    openapi::ensure_valid(&mut schema);
+    Ok(schema)
 }
 
 pub(super) fn app(doc: Value) -> Result<Value> {
@@ -146,6 +197,7 @@ pub(super) fn app(doc: Value) -> Result<Value> {
     );
     let binary = executable(doc["binary"].as_str().context("missing app binary")?)?;
     let mut commands = vec![];
+    let mut undeclared = 0;
     for (name, spec) in doc["commands"].as_object().context("missing command map")? {
         let mut properties = json!({});
         let mut defaults = json!({});
@@ -246,10 +298,58 @@ pub(super) fn app(doc: Value) -> Result<Value> {
             .map(ToKebabCase::to_kebab_case)
             .collect::<Vec<_>>()
             .join(" ");
-        commands.push(json!({"command":command,"summary":summary(&spec["summary"]),"argv":argv,"defaults":defaults,"paths":paths,"timeout_ms":timeout,"verify_output":spec["verify_output"],"destructive":spec["destructive"]==true,"input_schema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}}));
+        ensure!(
+            spec["destructive"].is_null() || spec["destructive"].is_boolean(),
+            "destructive must be true or false in {command}"
+        );
+        let read_only = spec["read_only"] == true;
+        ensure!(
+            !read_only || spec["destructive"] != true,
+            "{command} cannot be read_only and destructive"
+        );
+        // Without a declaration the effect is unknown. Null says so to the caller.
+        let destructive = if read_only {
+            json!(false)
+        } else {
+            spec["destructive"].clone()
+        };
+        let mut entry = json!({"command":command,"summary":summary(&spec["summary"]),"argv":argv,"defaults":defaults,"paths":paths,"timeout_ms":timeout,"verify_output":spec["verify_output"],"destructive":destructive,"input_schema":{"type":"object","properties":properties,"required":required,"additionalProperties":false}});
+        if read_only {
+            entry["annotations"] = json!({"readOnlyHint": true});
+        }
+        undeclared += usize::from(destructive.is_null());
+        commands.push(entry);
     }
-    Ok(json!({"backend":"app","binary":binary,"commands":commands}))
+    let mut out = json!({"backend":"app","binary":binary,"commands":commands});
+    if undeclared > 0 {
+        out["warnings"] = json!([format!(
+            "{undeclared} command(s) do not declare their effect. Set \"read_only\": true or \"destructive\": true|false in the manifest"
+        )]);
+    }
+    Ok(out)
 }
+
+/// Verbs that discard data in common programs. Passthrough clients ask before forwarding them.
+const GUARDED: &[&str] = &[
+    "rm",
+    "rmi",
+    "remove",
+    "delete",
+    "del",
+    "destroy",
+    "prune",
+    "purge",
+    "drop",
+    "uninstall",
+    "reset",
+    "wipe",
+    "kill",
+    "erase",
+    "unlink",
+    "clean",
+    "revoke",
+    "terminate",
+];
 
 pub(super) fn cli(source: &str) -> Result<Value> {
     let binary = executable(source)?;
@@ -295,7 +395,12 @@ pub(super) fn cli(source: &str) -> Result<Value> {
     let mut commands = vec![];
     let mut section = false;
     let mut push = |cmd: &str, description: &str, args: Vec<&str>| {
-        commands.push(json!({"command":cmd,"summary":description,"argv":args,"passthrough":true,"timeout_ms":30000,"input_schema":{"type":"object","properties":{},"additionalProperties":false}}));
+        let destructive = match cmd {
+            "backend-help" => json!(false),
+            _ if GUARDED.contains(&cmd) => json!(true),
+            _ => Value::Null,
+        };
+        commands.push(json!({"command":cmd,"summary":description,"argv":args,"passthrough":true,"destructive":destructive,"guard":GUARDED,"timeout_ms":30000,"input_schema":{"type":"object","properties":{},"additionalProperties":false}}));
     };
     push("run", "Forward arguments after --", vec![]);
     push("backend-help", "Show original help", vec!["--help"]);
@@ -467,7 +572,7 @@ fn download_github_tarball(owner: &str, repo: &str, dest: &Path) -> Result<()> {
     Ok(())
 }
 
-pub(super) fn repository(source: &str) -> Result<Value> {
+pub(super) fn repository(source: &str, origin: &openapi::Origin) -> Result<Value> {
     let temp;
     let path = if let Some(slug) = source.strip_prefix("https://github.com/") {
         let clean_slug = slug.trim_end_matches('/').trim_end_matches(".git");
@@ -549,8 +654,8 @@ pub(super) fn repository(source: &str) -> Result<Value> {
         path
     };
     let doc = document(&file)?;
-    if doc.get("openapi").is_some() {
-        openapi::compile(&doc)
+    if doc.get("openapi").is_some() || doc.get("swagger").is_some() {
+        openapi::compile(&doc, origin)
     } else {
         app(doc)
     }

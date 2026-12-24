@@ -1,6 +1,6 @@
-# Install Cli-craft 0.5 natively (Windows, macOS, Linux — zero compilers required)
+# Install Cli-craft 0.6 natively (Windows, macOS, Linux — zero compilers required)
 
-Cli-craft (`0.5.0`) is a **cross-platform, native-first CLI builder**. Prebuilt release archives include both `cli-craft` and `cli-craft-runtime`, so an AI agent or developer can download, verify, build, test, and install standalone native CLIs **without installing Rust, a C compiler, Git, Node.js, or Python first**.
+Cli-craft (`0.6.0`) is a **cross-platform, native-first CLI builder**. Prebuilt release archives include both `cli-craft` and `cli-craft-runtime`, so an AI agent or developer can download, verify, build, test, and install standalone native CLIs **without installing Rust, a C compiler, Git, Node.js, or Python first**.
 
 Run commands on the user's machine when installing locally. A hosted sandbox only installs into that sandbox.
 
@@ -19,7 +19,7 @@ cli-craft --version
 command -v cli-craft && cli-craft --version
 ```
 
-If version `0.5.0` is already installed, run `cli-craft env check --json` and skip to Step 3.
+If version `0.6.0` is already installed, run `cli-craft env check --json` and skip to Step 3.
 
 ## 2. Zero-install native download (no Rust, no Git, no C compiler)
 
@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get
 # curl -fsSL https://raw.githubusercontent.com/erwin-rs/Cli-craft/main/scripts/get-cli-craft.sh | CLI_CRAFT_INSTALL_DIR="$PWD/.cli-craft-tools/bin" sh
 ```
 
-For a project-local install, run `.\.cli-craft-tools\bin\cli-craft.exe` on Windows or `./.cli-craft-tools/bin/cli-craft` on Linux and macOS. The Windows download script selects the revised v0.5.0 installer automatically.
+For a project-local install, run `.\.cli-craft-tools\bin\cli-craft.exe` on Windows or `./.cli-craft-tools/bin/cli-craft` on Linux and macOS.
 
 ### Verify native readiness
 
@@ -77,7 +77,7 @@ rmdir "$demo_dir"
 cli-craft audit run --bin "$HOME/.local/bin/craft-demo" --runs 3 --json
 ```
 
-Expect a JSON plan for `GET /pets` with integer `limit: 3`, `"build_mode": "pack"`, `"zero_install": true`, and a `Gold` conformance audit (`8/8` gates). The generated CLI runs without `cli-craft` or the original spec file.
+Expect a JSON plan for `GET /pets` with integer `limit: 3`, `"build_mode": "pack"`, `"zero_install": true`, and an audit with `"certifies": "interface+behavior"`. The generated CLI runs without `cli-craft` or the original spec file.
 
 ## 4. Build a CLI from scratch for a real target (including REA reverse engineering)
 

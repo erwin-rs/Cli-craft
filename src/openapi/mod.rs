@@ -35,6 +35,8 @@ pub struct OpenApiCallRequest {
     pub base_url: Option<String>,
     pub auth_env: Option<String>,
     pub dry_run: bool,
+    pub confirmed: bool,
+    pub allow_insecure_http: bool,
     pub timeout_ms: u64,
 }
 
@@ -320,6 +322,33 @@ where
         }));
     }
 
+    if !op.read_only && !req.confirmed {
+        return Err(AppError::validation(
+            "CONFIRMATION_REQUIRED",
+            format!("'{}' sends {} and may change data", op.id, op.method),
+            "Preview it with --dry-run. Add --yes only when the user authorized this exact action.",
+        )
+        .with_details(json!({ "operation": op.id, "method": op.method }))
+        .with_next_actions(vec![schema_cmd.to_string()]));
+    }
+    let carries_secret = req.auth_env.is_some()
+        || op
+            .parameters
+            .iter()
+            .any(|p| p.location == "header" && is_secret_key(&p.name));
+    if carries_secret
+        && full_url.starts_with("http://")
+        && !is_loopback_url(&full_url)
+        && !req.allow_insecure_http
+    {
+        return Err(AppError::validation(
+            "INSECURE_AUTH_URL",
+            "Refusing to send credentials over cleartext http:// to another machine",
+            "Use https://, or pass --allow-insecure-http for a trusted private network.",
+        )
+        .with_next_actions(vec![schema_cmd.to_string()]));
+    }
+
     execute_http_request(
         op,
         &full_url,
@@ -329,6 +358,13 @@ where
         req.timeout_ms,
         schema_cmd,
     )
+}
+
+fn is_loopback_url(url: &str) -> bool {
+    let host = url
+        .split_once("://")
+        .map_or("", |(_, rest)| rest.split(['/', '?']).next().unwrap_or(""));
+    host.starts_with("[::1]") || matches!(host.split(':').next(), Some("localhost" | "127.0.0.1"))
 }
 
 fn load_openapi_spec(
@@ -373,11 +409,11 @@ fn load_openapi_spec(
         Some("yaml" | "yml")
     );
     let doc: Value = if is_yaml {
-        serde_yaml_ng::from_str(&raw).map_err(|e| {
+        crate::generate::yaml::parse(raw.as_bytes()).map_err(|e| {
             AppError::validation(
                 "INVALID_OPENAPI_SPEC",
                 format!(
-                    "Failed to parse OpenAPI YAML spec '{}': {e}",
+                    "Failed to parse OpenAPI YAML spec '{}': {e:#}",
                     validated.normalized
                 ),
                 "Provide a valid OpenAPI 3.0 or 3.1 JSON or YAML document.",
@@ -831,6 +867,12 @@ fn execute_http_request(
         .and_then(|s| s.trim().parse::<u64>().ok())
         .map(|secs| secs.saturating_mul(1_000));
 
+    let location = response
+        .headers()
+        .get("location")
+        .and_then(|v| v.to_str().ok())
+        .map(str::to_owned);
+
     let raw_body = response
         .body_mut()
         .with_config()
@@ -873,7 +915,8 @@ fn execute_http_request(
     }
 
     if status == 429 || (500..=599).contains(&status) {
-        let mut err = AppError::transient(
+        let mut err = uncertain(
+            op,
             "HTTP_TRANSIENT_ERROR",
             format!("HTTP {status} transient error calling '{}'", op.id),
             "Retry the request with backoff.",
@@ -885,10 +928,31 @@ fn execute_http_request(
             "status": status,
         }))
         .with_next_actions(vec![schema_cmd.to_string()]);
-        if let Some(ms) = retry_after_ms {
+        if op.read_only
+            && let Some(ms) = retry_after_ms
+        {
             err = err.with_retry_after_ms(ms);
         }
         return Err(err);
+    }
+
+    if (300..400).contains(&status) {
+        return Err(AppError::operational(
+            "HTTP_REDIRECT",
+            format!(
+                "HTTP {status} redirect was not followed calling '{}'",
+                op.id
+            ),
+            "Pass the final API root with --base-url.",
+        )
+        .with_details(json!({
+            "operation": op.id,
+            "method": op.method,
+            "url": full_url,
+            "status": status,
+            "location": location,
+        }))
+        .with_next_actions(vec![schema_cmd.to_string()]));
     }
 
     if status >= 400 {
@@ -937,6 +1001,20 @@ fn execute_http_request(
     }))
 }
 
+/// A failed read can be repeated. A failed write may have happened, so it never is.
+fn uncertain(op: &OperationDef, code: &str, message: String, hint: &str) -> AppError {
+    if op.read_only {
+        AppError::transient(code, message, hint)
+    } else {
+        AppError::transient(
+            code,
+            message,
+            "The write may have been applied. Check its state before trying again.",
+        )
+        .without_retry()
+    }
+}
+
 fn send_without_body(
     mut req: ureq::RequestBuilder<ureq::typestate::WithoutBody>,
     wire_headers: &[(String, SecretString)],
@@ -977,7 +1055,8 @@ fn map_ureq_error(
     schema_cmd: &str,
 ) -> AppError {
     match err {
-        ureq::Error::Timeout(kind) => AppError::transient(
+        ureq::Error::Timeout(kind) => uncertain(
+            op,
             "HTTP_TIMEOUT",
             format!("HTTP request for '{}' timed out ({kind:?})", op.id),
             "Retry the request or increase timeout.",
@@ -998,7 +1077,8 @@ fn map_ureq_error(
             "url": full_url,
         }))
         .with_next_actions(vec![schema_cmd.to_string()]),
-        other => AppError::transient(
+        other => uncertain(
+            op,
             "HTTP_TRANSPORT_ERROR",
             format!("HTTP transport error calling '{}': {other}", op.id),
             "Check network connectivity and retry.",
@@ -1128,6 +1208,8 @@ mod tests {
             base_url: None,
             auth_env: Some("PET_API_TOKEN".to_string()),
             dry_run: true,
+            confirmed: true,
+            allow_insecure_http: false,
             timeout_ms: 5_000,
         };
 
@@ -1154,6 +1236,8 @@ mod tests {
             base_url: None,
             auth_env: None,
             dry_run: true,
+            confirmed: true,
+            allow_insecure_http: false,
             timeout_ms: 5_000,
         };
 
@@ -1224,6 +1308,8 @@ mod tests {
             base_url: None,
             auth_env: None,
             dry_run: true,
+            confirmed: true,
+            allow_insecure_http: false,
             timeout_ms: 5_000,
         };
         let err = cmd_call(&unknown_op, tmp.path()).expect_err("unknown op");
@@ -1237,6 +1323,8 @@ mod tests {
             base_url: None,
             auth_env: Some("CLI_CRAFT_MISSING_ENV_FOR_TEST".to_string()),
             dry_run: true,
+            confirmed: true,
+            allow_insecure_http: false,
             timeout_ms: 5_000,
         };
         let err = call_with_env(&missing_auth, tmp.path(), |_| None).expect_err("missing auth");
@@ -1257,6 +1345,8 @@ mod tests {
                 base_url: None,
                 auth_env: None,
                 dry_run: true,
+                confirmed: true,
+                allow_insecure_http: false,
                 timeout_ms: 5_000,
             },
             tmp.path(),
@@ -1280,6 +1370,8 @@ mod tests {
                     base_url: None,
                     auth_env: None,
                     dry_run: true,
+                    confirmed: true,
+                    allow_insecure_http: false,
                     timeout_ms: 5_000,
                 },
                 tmp.path(),
@@ -1352,6 +1444,8 @@ mod tests {
             base_url: Some(base_url.clone()),
             auth_env: Some("PET_API_TOKEN".to_string()),
             dry_run: false,
+            confirmed: true,
+            allow_insecure_http: false,
             timeout_ms: 5_000,
         };
         let res = call_with_env(&req, tmp.path(), |name| {
@@ -1387,6 +1481,8 @@ mod tests {
             base_url: Some(base_url_get),
             auth_env: None,
             dry_run: false,
+            confirmed: true,
+            allow_insecure_http: false,
             timeout_ms: 5_000,
         };
         let res_get = cmd_call(&req_get, tmp.path()).expect("live get ok");
@@ -1412,6 +1508,8 @@ mod tests {
                 base_url: Some(url_401),
                 auth_env: None,
                 dry_run: false,
+                confirmed: true,
+                allow_insecure_http: false,
                 timeout_ms: 5_000,
             },
             tmp.path(),
@@ -1432,6 +1530,8 @@ mod tests {
                 base_url: Some(url_404),
                 auth_env: None,
                 dry_run: false,
+                confirmed: true,
+                allow_insecure_http: false,
                 timeout_ms: 5_000,
             },
             tmp.path(),
@@ -1455,6 +1555,8 @@ mod tests {
                 base_url: Some(url_429),
                 auth_env: None,
                 dry_run: false,
+                confirmed: true,
+                allow_insecure_http: false,
                 timeout_ms: 5_000,
             },
             tmp.path(),

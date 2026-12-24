@@ -119,7 +119,7 @@ with tempfile.TemporaryDirectory() as temp, ThreadingHTTPServer(("127.0.0.1", 0)
         assert run(binary.name, "schema")
         subprocess.run([binary.name, "--help"], env=env, cwd=work, check=True, stdout=subprocess.DEVNULL)
     assert run("notes", "count-words", "--text", "uno dos") == {"words": 2}
-    assert run("remote", "echo", "--value", "42") == {"value": 42}
+    assert run("remote", "echo", "--value", "42", "--yes") == {"value": 42}
     assert run("git-client", "run", "--", "--version")["stdout"].startswith("git version")
     assert run("scores", "best", "--scores", '[{"name":"Sol","points":1}]')["name"] == "Sol"
     assert run("blender-cli", "scene", "create", "--output", "foo.blend", "--dry-run")["dry_run"]

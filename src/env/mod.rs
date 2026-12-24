@@ -8,6 +8,17 @@ use crate::core::error::AppError;
 use crate::core::storage::{XdgPaths, default_bin_dir, default_projects_dir, local_tools_dir};
 
 pub const REA_REPO_URL: &str = "https://github.com/morluto/rea";
+/// Reviewed REA release. A pinned version keeps `npx` from running code published later.
+pub const REA_PACKAGE: &str = "rea-agents@7.2.0";
+
+/// Package that `npx` runs. Set CLI_CRAFT_REA_PACKAGE to choose another reviewed version.
+#[must_use]
+pub fn rea_package() -> String {
+    env::var("CLI_CRAFT_REA_PACKAGE")
+        .ok()
+        .filter(|p| p.starts_with("rea-agents@") && !p.chars().any(char::is_whitespace))
+        .unwrap_or_else(|| REA_PACKAGE.to_owned())
+}
 pub const CLI_CRAFT_RELEASES_URL: &str = "https://github.com/erwin-rs/Cli-craft/releases/latest";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum, Default)]
@@ -48,7 +59,7 @@ impl EnvScope {
 pub enum ReaInvocation {
     /// Direct `rea` executable (`CLI_CRAFT_REA_BIN` or `rea` on PATH / local tools)
     Binary(PathBuf),
-    /// Node.js `npx` runner invoking `npx -y rea-agents@latest` on demand
+    /// Node.js `npx` runner invoking `npx -y rea-agents@7.2.0` on demand
     Npx(PathBuf),
 }
 
@@ -57,7 +68,7 @@ impl ReaInvocation {
     pub fn display_mode(&self) -> &'static str {
         match self {
             Self::Binary(_) => "rea",
-            Self::Npx(_) => "npx rea-agents@latest",
+            Self::Npx(_) => "npx rea-agents",
         }
     }
 
@@ -125,10 +136,9 @@ pub fn find_runtime_binary() -> Option<(PathBuf, &'static str)> {
 pub fn find_executable(names: &[&str]) -> Option<PathBuf> {
     let mut search_dirs: Vec<PathBuf> = Vec::new();
 
-    // 1. Project-local temporary tools directory (`.cli-craft-tools`)
-    if let Ok(cwd) = env::current_dir() {
-        let proj_tools = cwd.join(".cli-craft-tools");
-        push_tool_subdirs(&mut search_dirs, &proj_tools);
+    // 1. Project-local tools, only when the user already runs Cli-craft from that directory.
+    if let Some(dir) = project_tools_dir().filter(|d| is_trusted_tools_dir(d)) {
+        push_tool_subdirs(&mut search_dirs, &dir);
     }
 
     // 2. User-configured or data-dir local tools directory
@@ -142,6 +152,25 @@ pub fn find_executable(names: &[&str]) -> Option<PathBuf> {
     }
 
     find_on_path(names)
+}
+
+fn project_tools_dir() -> Option<PathBuf> {
+    env::current_dir().ok().map(|d| d.join(".cli-craft-tools"))
+}
+
+/// A repository can ship its own `.cli-craft-tools`. Running programs from it would let any
+/// cloned project execute code, so presence alone is not enough.
+fn is_trusted_tools_dir(dir: &Path) -> bool {
+    let Ok(dir) = dir.canonicalize() else {
+        return false;
+    };
+    let runs_from_here = env::current_exe()
+        .and_then(|exe| exe.canonicalize())
+        .is_ok_and(|exe| exe.starts_with(&dir));
+    runs_from_here
+        || env::var_os("CLI_CRAFT_TOOLS_DIR")
+            .and_then(|v| PathBuf::from(v).canonicalize().ok())
+            .is_some_and(|chosen| chosen.starts_with(&dir) || dir.starts_with(&chosen))
 }
 
 fn push_tool_subdirs(out: &mut Vec<PathBuf>, root: &Path) {
@@ -223,7 +252,7 @@ fn is_runnable_file(path: &Path) -> bool {
     }
 }
 
-/// Locate REA (`rea` binary directly, or `npx` to invoke `npx -y rea-agents@latest`).
+/// Locate REA (`rea` binary directly, or `npx` to invoke `npx -y rea-agents@7.2.0`).
 #[must_use]
 pub fn find_rea_invocation() -> Option<ReaInvocation> {
     if let Some(raw) = env::var_os("CLI_CRAFT_REA_BIN").filter(|v| !v.is_empty()) {
@@ -258,17 +287,17 @@ pub fn install_guidance(tool: &str) -> Value {
         }),
         ("rea", "windows") => json!({
             "reference_url": REA_REPO_URL,
-            "global": "winget install OpenJS.NodeJS.LTS  # then run REA on demand with: npx -y rea-agents@latest inspect-artifact <target> --json (or link https://github.com/morluto/rea)",
+            "global": "winget install OpenJS.NodeJS.LTS  # then run REA on demand with: npx -y rea-agents@7.2.0 inspect-artifact <target> --json (or link https://github.com/morluto/rea)",
             "local_or_temp": "Download the official Node.js Windows x64 portable .zip from https://nodejs.org/dist/ into .cli-craft-tools\\node (or %TEMP%\\cli-craft-tools\\node), set CLI_CRAFT_TOOLS_DIR to that folder, and Cli-craft will auto-detect npx to run REA without any global install. Delete the folder when finished.",
         }),
         ("rea", "macos") => json!({
             "reference_url": REA_REPO_URL,
-            "global": "brew install node  # then run REA on demand with: npx -y rea-agents@latest inspect-artifact <target> --json (https://github.com/morluto/rea)",
+            "global": "brew install node  # then run REA on demand with: npx -y rea-agents@7.2.0 inspect-artifact <target> --json (https://github.com/morluto/rea)",
             "local_or_temp": "Extract an official Node.js tarball from https://nodejs.org/dist/ into ./.cli-craft-tools/node (or /tmp/cli-craft-tools/node) and set CLI_CRAFT_TOOLS_DIR to that folder. Cli-craft auto-detects npx there with zero global changes.",
         }),
         ("rea", _) => json!({
             "reference_url": REA_REPO_URL,
-            "global": "Install Node.js LTS (e.g. via your package manager or nvm), then REA runs on demand via: npx -y rea-agents@latest inspect-artifact <target> --json (https://github.com/morluto/rea)",
+            "global": "Install Node.js LTS (e.g. via your package manager or nvm), then REA runs on demand via: npx -y rea-agents@7.2.0 inspect-artifact <target> --json (https://github.com/morluto/rea)",
             "local_or_temp": "Extract an official Node.js Linux tarball from https://nodejs.org/dist/ into ./.cli-craft-tools/node (or /tmp/cli-craft-tools/node) and set CLI_CRAFT_TOOLS_DIR to that folder. Cli-craft auto-detects npx there; remove the folder afterwards.",
         }),
         ("rust", "windows") => json!({
@@ -358,7 +387,7 @@ pub fn missing_dependency_error(tool: &str, code: &str, strictly_required_for: &
     .with_next_actions(vec![format!("cli-craft env check --for {tool} --json")])
 }
 
-fn dir_is_on_path(target: &Path) -> bool {
+pub(crate) fn dir_is_on_path(target: &Path) -> bool {
     let Some(path_var) = env::var_os("PATH") else {
         return false;
     };
@@ -454,7 +483,7 @@ pub fn cmd_check(scope: EnvScope, strict: bool) -> Result<Value, AppError> {
             "id": "node",
             "available": node.is_some(),
             "resolved_path": node.as_ref().map(|p| p.to_string_lossy().into_owned()),
-            "required_for": "Optional. Strictly required ONLY for Node (.js) script adapters or invoking REA via `npx -y rea-agents@latest`.",
+            "required_for": "Optional. Strictly required ONLY for Node (.js) script adapters or invoking REA via `npx -y rea-agents@7.2.0`.",
             "install_options": install_guidance("node"),
         }),
         json!({
@@ -521,6 +550,14 @@ pub fn cmd_check(scope: EnvScope, strict: bool) -> Result<Value, AppError> {
         ));
     }
 
+    let ignored_tools = project_tools_dir()
+        .filter(|d| d.is_dir() && !is_trusted_tools_dir(d))
+        .map(|d| {
+            json!({
+                "path": d.to_string_lossy(),
+                "reason": "Programs inside the current directory are not trusted by default. Set CLI_CRAFT_TOOLS_DIR to this path if you put them there.",
+            })
+        });
     let bin_in_path = bin_dir.as_deref().is_some_and(dir_is_on_path);
 
     Ok(json!({
@@ -543,6 +580,8 @@ pub fn cmd_check(scope: EnvScope, strict: bool) -> Result<Value, AppError> {
             "runtime_dir": paths.runtime_dir.to_string_lossy().into_owned(),
         },
         "missing_required": missing_required,
+        "ignored_tools_dir": ignored_tools,
+        "rea_package": rea_package(),
         "tools": tools,
         "dependency_policy": "Cli-craft builds standalone native CLIs without installing Rust, C compilers, Git, Node, or Python when cli-craft-runtime is present. External tools are requested only when strictly required (e.g. Node.js for REA reverse engineering, or Rust for custom compiled Rust source) and may be installed globally or temporarily inside a project-local/temp folder.",
     }))

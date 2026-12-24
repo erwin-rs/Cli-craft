@@ -41,6 +41,14 @@ impl PackedBundle {
             adapter: adapter.unwrap_or_default(),
         }
     }
+
+    #[must_use]
+    pub fn with_version(mut self, version: Option<String>) -> Self {
+        if let Some(version) = version {
+            self.version = version;
+        }
+        self
+    }
 }
 
 /// Write a single self-contained native executable by copying `runtime_bin` and

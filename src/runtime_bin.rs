@@ -63,6 +63,15 @@ mod backend {
             crate::bundle().adapter.as_str()
         }
         include!("../templates/native/process.rs");
+        include!("core/tree.rs");
+    }
+
+    pub(super) fn plan(data: &Value, op: &Value, params: &Value, opts: &Options) -> Result<Value> {
+        match string(&data["backend"]) {
+            "openapi" => http::plan(data, op, params, opts),
+            "mcp" => mcp_backend::plan(data, op, params, opts),
+            _ => process::plan(data, op, params, opts),
+        }
     }
 
     pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> Result<Value> {

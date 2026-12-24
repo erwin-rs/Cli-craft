@@ -27,20 +27,32 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
         }
         err
     })?;
-    for key in profile.header_env.values() {
-        if let Ok(secret) = env::var(key)
-            && !secret.is_empty()
-            && result.to_string().contains(&secret)
-        {
-            return Err(failure_code(
-                "CREDENTIAL_ECHO_BLOCKED",
-                "withheld response containing credentials",
-            ));
-        }
-    }
-    Ok(result
-        .get("structuredContent")
-        .filter(|v| !v.is_null())
-        .cloned()
-        .unwrap_or(result))
+    let secrets: Vec<String> = profile
+        .header_env
+        .values()
+        .filter_map(|key| env::var(key).ok())
+        .filter(|secret| !secret.is_empty())
+        .collect();
+    let mut result = match result.get("structuredContent").filter(|v| !v.is_null()) {
+        Some(structured) => structured.clone(),
+        None if opts.unwrap => unwrap_text(&result).unwrap_or(result),
+        None => result,
+    };
+    scrub_value(&mut result, &secrets);
+    Ok(result)
+}
+
+/// Many servers return JSON inside a text block. Expose it, so filters can reach the fields.
+fn unwrap_text(result: &Value) -> Option<Value> {
+    let blocks: Option<Vec<&str>> = result["content"]
+        .as_array()?
+        .iter()
+        .map(|block| block["text"].as_str())
+        .collect();
+    let text = blocks.filter(|b| !b.is_empty())?.join("\n");
+    Some(serde_json::from_str(&text).unwrap_or_else(|_| json!({"text": text})))
+}
+
+pub(super) fn plan(data: &Value, op: &Value, _: &Value, _: &Options) -> Result<Value> {
+    Ok(json!({"server": data["profile"]["name"], "tool": op["id"]}))
 }

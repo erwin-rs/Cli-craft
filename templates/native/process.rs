@@ -77,73 +77,173 @@ fn sanitize_stderr(bytes: &[u8]) -> String {
         .collect()
 }
 
-fn configure_command(binary: &str, data: &Value, op: &Value, params: &Value, opts: &Options) -> Result<Command> {
-    let mut cmd = Command::new(binary);
-    if data["backend"] == "script" {
-        let adapter = adapter_source();
-        match binary {
-            "node" => {
-                let launcher = "process.argv.push(require('fs').readFileSync(0,'utf8'));";
-                cmd.args([
-                    "-e",
-                    &format!("{launcher}\n{adapter}"),
-                    string(&op["command"]),
-                ]);
-            }
-            "powershell" | "pwsh" => {
-                cmd.args([
-                    "-NoProfile",
-                    "-NonInteractive",
-                    "-ExecutionPolicy",
-                    "Bypass",
-                    "-Command",
-                    "$s=$args[1]; & ([scriptblock]::Create($s)) $args[0] ([Console]::In.ReadToEnd())",
-                    string(&op["command"]),
-                    adapter,
-                ]);
-            }
-            "sh" => {
-                cmd.args(["-c", adapter, "cli-craft-adapter", string(&op["command"])]);
-            }
-            "py" => {
-                cmd.args([
-                    "-3",
-                    "-c",
-                    "import sys; source=sys.argv.pop(); sys.argv.append(sys.stdin.buffer.read().decode()); exec(compile(source,'<adapter>','exec'))",
-                    string(&op["command"]),
-                    adapter,
-                ]);
-            }
-            _ => {
-                cmd.args([
-                    "-c",
-                    "import sys; source=sys.argv.pop(); sys.argv.append(sys.stdin.buffer.read().decode()); exec(compile(source,'<adapter>','exec'))",
-                    string(&op["command"]),
-                    adapter,
-                ]);
-            }
+/// Linux rejects one argument above 128 KiB and Windows limits the whole command line.
+const INLINE_ADAPTER: usize = if cfg!(windows) { 24_000 } else { 96_000 };
+
+/// Private temporary copy of an adapter that cannot travel as an argument.
+struct AdapterFile(std::path::PathBuf);
+impl Drop for AdapterFile {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
+}
+impl AdapterFile {
+    fn create(binary: &str) -> Result<Option<Self>> {
+        use std::io::Write;
+        let source = adapter_source();
+        let powershell = matches!(binary, "powershell" | "pwsh");
+        if !powershell && source.len() <= INLINE_ADAPTER {
+            return Ok(None);
         }
-    } else {
-        for template in op["argv"]
-            .as_array()
-            .ok_or_else(|| failure("missing argv"))?
+        let ext = match binary {
+            "node" => "js",
+            "sh" => "sh",
+            "powershell" | "pwsh" => "ps1",
+            _ => "py",
+        };
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let path = std::env::temp_dir()
+            .join(format!("{NAME}-{}-{nanos:x}.{ext}", std::process::id()));
+        let mut open = std::fs::OpenOptions::new();
+        open.create_new(true).write(true);
+        #[cfg(unix)]
         {
-            if let Some(arg) = expand(string(template), params)? {
-                cmd.arg(arg);
+            use std::os::unix::fs::OpenOptionsExt;
+            open.mode(0o600);
+        }
+        let fail = |_| failure_code("ADAPTER_WRITE_FAILED", "cannot write the adapter to a temporary file");
+        let mut file = open.open(&path).map_err(fail)?;
+        let saved = Self(path);
+        file.write_all(source.as_bytes()).map_err(fail)?;
+        Ok(Some(saved))
+    }
+}
+
+fn adapter_command(cmd: &mut Command, binary: &str, command: &str, file: Option<&AdapterFile>) {
+    let source = adapter_source();
+    let path = file.map(|f| f.0.to_string_lossy().into_owned());
+    match binary {
+        "node" => {
+            let input = "process.argv.push(require('fs').readFileSync(0,'utf8'));";
+            let code = match &path {
+                Some(p) => format!("{input}\nrequire({});", json!(p)),
+                None => format!("{input}\n{source}"),
+            };
+            cmd.args(["-e", &code, command]);
+        }
+        "powershell" | "pwsh" => {
+            // With -Command, trailing words become script text and $args stays empty. Name the
+            // file and the command inside the script. Stop on errors, so an adapter never goes
+            // on with missing input. Read and write UTF-8 regardless of the console code page.
+            let quote = |s: &str| format!("'{}'", s.replace('\'', "''"));
+            let code = format!(
+                "$ErrorActionPreference='Stop'; \
+                 [Console]::OutputEncoding=[System.Text.UTF8Encoding]::new($false); \
+                 $craftInput=[System.IO.StreamReader]::new([Console]::OpenStandardInput(),[System.Text.UTF8Encoding]::new($false)).ReadToEnd(); \
+                 $craftCode=[System.IO.File]::ReadAllText({},[System.Text.Encoding]::UTF8); \
+                 & ([scriptblock]::Create($craftCode)) {} $craftInput",
+                quote(path.as_deref().unwrap_or("")),
+                quote(command)
+            );
+            cmd.args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-Command",
+                &code,
+            ]);
+        }
+        "sh" => match &path {
+            Some(p) => {
+                cmd.args([p.as_str(), command]);
             }
+            None => {
+                cmd.args(["-c", source, "cli-craft-adapter", command]);
+            }
+        },
+        _ => {
+            if binary == "py" {
+                cmd.arg("-3");
+            }
+            cmd.env("PYTHONUTF8", "1");
+            let load = if path.is_some() {
+                "source=open(sys.argv.pop(),encoding='utf-8').read()"
+            } else {
+                "source=sys.argv.pop()"
+            };
+            let code = format!(
+                "import sys; {load}; sys.argv.append(sys.stdin.buffer.read().decode()); exec(compile(source,'<adapter>','exec'))"
+            );
+            cmd.args(["-c", &code, command, path.as_deref().unwrap_or(source)]);
         }
     }
-    if data["backend"] == "blender" {
-        cmd.args([
-            "--python-expr",
-            adapter_source(),
-            "--",
-            string(&op["command"]),
-            &params.to_string(),
-        ]);
+}
+
+fn expanded(op: &Value, params: &Value, opts: &Options) -> Result<Vec<String>> {
+    let mut args = vec![];
+    for template in op["argv"]
+        .as_array()
+        .ok_or_else(|| failure("missing argv"))?
+    {
+        if let Some(arg) = expand(string(template), params)? {
+            args.push(arg);
+        }
     }
-    cmd.args(&opts.rest);
+    args.extend(opts.rest.iter().cloned());
+    Ok(args)
+}
+
+fn configure_command(
+    binary: &str,
+    data: &Value,
+    op: &Value,
+    params: &Value,
+    opts: &Options,
+    file: Option<&AdapterFile>,
+) -> Result<Command> {
+    let mut cmd = Command::new(binary);
+    match string(&data["backend"]) {
+        "script" => {
+            adapter_command(&mut cmd, binary, string(&op["command"]), file);
+            cmd.args(&opts.rest);
+        }
+        "blender" => {
+            let fixed = op["argv"]
+                .as_array()
+                .ok_or_else(|| failure("missing argv"))?;
+            for template in fixed {
+                if let Some(arg) = expand(string(template), params)? {
+                    cmd.arg(arg);
+                }
+            }
+            cmd.args([
+                "--python-expr",
+                adapter_source(),
+                "--",
+                string(&op["command"]),
+                &params.to_string(),
+            ]);
+            cmd.args(&opts.rest);
+        }
+        _ => {
+            cmd.args(expanded(op, params, opts)?);
+        }
+    }
     Ok(cmd)
+}
+
+pub(super) fn plan(data: &Value, op: &Value, params: &Value, opts: &Options) -> Result<Value> {
+    check_paths(op, params)?;
+    let binary = string(&data["binary"]);
+    if matches!(string(&data["backend"]), "script" | "blender") {
+        return Ok(json!({"binary": binary}));
+    }
+    let mut argv = vec![binary.to_owned()];
+    argv.extend(expanded(op, params, opts)?);
+    Ok(json!({"argv": argv}))
 }
 
 fn spawn_with_cross_platform_fallback(
@@ -153,6 +253,7 @@ fn spawn_with_cross_platform_fallback(
     params: &Value,
     opts: &Options,
     script: bool,
+    file: Option<&AdapterFile>,
 ) -> Result<std::process::Child> {
     let candidates: &[&str] = match primary {
         "python3" => &["python3", "python", "py"],
@@ -162,7 +263,7 @@ fn spawn_with_cross_platform_fallback(
     };
     let mut last_err = None;
     for candidate in candidates {
-        let mut cmd = configure_command(candidate, data, op, params, opts)?;
+        let mut cmd = configure_command(candidate, data, op, params, opts, file)?;
         match cmd
             .stdin(if script {
                 Stdio::piped()
@@ -178,10 +279,10 @@ fn spawn_with_cross_platform_fallback(
                 last_err = Some(e);
                 continue;
             }
-            Err(_) => {
+            Err(e) => {
                 return Err(failure_code(
                     "BACKEND_SPAWN_FAILED",
-                    &format!("cannot start backend '{candidate}'"),
+                    &format!("cannot start backend '{candidate}': {e}"),
                 ));
             }
         }
@@ -196,8 +297,7 @@ fn spawn_with_cross_platform_fallback(
     )))
 }
 
-pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> Result<Value> {
-    let primary_binary = string(&data["binary"]);
+fn check_paths(op: &Value, params: &Value) -> Result<()> {
     if let Some(paths) = op["paths"].as_array() {
         for key in paths {
             if let Some(value) = params.get(string(key)) {
@@ -225,8 +325,16 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
             "choose a new output path",
         ));
     }
+    Ok(())
+}
+
+pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> Result<Value> {
+    let primary_binary = string(&data["binary"]);
+    check_paths(op, params)?;
+    let verify = &op["verify_output"];
+    let output = string(&params[string(&verify["param"])]);
     if opts.native {
-        let mut cmd = configure_command(primary_binary, data, op, params, opts)?;
+        let mut cmd = configure_command(primary_binary, data, op, params, opts, None)?;
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
@@ -242,7 +350,20 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
         }
     }
     let script = data["backend"] == "script";
-    let mut child = spawn_with_cross_platform_fallback(primary_binary, data, op, params, opts, script)?;
+    let file = if script {
+        AdapterFile::create(primary_binary)?
+    } else {
+        None
+    };
+    let mut child = spawn_with_cross_platform_fallback(
+        primary_binary,
+        data,
+        op,
+        params,
+        opts,
+        script,
+        file.as_ref(),
+    )?;
     let input = child.stdin.take().map(|mut pipe| {
         let bytes = params.to_string();
         thread::spawn(move || {
@@ -287,9 +408,11 @@ pub(super) fn run(data: &Value, op: &Value, params: &Value, opts: &Options) -> R
             break status;
         }
         if start.elapsed() > timeout {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(transient_err("BACKEND_TIMEOUT", "backend timeout"));
+            kill_tree(&mut child);
+            return Err(transient_err(
+                "BACKEND_TIMEOUT",
+                &format!("backend exceeded {} ms and was stopped", timeout.as_millis()),
+            ));
         }
         thread::sleep(Duration::from_millis(5));
     };

@@ -66,28 +66,15 @@ try {
     Expand-Archive -Path $zipPath -DestinationPath $extractDir -Force
 
     $installer = Get-ChildItem -Path $extractDir -Recurse -Filter "install.ps1" | Select-Object -First 1
-    if ($installer) {
-        $params = @{}
-        if ($BinDir) { $params["BinDir"] = $BinDir }
-        if ($Local) { $params["Local"] = $true }
-        if ($Temp) { $params["Temp"] = $true }
-        if ($AddToPath) { $params["AddToPath"] = $true }
-        if ($Force) { $params["Force"] = $true }
-        Push-Location
-        try { & $installer.FullName @params } finally { Pop-Location }
-    } else {
-        # Fallback for archives without bundled install.ps1
-        if ([string]::IsNullOrWhiteSpace($BinDir)) {
-            $BinDir = if ($Temp) { Join-Path $env:TEMP "cli-craft-bin" }
-                      elseif ($Local) { Join-Path (Get-Location).Path ".cli-craft-tools\bin" }
-                      else { Join-Path $env:LOCALAPPDATA "cli-craft\bin" }
-        }
-        New-Item -ItemType Directory -Force -Path $BinDir | Out-Null
-        Get-ChildItem -Path $extractDir -Recurse -Filter "cli-craft*.exe" | ForEach-Object {
-            Copy-Item -Path $_.FullName -Destination (Join-Path $BinDir $_.Name) -Force:$Force
-        }
-        & (Join-Path $BinDir "cli-craft.exe") --version
-    }
+    if (-not $installer) { throw "The archive has no installer. Nothing was installed." }
+    $params = @{}
+    if ($BinDir) { $params["BinDir"] = $BinDir }
+    if ($Local) { $params["Local"] = $true }
+    if ($Temp) { $params["Temp"] = $true }
+    if ($AddToPath) { $params["AddToPath"] = $true }
+    if ($Force) { $params["Force"] = $true }
+    Push-Location
+    try { & $installer.FullName @params } finally { Pop-Location }
 } finally {
     Remove-Item -Path $work -Recurse -Force -ErrorAction SilentlyContinue
 }

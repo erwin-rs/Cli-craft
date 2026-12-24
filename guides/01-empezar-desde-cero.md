@@ -1,6 +1,6 @@
 # Empezar desde cero (Windows, macOS y Linux — sin instalar compiladores)
 
-Cli-craft (`0.5.0`) es un **constructor de CLIs independientes** diseñado para funcionar de forma nativa (**native-first**) en Windows, macOS y Linux **sin tener que instalar Rust, compilador C, Git, Node.js ni Python**.
+Cli-craft (`0.6.0`) es un **constructor de CLIs independientes** diseñado para funcionar de forma nativa (**native-first**) en Windows, macOS y Linux **sin tener que instalar Rust, compilador C, Git, Node.js ni Python**.
 
 Solo cuando una tarea puntual realmente exige una herramienta externa (por ejemplo Node.js para hacer ingeniería inversa con REA, o Rust si querés compilar código Rust personalizado), Cli-craft te avisa claramente y te da las dos opciones: instalarla globalmente o temporalmente en una carpeta local/temporal (`.cli-craft-tools/`).
 

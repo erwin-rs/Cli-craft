@@ -117,7 +117,7 @@ fn rejects_ambiguous_or_unsafe_input() {
     .unwrap();
     let err = run(dir, &["generate", "--mcp", "input.json"], false);
     assert!(!err.to_string().contains("sensitive"));
-    fs::write(dir.join("input.json"),r##"{"openapi":"3.0.0","paths":{"/a":{"get":{"parameters":[{"$ref":"#/bad"}]}}},"bad":{"name":"x","in":"query","schema":{"$ref":"#/bad"}}}"##).unwrap();
+    fs::write(dir.join("input.json"),r##"{"openapi":"3.0.0","paths":{"/a":{"get":{"parameters":[{"$ref":"https://example.com/other.json#/bad"}]}}}}"##).unwrap();
     run(dir, &["generate", "--openapi", "input.json"], false);
     assert!(!dir.join("cli-projects/input-cli").exists());
 }
@@ -261,8 +261,16 @@ fn tolerant_openapi_records_unsupported_operations_as_gaps_and_preserves_descrip
                     }],
                     "responses": { "200": { "description": "ok" } }
                 }
-            }
-        }
+            },
+            "/matrix/{id}": {
+                "get": {
+                    "parameters": [{ "name": "id", "in": "path", "required": true, "style": "matrix",
+                                     "schema": { "type": "string" } }]
+                }
+            },
+            "/digest": { "get": { "security": [{ "digest": [] }] } }
+        },
+        "components": { "securitySchemes": { "digest": { "type": "http", "scheme": "digest" } } }
     });
     fs::write(dir.join("mixed.json"), spec.to_string()).unwrap();
     let res = run(
@@ -270,7 +278,7 @@ fn tolerant_openapi_records_unsupported_operations_as_gaps_and_preserves_descrip
         &["generate", "--openapi", "mixed.json", "--name", "mixed"],
         true,
     );
-    assert_eq!(res["command_count"], 1);
+    assert_eq!(res["command_count"], 3);
     assert_eq!(res["gaps"], 2);
 
     let proj = dir.join("cli-projects/mixed");

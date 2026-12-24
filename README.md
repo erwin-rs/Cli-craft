@@ -4,7 +4,7 @@
 
 [Interactive site](https://erwin-rs.github.io/Cli-craft/) · [Quickstart (Zero-Install)](https://erwin-rs.github.io/Cli-craft/get-started.md) · [Builder skill](skills/cli-craft/SKILL.md) · [Generation reference](guides/generation.md) · [Guía en español](guides/01-empezar-desde-cero.md) · [Command reference](SKILL.md)
 
-Cli-craft (`0.5.0`) is a **cross-platform, native-first CLI builder** for AI agents and developers. Give your coding agent this repository URL on a fresh Windows, macOS, or Linux machine:
+Cli-craft (`0.6.0`) is a **cross-platform, native-first CLI builder** for AI agents and developers. Give your coding agent this repository URL on a fresh Windows, macOS, or Linux machine:
 
 1. **Zero-install native start**: Prebuilt release archives ship `cli-craft` together with `cli-craft-runtime` for Windows, macOS, and Linux. You can download, verify, build, test, and install standalone native CLIs **without installing Rust, a C compiler, Git, Node.js, or Python**.
 2. **Build CLIs from scratch — even when no CLI or public API exists**: Observe real responses directly for APIs, or use **[REA (Reverse Engineer Anything)](https://github.com/morluto/rea)** to reverse-engineer apps, websites, Electron bundles, desktop programs, games, and binaries, uncover their endpoints/protocols/exports, and build a brand-new standalone CLI from that evidence.
@@ -73,12 +73,14 @@ petstore pets list --limit 3 --dry-run
 ```
 
 ```json
-{"dry_run":true,"command":"pets list","backend":"openapi","params":{"limit":3},"method":"GET","path":"/pets","requires_confirmation":false,"native":false,"planned_actions":[{"op":"openapi","command":"pets list","method":"GET","path":"/pets"}]}
+{"dry_run":true,"command":"pets list","backend":"openapi","params":{"limit":3},"method":"GET","path":"/pets","url":"https://api.example.com/v1/pets?limit=3","auth":{"ready":true,"sent":false},"requires_confirmation":false,"native":false,"planned_actions":[{"op":"openapi","command":"pets list","method":"GET","path":"/pets"}]}
 ```
 
 - **Default project directory**: `~/cli-projects/petstore` (Windows: `%USERPROFILE%\cli-projects\petstore`)
 - **Default executable directory**: `~/.local/bin/petstore` (Windows: `%LOCALAPPDATA%\cli-craft\bin\petstore.exe`)
 - **Zero-compiler pack formats**: `--bundle single` (default, one self-contained native binary with SHA-256 verified `CLICRAFT_PACK_V1` trailer) or `--bundle sidecar` (untouched runtime binary + sibling `<name>.clicraft.json`).
+- **Real APIs**: `--openapi` takes a file or an HTTPS URL, in OpenAPI 3 or Swagger 2.0. A test builds the complete public descriptions of GitHub, Stripe, OpenAI, Discord, Twilio, Box, Asana, Spotify and Sentry on every change.
+- **Writes ask first**: `POST`, `PUT`, `PATCH`, `DELETE` and MCP tools that do not declare themselves safe need `--yes`.
 
 ### Example 2: Discover an undocumented API from real responses first
 
@@ -98,7 +100,7 @@ Only operations confirmed by real 2xx responses enter the generated HTTP draft; 
 When a program, website, Electron app, desktop software, game, or binary does not expose a CLI or public API, Cli-craft integrates directly with **[REA](https://github.com/morluto/rea)** — without bundling REA's codebase:
 
 ```sh
-# Check if REA (`rea` or `npx rea-agents@latest`) is ready; prints global & temp install options if missing
+# Check if REA (`rea` or a pinned `npx rea-agents`) is ready; prints global & temp install options if missing
 cli-craft env check --for rea --json
 
 # Run any REA preset (artifact, javascript, desktop, contract, dotnet, jvm, apk, sqlite)
@@ -118,14 +120,14 @@ REA is kept decoupled so you never pay for it unless reverse engineering is actu
 | Target | How to build from scratch | Zero-install runtime? |
 |---|---|---|
 | **Undocumented app / binary / web / game** | `research <target> --rea <preset>\|--rea-cmd ...` → build HTTP contract or adapter → `generate --install` | Builder: yes · REA analysis notifies if Node.js is needed |
-| **Observed / REST / OpenAPI 3 API** | `research URL --get /path` or `generate --openapi api.yaml --install` | **100% zero external deps** |
+| **Observed / REST / OpenAPI 3 / Swagger 2 API** | `research URL --get /path` or `generate --openapi api.yaml --install` | **100% zero external deps** |
 | **Local app / OS automation** | `generate --app manifest.json [--script adapter.ps1\|.sh\|.py\|.js] --install` | **Yes** with native binary, `.ps1` (Windows), or `.sh` (Linux/macOS) |
 | **MCP server (stdio or HTTP)** | `generate --mcp profile.json --install` | Built-in MCP client (keeps target MCP server) |
 | **GitHub repository** | `generate https://github.com/owner/repo --install` | **Yes** — fetches HTTPS tarball natively without `git` |
 | **Blender** | `generate --app blender --install` | Built-in adapter (requires Blender) |
 | **Existing CLI** | `generate --cli <bin> --install` | Wraps existing binary with JSON/schema contract |
 
-All existing Cli-craft utilities remain available and cross-platform: `env check`, `research`, `generate`, `audit` (Gold 8/8 conformance gates), `mcp` (Unix daemon + automatic direct fallback on Windows), `openapi`, `app`, `preview` (+ optional `viewer-go`), `matrix`, `config`, `schema`, `skill`, and `validate-path`.
+All existing Cli-craft utilities remain available and cross-platform: `env check`, `research`, `generate`, `audit` (interface conformance, plus behavior checks for HTTP clients), `mcp` (Unix daemon + automatic direct fallback on Windows), `openapi`, `app`, `preview` (+ optional `viewer-go`), `matrix`, `config`, `schema`, `skill`, and `validate-path`.
 
 ---
 

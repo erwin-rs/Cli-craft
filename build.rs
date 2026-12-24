@@ -7,6 +7,7 @@ fn main() {
     println!("cargo:rerun-if-changed=templates/native/http.rs");
     println!("cargo:rerun-if-changed=templates/native/mcp.rs");
     println!("cargo:rerun-if-changed=templates/native/process.rs");
+    println!("cargo:rerun-if-changed=src/core/tree.rs");
 
     let template = fs::read_to_string("templates/native/main.rs")
         .expect("read templates/native/main.rs for cli-craft-runtime")
@@ -44,6 +45,10 @@ fn main() {
     assert!(
         adapted.contains("Ok(bundle().catalog.clone())"),
         "build.rs failed to adapt catalog() in templates/native/main.rs"
+    );
+    assert!(
+        adapted.contains("\"version\": bundle().version.as_str(),"),
+        "build.rs failed to adapt the version in templates/native/main.rs"
     );
     assert!(
         adapted.contains("fn run_packed_cli() {"),

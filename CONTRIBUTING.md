@@ -24,15 +24,21 @@ git checkout -b mi-mejora
 
 ### 2. Verificá el núcleo Rust (`cli-craft`)
 
-Antes de subir un cambio, corré estas 4 comprobaciones. Todas deben salir limpias:
+Antes de subir un cambio, corré estas comprobaciones. Todas deben salir limpias:
 
 ```bash
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
+cargo build --release --locked --bins
 cargo test
-cargo build --release --locked
+python3 tests/regressions.py ./target/release/cli-craft
+python3 tests/agent_contract.py ./target/release/cli-craft
 python3 tests/standalone.py ./target/release/cli-craft
+python3 tests/compiled.py ./target/release/cli-craft
+python3 scripts/build-llms.py
 ```
+
+Si corregís un error, agregá en `tests/regressions.py` una prueba que falle sin tu cambio. Si tocás el generador OpenAPI, corré también `python3 tests/real_apis.py ./target/release/cli-craft`, que descarga descripciones públicas reales.
 
 Después corré la auto-auditoría del estándar 2026:
 
@@ -79,3 +85,11 @@ Si agregaste o modificaste comandos del registro interno, regenerá el resumen o
 - Contá en 2 o 3 líneas **qué problema resuelve** tu cambio.
 - Pegá la salida real de los tests que corriste.
 - Mantené los commits pequeños y enfocados en una sola tarea.
+
+---
+
+## Publicar una versión
+
+1. Cambiá la versión en `Cargo.toml`, `src/main.rs`, `spec/` y la documentación, y anotá los cambios en `CHANGELOG.md`.
+2. Esperá que la CI de `main` termine bien.
+3. Creá y subí la etiqueta: `git tag -a v0.6.0 -m "Cli-craft 0.6.0" && git push origin v0.6.0`. El flujo `release.yml` compila, prueba, firma la procedencia y publica las descargas.

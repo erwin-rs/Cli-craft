@@ -89,15 +89,68 @@ pub fn cmd_tools(
     server: &str,
     refresh: bool,
     search: Option<&str>,
+    dry_run: bool,
 ) -> Result<(Vec<Value>, Value), AppError> {
     let paths = XdgPaths::resolve();
+    if dry_run && (refresh || load_cached_tools(&mcp_cache_file(&paths, server)).is_none()) {
+        validate_server_name(server)?;
+        let profile = load_server_profile(&paths, server)?;
+        // Discovery would start or contact the server, so only describe it.
+        let plan = json!({
+            "dry_run": true,
+            "op": "mcp.tools_list",
+            "server": profile.name,
+            "transport": profile.transport,
+            "starts_process": profile.command,
+            "contacts": profile.url,
+        });
+        return Ok((vec![plan], json!({ "dry_run": true })));
+    }
     tools_with_paths(&paths, server, refresh, search)
 }
 
 /// Invoke an MCP tool via the persistent Unix socket daemon (stdio) or Streamable HTTP (`ureq`).
-pub fn cmd_call(server: &str, tool: &str, params: Value, dry_run: bool) -> Result<Value, AppError> {
+pub fn cmd_call(
+    server: &str,
+    tool: &str,
+    params: Value,
+    dry_run: bool,
+    confirmed: bool,
+) -> Result<Value, AppError> {
     let paths = XdgPaths::resolve();
+    if !dry_run && !confirmed {
+        require_confirmation(&paths, server, tool)?;
+    }
     call_with_paths(&paths, server, tool, params, dry_run)
+}
+
+/// The protocol treats a tool as destructive unless its annotations say otherwise.
+fn require_confirmation(paths: &XdgPaths, server: &str, tool: &str) -> Result<(), AppError> {
+    let safe = |tools: &[Value]| {
+        tools.iter().find(|t| t["name"] == tool).map(|t| {
+            let hints = &t["annotations"];
+            hints["readOnlyHint"] == true || hints["destructiveHint"] == false
+        })
+    };
+    validate_server_name(server)?;
+    let cached = load_cached_tools(&mcp_cache_file(paths, server)).map(|c| c.raw_tools);
+    let mut known = cached.as_deref().and_then(safe);
+    if known != Some(true) {
+        // The cache may predate the tool or its annotations.
+        tools_with_paths(paths, server, true, None)?;
+        known = load_cached_tools(&mcp_cache_file(paths, server)).and_then(|c| safe(&c.raw_tools));
+    }
+    match known {
+        // An unknown tool goes on to the server, which rejects it with its own error.
+        Some(true) | None => Ok(()),
+        Some(false) => Err(AppError::validation(
+            "CONFIRMATION_REQUIRED",
+            format!("MCP tool '{tool}' may change data"),
+            "Preview it with --dry-run. Add --yes only when the user authorized this exact action.",
+        )
+        .with_details(json!({ "server": server, "tool": tool }))
+        .with_next_actions(vec!["cli-craft schema mcp.call --json".to_string()])),
+    }
 }
 
 /// Inspect status of one or all persistent MCP Unix socket daemons.
@@ -107,8 +160,21 @@ pub fn cmd_daemon_status(server: Option<&str>) -> Result<Value, AppError> {
 }
 
 /// Gracefully shut down one or all persistent MCP Unix socket daemons.
-pub fn cmd_daemon_stop(server: Option<&str>) -> Result<Value, AppError> {
+pub fn cmd_daemon_stop(server: Option<&str>, dry_run: bool) -> Result<Value, AppError> {
     let paths = XdgPaths::resolve();
+    if dry_run {
+        let status = daemon_status_with_paths(&paths, server)?;
+        let entries = status["daemons"]
+            .as_array()
+            .cloned()
+            .unwrap_or_else(|| vec![status.clone()]);
+        let planned: Vec<Value> = entries
+            .iter()
+            .filter(|d| d["active"] == true)
+            .map(|d| json!({ "op": "mcp.daemon_stop", "server": d["server"], "pid": d["pid"] }))
+            .collect();
+        return Ok(json!({ "dry_run": true, "planned_actions": planned }));
+    }
     daemon_stop_with_paths(&paths, server)
 }
 
@@ -645,7 +711,7 @@ fn summarize_mcp_tool(tool: &Value) -> Value {
         .and_then(|a| a.get("destructiveHint").or_else(|| a.get("destructive")))
         .or_else(|| tool.get("destructive"))
         .and_then(Value::as_bool)
-        .unwrap_or(false);
+        .unwrap_or(!read_only);
 
     let required_params: Vec<String> = tool
         .get("inputSchema")
@@ -798,14 +864,13 @@ fn daemon_status_with_paths(paths: &XdgPaths, server: Option<&str>) -> Result<Va
         } else {
             return Err(server_not_found(name));
         };
-        let info = daemon::query_daemon_status(paths, name, default_idle);
-        return serde_json::to_value(&info).map_err(|e| {
-            AppError::operational(
-                "SERIALIZE_FAILED",
-                format!("Failed to serialize daemon status: {e}"),
-                "Retry the command.",
-            )
-        });
+        let mut infos = daemon::query_daemon_status(paths, name, default_idle);
+        let mut status = json!(infos.remove(0));
+        if !infos.is_empty() {
+            // Several credential sets or registrations are in use at the same time.
+            status["other_instances"] = json!(infos);
+        }
+        return Ok(status);
     }
 
     let mut names: BTreeSet<String> = profiles.keys().cloned().collect();
@@ -817,17 +882,12 @@ fn daemon_status_with_paths(paths: &XdgPaths, server: Option<&str>) -> Result<Va
     let mut active_count = 0usize;
     for name in &names {
         let default_idle = profiles.get(name).map_or(300, |p| p.idle_secs);
-        let info = daemon::query_daemon_status(paths, name, default_idle);
-        if info.active {
-            active_count += 1;
+        for info in daemon::query_daemon_status(paths, name, default_idle) {
+            if info.active {
+                active_count += 1;
+            }
+            daemons.push(json!(info));
         }
-        daemons.push(serde_json::to_value(&info).map_err(|e| {
-            AppError::operational(
-                "SERIALIZE_FAILED",
-                format!("Failed to serialize daemon status: {e}"),
-                "Retry the command.",
-            )
-        })?);
     }
 
     Ok(json!({

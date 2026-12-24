@@ -120,6 +120,14 @@ impl AppError {
         self
     }
 
+    /// Keep the transient category for an outcome that nobody should repeat blindly.
+    #[must_use]
+    pub fn without_retry(mut self) -> Self {
+        self.0.retryable = false;
+        self.0.retry_after_ms = None;
+        self
+    }
+
     #[must_use]
     pub fn usage(
         code: impl Into<String>,

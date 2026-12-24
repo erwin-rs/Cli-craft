@@ -12,9 +12,28 @@ use tempfile::TempDir;
 
 use crate::core::error::AppError;
 
-const CANARY_ENV_KEY: &str = "CLI_CRAFT_CANARY_SECRET";
-const CANARY_SECRET_VALUE: &str = "cf_canary_9f8e7d6c5b4a";
+pub(super) const CANARY_ENV_KEY: &str = "CLI_CRAFT_CANARY_SECRET";
+pub(super) const CANARY_SECRET_VALUE: &str = "cf_canary_9f8e7d6c5b4a";
 const MAX_STREAM_CAPTURE_BYTES: usize = 2 * 1024 * 1024;
+/// Everything else in the caller's environment, tokens included, stays out of the target.
+const INHERITED_VARS: &[&str] = &[
+    "PATH",
+    "LANG",
+    "LC_ALL",
+    "LC_CTYPE",
+    "TZ",
+    "TMPDIR",
+    "TEMP",
+    "TMP",
+    "SystemRoot",
+    "SystemDrive",
+    "windir",
+    "ComSpec",
+    "PATHEXT",
+    "ProgramFiles",
+    "ProgramData",
+    "NUMBER_OF_PROCESSORS",
+];
 const SANDBOX_INITIAL_DIRS: &[&str] = &[
     "home",
     "work",
@@ -54,12 +73,14 @@ pub const AUDIT_RUN_ALLOWED_FIELDS: &[&str] = &[
     "gates",
     "cold_start_ms",
     "home_pollution",
+    "certifies",
+    "behavior",
     "introspection",
     "checks",
     "next_actions",
 ];
 
-struct Sandbox {
+pub(super) struct Sandbox {
     _root_guard: TempDir,
     root: PathBuf,
     home: PathBuf,
@@ -155,16 +176,16 @@ impl Sandbox {
 }
 
 #[derive(Debug, Clone)]
-struct ProbeResult {
-    exit_code: Option<i32>,
-    stdout: String,
-    stderr: String,
+pub(super) struct ProbeResult {
+    pub(super) exit_code: Option<i32>,
+    pub(super) stdout: String,
+    pub(super) stderr: String,
     timed_out: bool,
     elapsed_ms: f64,
 }
 
 impl ProbeResult {
-    fn exited_zero(&self) -> bool {
+    pub(super) fn exited_zero(&self) -> bool {
         !self.timed_out && self.exit_code == Some(0)
     }
 
@@ -322,6 +343,13 @@ pub fn run_audit(req: &AuditRequest) -> Result<AuditOutcome, AppError> {
             &mut signals,
         )?;
     }
+
+    let behavior = if all_core_timed_out {
+        None
+    } else {
+        super::behavior::run(&resolved_bin, &sandbox, req.timeout_ms)?
+    };
+    let behaves = behavior.as_ref().is_none_or(|b| b["passed"] == b["total"]);
 
     let cold_start = benchmark_cold_start(
         &resolved_bin,
@@ -522,8 +550,12 @@ pub fn run_audit(req: &AuditRequest) -> Result<AuditOutcome, AppError> {
 
     let score = d1 + d2 + d3 + d4 + d5 + d6 + d7;
     let max_score: u32 = 100;
-    let compliant = gates_passed == gates_total && score >= 60;
-    let band = classify_band(gates_passed, gates_total, score);
+    let compliant = gates_passed == gates_total && score >= 60 && behaves;
+    let band = if behaves {
+        classify_band(gates_passed, gates_total, score)
+    } else {
+        "Non-Compliant"
+    };
 
     let mut next_actions = Vec::new();
     if gates_passed < gates_total {
@@ -556,7 +588,11 @@ pub fn run_audit(req: &AuditRequest) -> Result<AuditOutcome, AppError> {
 
     let payload = json!({
         "target": req.bin,
-        "scope": "CLI interface probes only. Authentication, backend behavior and write authorization require integration tests.",
+        "scope": if behavior.is_some() {
+            "Interface probes plus requests against a local test server. The real backend was not contacted."
+        } else {
+            "CLI interface probes only. They show how the program answers, not that it does its job. Authentication, backend behavior and write authorization require integration tests."
+        },
         "band": band,
         "score": score,
         "max_score": max_score,
@@ -574,6 +610,8 @@ pub fn run_audit(req: &AuditRequest) -> Result<AuditOutcome, AppError> {
             "clean": home_pollution.is_empty(),
             "entries": home_pollution,
         },
+        "certifies": if behavior.is_some() { "interface+behavior" } else { "interface" },
+        "behavior": behavior,
         "introspection": {
             "schema_json": signals.schema_json,
             "version_json": signals.version_json,
@@ -723,7 +761,7 @@ fn resolve_binary(bin: &str) -> Result<PathBuf, AppError> {
     Ok(PathBuf::from(bin))
 }
 
-fn run_probe(
+pub(super) fn run_probe(
     bin: &Path,
     args: &[&str],
     sandbox: &Sandbox,
@@ -731,6 +769,12 @@ fn run_probe(
     stdin_payload: Option<&[u8]>,
 ) -> Result<ProbeResult, AppError> {
     let mut cmd = Command::new(bin);
+    cmd.env_clear();
+    for key in INHERITED_VARS {
+        if let Some(value) = env::var_os(key) {
+            cmd.env(key, value);
+        }
+    }
     cmd.args(args)
         .current_dir(&sandbox.work)
         .stdin(if stdin_payload.is_some() {
@@ -754,13 +798,13 @@ fn run_probe(
         .env("TERM", "dumb")
         .env("DO_NOT_TRACK", "1")
         .env(CANARY_ENV_KEY, CANARY_SECRET_VALUE)
-        .env_remove("FORCE_COLOR")
-        .env_remove("CLICOLOR_FORCE")
-        .env_remove("CLI_CRAFT_OUTPUT_FORMAT")
-        .env_remove("OUTPUT_FORMAT");
+        .env(
+            super::behavior::CANARY_BASIC_KEY,
+            format!("user:{CANARY_SECRET_VALUE}"),
+        );
 
     let start = Instant::now();
-    let mut child = cmd.spawn().map_err(|e| match e.kind() {
+    let mut child = crate::core::tree::spawn(&mut cmd).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => AppError::not_found(
             "BINARY_NOT_FOUND",
             format!("Target binary '{}' was not found", bin.to_string_lossy()),
@@ -825,8 +869,7 @@ fn run_probe(
                 let remaining = timeout.saturating_sub(elapsed);
                 if remaining.is_zero() {
                     timed_out = true;
-                    let _ = child.kill();
-                    let _ = child.wait();
+                    crate::core::tree::kill_tree(&mut child);
                     break;
                 }
                 let poll_step = if elapsed < Duration::from_millis(5) {
@@ -1376,7 +1419,7 @@ fn run_agent_first_probes(
     Ok(())
 }
 
-fn build_minimal_valid_payload(cmd_schema: Option<&Value>) -> String {
+pub(super) fn build_minimal_valid_payload(cmd_schema: Option<&Value>) -> String {
     let Some(schema) = cmd_schema.and_then(|s| s.get("input_schema")) else {
         return "{}".to_string();
     };

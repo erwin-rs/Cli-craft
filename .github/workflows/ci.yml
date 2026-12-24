@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,183 +17,52 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  windows-install:
-    runs-on: windows-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - name: Verify PowerShell project-local installation from the public release
-        shell: powershell
-        run: |
-          $project = (Get-Location).Path
-          .\scripts\get-cli-craft.ps1 -Local
-          if ((Get-Location).Path -ne $project) { throw "Installer changed working directory" }
-          & "$project\.cli-craft-tools\bin\cli-craft.exe" env check --for pack --strict --json
-          if ($LASTEXITCODE) { throw "Local installation is incomplete" }
+  packages:
+    uses: ./.github/workflows/build.yml
 
   rust:
-    name: Rust (fmt, clippy, test, self-audit, standalone)
+    name: Lint, contracts and self-audit
     runs-on: ubuntu-latest
+    timeout-minutes: 40
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Install Rust stable toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo fmt --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo build --locked --bins
+      - run: cargo test --locked
+      - run: cargo build --locked --release --bins
+      - run: ./target/release/cli-craft audit run --bin ./target/release/cli-craft --runs 5 --json
+      - run: python3 tests/agent_contract.py ./target/release/cli-craft
+      - run: python3 tests/standalone.py ./target/release/cli-craft
+      - run: python3 tests/compiled.py ./target/release/cli-craft
+      - run: python3 scripts/build-llms.py --check
 
-      - name: Cache Cargo registry and build artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Check formatting
-        run: cargo fmt --check
-
-      - name: Run Clippy lints
-        run: cargo clippy --locked --all-targets -- -D warnings
-
-      - name: Build both cli-craft and cli-craft-runtime (debug) for test suite
-        run: cargo build --locked --bins
-
-      - name: Run Rust test suite
-        run: cargo test --locked
-
-      - name: Build release binaries & run Gold conformance self-audit
-        run: |
-          cargo build --locked --release --bins
-          ./target/release/cli-craft env check --json
-          ./target/release/cli-craft audit run --bin ./target/release/cli-craft --runs 5 --json
-
-      - name: Verify zero-compiler native packing without Cargo/Rust/Git on PATH
-        run: |
-          tmp=$(mktemp -d)
-          cp ./target/release/cli-craft ./target/release/cli-craft-runtime "$tmp/"
-          env -i HOME="$tmp" PATH="$tmp:/usr/bin:/bin" \
-            "$tmp/cli-craft" generate --openapi examples/petstore.json \
-            --name zero-install-pets --output "$tmp/proj" --bin-dir "$tmp/bin" \
-            --build-mode pack --install --json
-          rm -f "$tmp/cli-craft" "$tmp/cli-craft-runtime"
-          env -i HOME="$tmp" PATH="$tmp/bin" "$tmp/bin/zero-install-pets" pets list --limit 3 --dry-run
-          ./target/release/cli-craft audit run --bin "$tmp/bin/zero-install-pets" --runs 3 --json
-          rm -rf "$tmp"
-
-      - name: Generate, verify, install and isolate standalone clients
-        run: python3 tests/agent_contract.py ./target/release/cli-craft
-      - name: Standalone client matrix
-        run: python3 tests/standalone.py ./target/release/cli-craft
-        timeout-minutes: 25
+  real-apis:
+    name: Public API descriptions
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+      - run: cargo build --locked --release --bins
+      - run: python3 tests/real_apis.py ./target/release/cli-craft
 
   viewer-go:
-    name: Go Viewer (gofmt, vet, race tests)
+    name: Go viewer
     runs-on: ubuntu-latest
     defaults:
       run:
         working-directory: viewer-go
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: viewer-go/go.mod
-
-      - name: Check gofmt
-        run: |
-          unformatted=$(gofmt -l .)
-          if [ -n "$unformatted" ]; then
-            echo "Files not formatted with gofmt:"
-            echo "$unformatted"
-            exit 1
-          fi
-
-      - name: Run go vet
-        run: go vet ./...
-
-      - name: Run Go tests with race detector
-        run: go test -race ./...
-
-  native-build:
-    name: Native cross-platform build, zero-compiler pack test & checksums
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-15-intel, windows-latest]
-    runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - name: Build cli-craft and cli-craft-runtime
-        run: cargo build --locked --release --bins
-      - name: Start the Python test interpreter before timed subprocess checks
-        if: runner.os == 'Windows'
-        run: python3 -c "import json, pathlib, sys; print(sys.executable)"
-      - name: Run unit tests on native OS
-        run: cargo test --locked --lib
-      - name: Test zero-compiler native packing and package release artifacts
-        shell: bash
-        run: |
-          exe=cli-craft
-          rt=cli-craft-runtime
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            exe=cli-craft.exe
-            rt=cli-craft-runtime.exe
-          fi
-          mkdir -p dist
-          cp "target/release/$exe" "target/release/$rt" dist/
-          if [[ "$RUNNER_OS" == Windows ]]; then
-            cp scripts/install.ps1 dist/
-          else
-            cp scripts/install-local.sh dist/
-          fi
-
-          # Verify zero-compiler native packing using only dist/ binaries
-          "dist/$exe" env check --for pack --strict --json
-          "dist/$exe" generate --openapi examples/petstore.json \
-            --output demo-pack --name example-client --bin-dir demo-bin \
-            --build-mode pack --install --json
-          "demo-bin/example-client$(if [[ "$RUNNER_OS" == Windows ]]; then echo .exe; fi)" pets list --limit 3 --dry-run
-
-          # Also verify sidecar bundle mode
-          "dist/$exe" generate --openapi examples/petstore.json \
-            --output demo-sidecar --name example-sidecar --bin-dir demo-bin \
-            --build-mode pack --bundle sidecar --install --json
-          "demo-bin/example-sidecar$(if [[ "$RUNNER_OS" == Windows ]]; then echo .exe; fi)" schema --json
-
-          cd dist
-          if command -v sha256sum >/dev/null; then
-            sha256sum "$exe" "$rt" > SHA256SUMS
-          else
-            shasum -a 256 "$exe" "$rt" > SHA256SUMS
-          fi
-      - name: Test the packaged installer from a separate project
-        if: runner.os == 'Windows'
-        shell: powershell
-        run: |
-          $project = (Get-Location).Path
-          .\dist\install.ps1 -Local
-          if ((Get-Location).Path -ne $project) { throw "Installer changed working directory" }
-          & "$project\.cli-craft-tools\bin\cli-craft.exe" env check --for pack --strict --json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: cli-craft-${{ runner.os }}-${{ runner.arch }}
-          path: dist/
-      - name: Cross-compile macOS ARM64 binaries and checksums
-        if: runner.os == 'macOS'
-        shell: bash
-        run: |
-          rustup target add aarch64-apple-darwin
-          cargo build --locked --release --bins --target aarch64-apple-darwin
-          file target/aarch64-apple-darwin/release/cli-craft | grep -q 'arm64'
-          file target/aarch64-apple-darwin/release/cli-craft-runtime | grep -q 'arm64'
-          mkdir -p dist-arm64
-          cp target/aarch64-apple-darwin/release/cli-craft \
-             target/aarch64-apple-darwin/release/cli-craft-runtime \
-             scripts/install-local.sh dist-arm64/
-          (cd dist-arm64 && shasum -a 256 cli-craft cli-craft-runtime > SHA256SUMS)
-      - uses: actions/upload-artifact@v4
-        if: runner.os == 'macOS'
-        with:
-          name: cli-craft-macOS-ARM64
-          path: dist-arm64/
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -race ./...

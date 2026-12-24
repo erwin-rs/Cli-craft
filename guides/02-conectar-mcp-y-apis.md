@@ -7,7 +7,7 @@ Después de [preparar Cli-craft](01-empezar-desde-cero.md), podés construir CLI
 Cuando una aplicación, web, binario o juego no ofrece una CLI ni una API documentada, el agente usa **[REA](https://github.com/morluto/rea)** para inspeccionar su estructura, endpoints, exportaciones o protocolos y construir una CLI nueva desde cero:
 
 ```sh
-# 1. Revisar si REA (`rea` o `npx rea-agents@latest`) está disponible
+# 1. Revisar si REA (`rea` o `npx rea-agents`) está disponible
 cli-craft env check --for rea --json
 
 # 2. Investigar con cualquier preset de REA (artifact, javascript, desktop, contract, dotnet, jvm, apk, sqlite)
@@ -50,6 +50,25 @@ notas count-words --text "hola desde Córdoba"
 ```
 
 El cliente generado embebe su propio cliente MCP (stdio o Streamable HTTP). En Windows, `cli-craft mcp tools` y `cli-craft mcp call` usan invocación directa automáticamente (en Linux/macOS aprovechan el daemon Unix socket).
+
+## APIs con OpenAPI o Swagger
+
+```sh
+cli-craft generate --openapi https://petstore3.swagger.io/api/v3/openapi.json --name tienda --install
+cli-craft generate --openapi api.yaml --credential-env api_key=MI_CLAVE --name mi-api --install
+```
+
+Acepta un archivo o una dirección HTTPS, en OpenAPI 3 o Swagger 2.0. Una operación que no se puede convertir queda en `gap_details` y el resto funciona. Si la API usa OAuth 2, vos aportás el token de acceso en una variable de entorno.
+
+## Qué comandos piden permiso
+
+Cada comando informa su efecto en `schema COMANDO`:
+
+- `destructive: true`: puede cambiar o borrar datos y pide `--yes`. Vale para POST, PUT, PATCH, DELETE y para las herramientas MCP que no declaran ser seguras.
+- `destructive: false`: solo lee o agrega, según una declaración.
+- `destructive: null`: nadie declaró el efecto. No lo tomes como seguro.
+
+Después de revisar un comando, corregilo con `--read-only NOMBRE` (solo lee) o `--confirm NOMBRE` (gasta, envía o publica). En un manifiesto, escribí `"read_only": true` o `"destructive": true` en cada comando.
 
 ## Repositorios GitHub (sin instalar `git`)
 

@@ -6,7 +6,9 @@ mod discover;
 mod emit;
 mod openapi;
 pub mod pack;
+mod swagger;
 mod update;
+pub(crate) mod yaml;
 
 use crate::core::error::AppError;
 use anyhow::{Context, Result, bail, ensure};
@@ -75,7 +77,7 @@ pub(super) fn run_with_timeout(
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = cmd.spawn()?;
+    let mut child = crate::core::tree::spawn(cmd)?;
 
     fn spawn_drain<R: Read + Send + 'static>(
         pipe: Option<R>,
@@ -115,7 +117,7 @@ pub(super) fn run_with_timeout(
         let elapsed = start.elapsed();
         if elapsed >= timeout {
             timed_out = true;
-            let _ = child.kill();
+            crate::core::tree::kill_tree(&mut child);
             break child.wait()?;
         }
         let step = if elapsed < Duration::from_millis(50) {
@@ -211,7 +213,7 @@ pub struct Generate {
     /// Explicit input (use with --from)
     #[arg(long, requires = "from")]
     source: Option<String>,
-    /// OpenAPI 3 JSON or YAML
+    /// OpenAPI 3 or Swagger 2.0 description, JSON or YAML, local file or HTTPS URL
     #[arg(long)]
     openapi: Option<String>,
     /// Trusted MCP profile file or registered server name. Starts a session.
@@ -223,15 +225,24 @@ pub struct Generate {
     /// Trusted executable. Probes --help.
     #[arg(long)]
     cli: Option<String>,
-    /// Refresh a trusted embedded contract in a new project. Review local source changes separately.
-    #[arg(long, requires="output", conflicts_with_all=["install","adapter","script"])]
+    /// Refresh the engine of a generated project into a new directory. Edited engines are preserved.
+    #[arg(long, requires="output", conflicts_with_all=["adapter","script"])]
     update: Option<String>,
-    /// Map an OpenAPI header or scheme to an environment variable NAME (repeatable)
+    /// API root to use when the description has none, or a relative or wrong one
+    #[arg(long, value_name = "URL")]
+    base_url: Option<String>,
+    /// Map a scheme or header to an environment variable NAME (repeatable). Without a declared scheme use bearer=ENV, basic=ENV, header:NAME=ENV or query:NAME=ENV
     #[arg(long, alias = "header-env", value_name = "SCHEME=ENV")]
     credential_env: Vec<String>,
     /// Exempt one reviewed read-only OpenAPI POST path from confirmation
     #[arg(long, value_name = "PATH")]
     read_only_post: Vec<String>,
+    /// Mark a reviewed command, tool or "METHOD /path" as read-only, so it needs no --yes (repeatable)
+    #[arg(long, value_name = "NAME")]
+    read_only: Vec<String>,
+    /// Require --yes for a command, tool or "METHOD /path" that spends, sends or publishes (repeatable)
+    #[arg(long, value_name = "NAME")]
+    confirm: Vec<String>,
     /// Output package and command name
     #[arg(long)]
     name: Option<String>,
@@ -244,6 +255,9 @@ pub struct Generate {
     /// Test, build and install an independent executable
     #[arg(long)]
     install: bool,
+    /// Rebuild from scratch over an existing project and Cli-craft executable. Both go to a backup first.
+    #[arg(long, conflicts_with = "update")]
+    replace: bool,
     /// Installation directory (defaults to ~/.local/bin on Unix or %LOCALAPPDATA%\cli-craft\bin on Windows)
     #[arg(long, requires = "install")]
     bin_dir: Option<PathBuf>,
@@ -273,6 +287,8 @@ pub struct Generate {
     evidence: Option<PathBuf>,
 }
 
+const MAX_DOCUMENT: u64 = 64 * 1024 * 1024;
+
 fn read(path: &Path) -> Result<Vec<u8>> {
     if !path.exists() {
         return Err(TypedError(AppError::not_found(
@@ -283,23 +299,158 @@ fn read(path: &Path) -> Result<Vec<u8>> {
         .into());
     }
     ensure!(
-        path.is_file() && fs::metadata(path)?.len() <= 16 * 1024 * 1024,
-        "expected a regular file of at most 16 MiB: {}",
+        path.is_file() && fs::metadata(path)?.len() <= MAX_DOCUMENT,
+        "expected a regular file of at most 64 MiB: {}",
         path.display()
     );
     Ok(fs::read(path)?)
 }
 fn document(path: &Path) -> Result<Value> {
     let raw = read(path)?;
-    if matches!(
+    let yaml = matches!(
         path.extension().and_then(|s| s.to_str()),
         Some("yaml" | "yml")
-    ) {
-        serde_yaml_ng::from_slice(&raw).map_err(|_| anyhow::anyhow!("invalid YAML descriptor"))
+    );
+    parse_document(&raw, yaml).with_context(|| format!("cannot read {}", path.display()))
+}
+fn parse_document(raw: &[u8], yaml: bool) -> Result<Value> {
+    let json = || serde_json::from_slice(raw).context("invalid JSON descriptor");
+    let start = raw.iter().find(|b| !b.is_ascii_whitespace());
+    if yaml && start != Some(&b'{') {
+        yaml::parse(raw)
     } else {
-        serde_json::from_slice(&raw).context("invalid JSON descriptor")
+        json()
     }
 }
+/// Download a public API description. Only HTTPS, or HTTP on this machine.
+fn download(url: &str) -> Result<Value> {
+    let host = url
+        .split_once("://")
+        .map(|(_, rest)| rest.split(['/', ':']).next().unwrap_or(""))
+        .unwrap_or("");
+    ensure!(
+        !url.contains('@')
+            && (url.starts_with("https://")
+                || url.starts_with("http://") && matches!(host, "127.0.0.1" | "localhost")),
+        "use an HTTPS URL without credentials"
+    );
+    let agent = crate::core::http::build_agent(Duration::from_secs(60), 5);
+    let mut reply = agent
+        .get(url)
+        .header("Accept", "application/json, application/yaml, */*;q=0.5")
+        .header(
+            "User-Agent",
+            concat!("cli-craft/", env!("CARGO_PKG_VERSION")),
+        )
+        .call()
+        .map_err(|e| {
+            TypedError(AppError::transient(
+                "DOWNLOAD_FAILED",
+                format!("cannot download {url}: {e}"),
+                "Check the URL and the connection, or download the file and pass its path.",
+            ))
+        })?;
+    let status = reply.status().as_u16();
+    ensure!(status == 200, "{url} answered HTTP {status}");
+    let raw = reply
+        .body_mut()
+        .with_config()
+        .limit(MAX_DOCUMENT)
+        .read_to_vec()
+        .context("cannot read the API description")?;
+    // Servers often label YAML as plain text, so the content decides.
+    parse_document(&raw, true).with_context(|| format!("cannot read {url}"))
+}
+fn is_url(source: &str) -> bool {
+    source.starts_with("https://") || source.starts_with("http://")
+}
+
+/// Find commands by name, tool name or "METHOD /path".
+fn select<'a>(commands: &'a mut [Value], name: &str) -> Result<&'a mut Value> {
+    let wanted = |op: &Value| {
+        op["command"] == name
+            || op["id"] == name
+            || op["method"].as_str().is_some_and(|m| {
+                op["path"].as_str().is_some_and(|p| {
+                    name.split_once(' ')
+                        .is_some_and(|(a, b)| a.eq_ignore_ascii_case(m) && b == p)
+                })
+            })
+    };
+    commands
+        .iter_mut()
+        .find(|op| wanted(op))
+        .with_context(|| format!("no command, tool or operation is called '{name}'"))
+}
+
+/// A credential for an API whose description forgets to declare one.
+fn custom_scheme(key: &str) -> Option<Value> {
+    let (kind, location, name) = match key.split_once(':') {
+        None if key == "bearer" => ("bearer", "header", "Authorization"),
+        None if key == "basic" => ("basic", "header", "Authorization"),
+        Some(("header", name)) => ("apiKey", "header", name),
+        Some(("query", name)) => ("apiKey", "query", name),
+        Some(("cookie", name)) => ("apiKey", "cookie", name),
+        _ => return None,
+    };
+    let valid = !name.is_empty()
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b"-_.".contains(&b));
+    valid.then(|| json!({"scheme": key, "kind": kind, "in": location, "name": name}))
+}
+
+/// The previous project and executable, moved aside until the new ones are in place.
+#[derive(Default)]
+struct Backup {
+    dir: Option<PathBuf>,
+    project: Option<(PathBuf, PathBuf)>,
+}
+impl Backup {
+    fn dir(&mut self, output: &Path, name: &str) -> Result<PathBuf> {
+        if let Some(dir) = &self.dir {
+            return Ok(dir.clone());
+        }
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_millis());
+        let parent = output
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .unwrap_or(Path::new("."));
+        let dir = parent
+            .join(".cli-craft-backups")
+            .join(format!("{name}-{stamp}"));
+        crate::core::storage::ensure_private_dir(&dir).map_err(TypedError)?;
+        self.dir = Some(dir.clone());
+        Ok(dir)
+    }
+    fn undo(&mut self) {
+        if let Some((original, saved)) = self.project.take() {
+            // The new directory was created by this run and did not pass its checks.
+            let _ = fs::remove_dir_all(&original);
+            let _ = fs::rename(saved, original);
+        }
+    }
+}
+
+/// Only replace programs that Cli-craft generated.
+fn is_generated_client(path: &Path) -> bool {
+    if pack::load_bundle_for_exe(path).is_ok_and(|b| b.is_some()) {
+        return true;
+    }
+    run_with_timeout(
+        Command::new(path).arg("version"),
+        Duration::from_secs(10),
+        64 * 1024,
+        64 * 1024,
+    )
+    .ok()
+    .filter(|r| !r.timed_out && r.status.success())
+    .and_then(|r| serde_json::from_slice::<Value>(&r.stdout).ok())
+    .is_some_and(|v| v["generator_version"].is_string())
+}
+
 fn valid_name(s: &str) -> bool {
     s.len() <= 64
         && s.starts_with(|c: char| c.is_ascii_lowercase())
@@ -365,6 +516,7 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         ensure!(
             req.credential_env.is_empty()
                 && req.read_only_post.is_empty()
+                && req.base_url.is_none()
                 && req.evidence.is_none(),
             "update preserves the original contract. Use a fresh source for contract changes"
         );
@@ -396,9 +548,15 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
             .context("set HOME/USERPROFILE or --output")?
             .join(&name),
     };
+    let output_exists = output.try_exists()? || output.is_symlink();
     ensure!(
-        !output.try_exists()? && !output.is_symlink(),
-        "project already exists: {}. Use --update PROJECT --output NEW_DIR for a staged refresh",
+        !output_exists || req.replace,
+        "project already exists: {}. Use --replace to rebuild it with a backup, or --update PROJECT --output NEW_DIR for a staged refresh",
+        output.display()
+    );
+    ensure!(
+        !output_exists || (!output.is_symlink() && output.join("commands.json").is_file()),
+        "--replace only applies to a generated project: {}",
         output.display()
     );
     let bin = if req.install {
@@ -408,15 +566,26 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
                 .context("set HOME/USERPROFILE/LOCALAPPDATA or --bin-dir")?,
         };
         let dest = dir.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        let taken = dest.try_exists()? || dest.is_symlink();
         ensure!(
-            !dest.try_exists()? && !dest.is_symlink(),
-            "executable already exists: {}",
+            !taken || req.replace,
+            "executable already exists: {}. Use --replace to swap it with a backup",
+            dest.display()
+        );
+        ensure!(
+            !dest.is_symlink(),
+            "{} is a link. Pass --bin-dir with the directory of the real file",
+            dest.display()
+        );
+        ensure!(
+            !taken || is_generated_client(&dest),
+            "{} was not generated by Cli-craft, so it stays untouched",
             dest.display()
         );
         if req.bundle == BundleFormat::Sidecar {
             let sidecar = pack::sidecar_path_for(&dest)?;
             ensure!(
-                !sidecar.try_exists()? && !sidecar.is_symlink(),
+                req.replace || !sidecar.try_exists()? && !sidecar.is_symlink(),
                 "sidecar bundle already exists: {}",
                 sidecar.display()
             );
@@ -457,6 +626,18 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         }
         return Ok(result);
     }
+    let origin = openapi::Origin {
+        base_url: req.base_url.as_deref(),
+        source_url: None,
+    };
+    if let Some(base) = &req.base_url {
+        ensure!(
+            matches!(kind, Kind::Openapi | Kind::Repo)
+                && is_url(base)
+                && !base.contains(['@', '?', '#', '{', ' ']),
+            "--base-url needs an absolute API root without credentials or query, and an OpenAPI source"
+        );
+    }
     let mut catalog = if let Some(old) = previous {
         result["previous_sdk"] = old["generator_version"].clone();
         result["review_required"] = json!([
@@ -470,7 +651,14 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
     } else {
         match kind {
             Kind::Update => bail!("missing update project"),
-            Kind::Openapi => openapi::compile(&document(Path::new(source))?)?,
+            Kind::Openapi if is_url(source) => openapi::compile(
+                &download(source)?,
+                &openapi::Origin {
+                    source_url: Some(source),
+                    ..origin
+                },
+            )?,
+            Kind::Openapi => openapi::compile(&document(Path::new(source))?, &origin)?,
             Kind::Mcp => discover::mcp(source)?,
             Kind::Cli => discover::cli(source)?,
             Kind::App if source == "blender" => discover::blender()?,
@@ -482,18 +670,44 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
                 discover::app(document(Path::new(source))?)?
             }
             Kind::App => discover::cli(source)?,
-            Kind::Repo => discover::repository(source)?,
+            Kind::Repo => discover::repository(source, &origin)?,
         }
     };
+    let mut warnings: Vec<Value> = catalog
+        .as_object_mut()
+        .and_then(|map| map.shift_remove("warnings"))
+        .and_then(|w| w.as_array().cloned())
+        .unwrap_or_default();
+    let commands = catalog["commands"]
+        .as_array_mut()
+        .context("missing commands")?;
     for path in &req.read_only_post {
-        let op = catalog["commands"]
-            .as_array_mut()
-            .context("missing commands")?
+        let op = commands
             .iter_mut()
             .find(|op| op["method"] == "POST" && op["path"] == *path)
             .context("unknown read-only POST path")?;
         op["destructive"] = json!(false);
         op["annotations"] = json!({"readOnlyHint":true});
+    }
+    for name in &req.read_only {
+        let op = select(commands, name)?;
+        ensure!(
+            !matches!(op["method"].as_str(), Some("DELETE")),
+            "{name} deletes data and cannot be read-only"
+        );
+        op["destructive"] = json!(false);
+        op["annotations"]["readOnlyHint"] = json!(true);
+        op["annotations"]["reviewed"] = json!(true);
+    }
+    for name in &req.confirm {
+        ensure!(
+            !req.read_only.contains(name),
+            "{name} cannot be read-only and need confirmation"
+        );
+        let op = select(commands, name)?;
+        op["destructive"] = json!(true);
+        op["annotations"]["readOnlyHint"] = json!(false);
+        op["annotations"]["reviewed"] = json!(true);
     }
     for mapping in &req.credential_env {
         let (key, var) = mapping.split_once('=').context("expected SCHEME=ENV")?;
@@ -523,7 +737,19 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
                 }
             }
         }
-        ensure!(found, "unknown authentication scheme or header");
+        if !found && let Some(mut spec) = custom_scheme(key) {
+            spec["env"] = json!(var);
+            for op in catalog["commands"].as_array_mut().into_iter().flatten() {
+                if op["security"].as_array().is_some_and(Vec::is_empty) {
+                    op["security"] = json!([[spec.clone()], []]);
+                    found = true;
+                }
+            }
+        }
+        ensure!(
+            found,
+            "unknown authentication scheme or header '{key}'. If the API declares none, use bearer=ENV, basic=ENV or header:NAME=ENV"
+        );
     }
     catalog["generator_version"] = json!(env!("CARGO_PKG_VERSION"));
     let script = if let Some(path) = &req.script {
@@ -548,9 +774,9 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
     } else {
         None
     };
-    if let Some(file) = req.evidence {
+    if let Some(file) = &req.evidence {
         use sha2::{Digest, Sha256};
-        catalog["evidence_sha256"] = json!(format!("{:x}", Sha256::digest(read(&file)?)));
+        catalog["evidence_sha256"] = json!(format!("{:x}", Sha256::digest(read(file)?)));
     }
     catalog["name"] = json!(name);
     ensure!(
@@ -576,53 +802,51 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
         if kind == Kind::Update {
             continue;
         }
-        let mut flags = json!({});
-        if let Some(params) = op["input_schema"]["properties"].as_object() {
-            for param in params.keys() {
-                let mut flag = param.to_kebab_case();
-                ensure!(
-                    !flag.is_empty() && flag.is_ascii(),
-                    "unsupported flag name in {cmd}"
-                );
-                if matches!(
-                    flag.as_str(),
-                    "json"
-                        | "format"
-                        | "help"
-                        | "version"
-                        | "verbose"
-                        | "quiet"
-                        | "full"
-                        | "fields"
-                        | "max-bytes"
-                        | "dry-run"
-                        | "describe"
-                        | "params"
-                        | "base-url"
-                        | "auth-env"
-                        | "allow-insecure-http"
-                        | "stdin"
-                        | "no-input"
-                        | "page-size"
-                        | "offset"
-                        | "yes"
-                        | "native"
-                        | "deadline-ms"
-                        | "capture-bytes"
-                        | "items-path"
-                        | "credential-env"
-                        | "result-file"
-                ) {
-                    flag = format!("arg-{flag}");
-                }
-                ensure!(
-                    flags.get(&flag).is_none(),
-                    "conflicting flag --{flag} in {cmd}"
-                );
-                flags[flag] = json!(param);
+        let mut flags = serde_json::Map::new();
+        let mut add = |name: &str, target: String, nested: bool| {
+            let ascii: String = name
+                .replace('<', " lt ")
+                .replace('>', " gt ")
+                .chars()
+                .map(|c| if c.is_ascii() { c } else { ' ' })
+                .collect();
+            let mut flag = ascii.to_kebab_case();
+            if flag.is_empty() {
+                flag = "param".into();
+            }
+            if RESERVED_FLAGS.contains(&flag.as_str()) {
+                flag = format!("arg-{flag}");
+            }
+            if nested && flags.contains_key(&flag) {
+                flag = format!("body-{flag}");
+            }
+            let base = flag.clone();
+            let mut n = 2;
+            while flags.contains_key(&flag) {
+                flag = format!("{base}-{n}");
+                n += 1;
+            }
+            flags.insert(flag, json!(target));
+        };
+        let props = op["input_schema"]["properties"].as_object();
+        for param in props.into_iter().flatten().map(|(k, _)| k) {
+            add(param, param.clone(), false);
+        }
+        // Expose the fields of a JSON body as flags of their own.
+        if op["locations"]["body"] == "body" {
+            let mut fields = vec![];
+            body_fields(
+                &op["input_schema"],
+                &op["input_schema"]["properties"]["body"],
+                0,
+                &mut fields,
+            );
+            for field in fields.into_iter().take(60) {
+                let escaped = field.replace('~', "~0").replace('/', "~1");
+                add(field, format!("/body/{escaped}"), true);
             }
         }
-        op["flags"] = flags;
+        op["flags"] = Value::Object(flags);
     }
     result["command_count"] = json!(commands.len());
     result["backend"] = catalog["backend"].clone();
@@ -656,132 +880,291 @@ fn generate(req: Generate, dry: bool) -> Result<Value> {
     result["verified"] = json!(0);
     let runtime_deps = runtime_dependencies(&catalog);
     result["runtime_dependencies"] = json!(runtime_deps);
-    if kind == Kind::Update {
-        update::stage(
-            Path::new(source),
-            &output,
-            &catalog,
-            req.inventory.as_ref().map(|_| &report),
-            &mut result,
-        )?;
-    } else {
-        emit::publish(&output, &name, &catalog, script.clone(), &report)?;
+    if let Some(dir) = bin.as_deref().and_then(Path::parent)
+        && !crate::env::dir_is_on_path(dir)
+    {
+        warnings.push(json!(format!(
+            "{} is not on PATH, so call the executable by its full path or add the directory",
+            dir.display()
+        )));
     }
-    if req.check || req.install || req.verify {
-        let chosen_mode = match req.build_mode {
-            BuildMode::Pack => BuildMode::Pack,
-            BuildMode::Compile => BuildMode::Compile,
-            BuildMode::Auto => {
-                if crate::env::find_runtime_binary().is_some() {
-                    BuildMode::Pack
-                } else if crate::env::find_executable(&["cargo"]).is_some() {
-                    BuildMode::Compile
-                } else {
-                    return Err(TypedError(crate::env::missing_dependency_error(
-                        "runtime",
-                        "RUNTIME_AND_COMPILER_MISSING",
-                        "building a standalone native CLI executable (neither precompiled cli-craft-runtime nor Rust/Cargo was found)",
-                    ))
-                    .into());
-                }
-            }
-        };
-        result["build_mode"] = json!(chosen_mode.as_str());
-        result["zero_install"] = json!(chosen_mode == BuildMode::Pack);
-
-        match chosen_mode {
-            BuildMode::Pack => {
-                let (runtime_bin, runtime_src) =
-                    crate::env::find_runtime_binary().ok_or_else(|| {
-                        TypedError(crate::env::missing_dependency_error(
-                            "runtime",
-                            "RUNTIME_NOT_FOUND",
-                            "packing a standalone native CLI without Rust (--build-mode pack)",
-                        ))
-                    })?;
-                result["runtime_source"] = json!(runtime_src);
-                let adapter_text = if catalog["backend"] == "blender" {
-                    Some(include_str!("../../templates/native/blender.py").to_string())
-                } else if script.is_some() {
-                    script
-                } else if kind == Kind::Update && catalog["backend"] == "script" {
-                    let existing = output.join("src/adapter.txt");
-                    existing
-                        .is_file()
-                        .then(|| fs::read_to_string(existing))
-                        .transpose()?
-                } else {
-                    None
-                };
-                let bundle = pack::PackedBundle::new(&name, catalog.clone(), adapter_text);
-                let stage = tempfile::tempdir()?;
-                let staged_bin = stage
-                    .path()
-                    .join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
-                match req.bundle {
-                    BundleFormat::Single => {
-                        pack::write_single_binary(&runtime_bin, &staged_bin, &bundle)?;
-                    }
-                    BundleFormat::Sidecar => {
-                        pack::write_sidecar_bundle(&runtime_bin, &staged_bin, &bundle)?;
-                    }
-                }
-                emit::verify_packed_binary(&staged_bin, &name, &catalog)
-                    .with_context(|| format!("project saved in {}", output.display()))?;
-                result["offline_checks"] = json!(true);
-                result["checked"] = json!(true);
-                if req.verify {
-                    result["verified"] = json!(coverage::verify(
-                        &staged_bin,
-                        &output,
-                        req.inventory.as_deref().context("missing inventory")?,
-                        report,
-                        req.strict
-                    )?);
-                }
-                if let Some(dest) = bin {
-                    match req.bundle {
-                        BundleFormat::Single => {
-                            pack::write_single_binary(&runtime_bin, &dest, &bundle)?;
-                        }
-                        BundleFormat::Sidecar => {
-                            let sidecar = pack::write_sidecar_bundle(&runtime_bin, &dest, &bundle)?;
-                            result["sidecar_bundle"] = json!(sidecar);
-                        }
-                    }
-                }
-            }
-            BuildMode::Compile => {
-                if crate::env::find_executable(&["cargo"]).is_none() {
-                    return Err(TypedError(crate::env::missing_dependency_error(
-                        "rust",
-                        "RUST_NOT_FOUND",
-                        "compiling custom Rust source (--build-mode compile)",
-                    ))
-                    .into());
-                }
-                let artifact = emit::build(&output, &name)
-                    .with_context(|| format!("project saved in {}", output.display()))?;
-                result["offline_checks"] = json!(true);
-                result["checked"] = json!(true);
-                if req.verify {
-                    result["verified"] = json!(coverage::verify(
-                        &artifact,
-                        &output,
-                        req.inventory.as_deref().context("missing inventory")?,
-                        report,
-                        req.strict
-                    )?);
-                }
-                if let Some(dest) = bin {
-                    emit::install(&artifact, &dest)?;
-                }
-            }
-            BuildMode::Auto => unreachable!("Auto resolves to Pack or Compile above"),
-        }
+    let mut backup = Backup::default();
+    let build = Build {
+        req: &req,
+        kind,
+        name: &name,
+        source,
+        output: &output,
+        bin: bin.as_deref(),
+    };
+    let outcome = build.finish(catalog, script, report, &mut backup, &mut result);
+    if outcome.is_err() {
+        backup.undo();
+    }
+    outcome?;
+    if let Some(dir) = &backup.dir {
+        result["backup"] = json!(dir);
+    }
+    if !warnings.is_empty() {
+        result["warnings"] = json!(warnings);
     }
     Ok(result)
 }
+
+struct Build<'a> {
+    req: &'a Generate,
+    kind: Kind,
+    name: &'a str,
+    source: &'a str,
+    output: &'a Path,
+    bin: Option<&'a Path>,
+}
+
+impl Build<'_> {
+    fn mode(&self) -> Result<BuildMode> {
+        match self.req.build_mode {
+            BuildMode::Auto if crate::env::find_runtime_binary().is_some() => Ok(BuildMode::Pack),
+            BuildMode::Auto if crate::env::find_executable(&["cargo"]).is_some() => {
+                Ok(BuildMode::Compile)
+            }
+            BuildMode::Auto => Err(TypedError(crate::env::missing_dependency_error(
+                "runtime",
+                "RUNTIME_AND_COMPILER_MISSING",
+                "building a standalone native CLI executable (neither precompiled cli-craft-runtime nor Rust/Cargo was found)",
+            ))
+            .into()),
+            chosen => Ok(chosen),
+        }
+    }
+
+    /// Pack and check in a temporary directory. Nothing is published until this passes.
+    fn pack(
+        &self,
+        stage: &Path,
+        catalog: &Value,
+        script: Option<String>,
+        result: &mut Value,
+    ) -> Result<PathBuf> {
+        let (runtime, found_in) = crate::env::find_runtime_binary().ok_or_else(|| {
+            TypedError(crate::env::missing_dependency_error(
+                "runtime",
+                "RUNTIME_NOT_FOUND",
+                "packing a standalone native CLI without Rust (--build-mode pack)",
+            ))
+        })?;
+        result["runtime_source"] = json!(found_in);
+        let adapter = if catalog["backend"] == "blender" {
+            Some(include_str!("../../templates/native/blender.py").to_string())
+        } else {
+            script
+        };
+        let version = (self.kind == Kind::Update)
+            .then(|| update::package_version(Path::new(self.source)))
+            .flatten();
+        let bundle =
+            pack::PackedBundle::new(self.name, catalog.clone(), adapter).with_version(version);
+        let staged = stage.join(format!("{}{}", self.name, std::env::consts::EXE_SUFFIX));
+        match self.req.bundle {
+            BundleFormat::Single => pack::write_single_binary(&runtime, &staged, &bundle)?,
+            BundleFormat::Sidecar => {
+                pack::write_sidecar_bundle(&runtime, &staged, &bundle)?;
+            }
+        }
+        emit::verify_packed_binary(&staged, self.name, catalog)?;
+        Ok(staged)
+    }
+
+    fn finish(
+        &self,
+        mut catalog: Value,
+        script: Option<String>,
+        report: Value,
+        backup: &mut Backup,
+        result: &mut Value,
+    ) -> Result<()> {
+        let req = self.req;
+        let wants_binary = req.check || req.install || req.verify;
+        let stage = tempfile::tempdir()?;
+        let mut artifact = None;
+        if self.kind == Kind::Update {
+            let staged = update::stage(
+                Path::new(self.source),
+                self.output,
+                &mut catalog,
+                req.inventory.as_ref().map(|_| &report),
+                result,
+            )?;
+            if wants_binary {
+                let mut mode = self.mode()?;
+                if staged.customized && mode == BuildMode::Pack {
+                    // A packed runtime would ignore the edits and approve code that never ran.
+                    ensure!(
+                        req.build_mode == BuildMode::Auto
+                            && crate::env::find_executable(&["cargo"]).is_some(),
+                        "this project has edited engine files ({}). Only --build-mode compile includes them, and it needs Rust. The staged copy is in {}",
+                        result["customized_files"],
+                        self.output.display()
+                    );
+                    mode = BuildMode::Compile;
+                }
+                if mode == BuildMode::Pack {
+                    let adapter = self.output.join("src/adapter.txt");
+                    let adapter = adapter
+                        .is_file()
+                        .then(|| fs::read_to_string(adapter))
+                        .transpose()?;
+                    artifact = Some((mode, self.pack(stage.path(), &catalog, adapter, result)?));
+                } else {
+                    artifact = Some((mode, self.compile()?));
+                }
+            }
+        } else {
+            let mode = wants_binary.then(|| self.mode()).transpose()?;
+            if mode == Some(BuildMode::Pack) {
+                let staged = self.pack(stage.path(), &catalog, script.clone(), result)?;
+                artifact = Some((BuildMode::Pack, staged));
+            }
+            if self.output.exists() {
+                let saved = backup.dir(self.output, self.name)?.join("project");
+                fs::rename(self.output, &saved)
+                    .context("cannot move the previous project to the backup")?;
+                backup.project = Some((self.output.to_path_buf(), saved));
+            }
+            emit::publish(self.output, self.name, &catalog, script, &report)?;
+            if mode == Some(BuildMode::Compile) {
+                artifact = Some((BuildMode::Compile, self.compile()?));
+            }
+        }
+        let Some((mode, artifact)) = artifact else {
+            return Ok(());
+        };
+        result["build_mode"] = json!(mode.as_str());
+        result["zero_install"] = json!(mode == BuildMode::Pack);
+        result["offline_checks"] = json!(true);
+        result["checked"] = json!(true);
+        if req.verify {
+            result["verified"] = json!(coverage::verify(
+                &artifact,
+                self.output,
+                req.inventory.as_deref().context("missing inventory")?,
+                report,
+                req.strict
+            )?);
+        }
+        if let Some(dest) = self.bin {
+            self.install(&artifact, dest, mode, backup, result)?;
+        }
+        Ok(())
+    }
+
+    fn compile(&self) -> Result<PathBuf> {
+        if crate::env::find_executable(&["cargo"]).is_none() {
+            return Err(TypedError(crate::env::missing_dependency_error(
+                "rust",
+                "RUST_NOT_FOUND",
+                "compiling custom Rust source (--build-mode compile)",
+            ))
+            .into());
+        }
+        emit::build(self.output, self.name)
+            .with_context(|| format!("project saved in {}", self.output.display()))
+    }
+
+    fn install(
+        &self,
+        artifact: &Path,
+        dest: &Path,
+        mode: BuildMode,
+        backup: &mut Backup,
+        result: &mut Value,
+    ) -> Result<()> {
+        let old_sidecar = pack::sidecar_path_for(dest)?;
+        if self.req.replace && dest.is_file() {
+            let dir = backup.dir(self.output, self.name)?;
+            for file in [dest, &old_sidecar] {
+                if file.is_file() {
+                    fs::copy(
+                        file,
+                        dir.join(file.file_name().context("missing file name")?),
+                    )?;
+                }
+            }
+        }
+        if mode == BuildMode::Pack && self.req.bundle == BundleFormat::Sidecar {
+            emit::install_data(
+                &pack::sidecar_path_for(artifact)?,
+                &old_sidecar,
+                self.req.replace,
+            )?;
+            result["sidecar_bundle"] = json!(old_sidecar);
+        }
+        emit::install(artifact, dest, self.req.replace)?;
+        if self.req.replace && self.req.bundle == BundleFormat::Single && old_sidecar.is_file() {
+            fs::remove_file(&old_sidecar)?;
+        }
+        Ok(())
+    }
+}
+
+/// Top-level fields of a JSON body, through shared types and `allOf`.
+fn body_fields<'a>(root: &'a Value, node: &'a Value, depth: u8, out: &mut Vec<&'a String>) {
+    if depth > 6 {
+        return;
+    }
+    for name in node["properties"]
+        .as_object()
+        .into_iter()
+        .flatten()
+        .map(|(k, _)| k)
+    {
+        if !out.contains(&name) {
+            out.push(name);
+        }
+    }
+    if let Some(name) = node["$ref"]
+        .as_str()
+        .and_then(|r| r.strip_prefix("#/$defs/"))
+    {
+        body_fields(root, &root["$defs"][name], depth + 1, out);
+    }
+    for part in node["allOf"].as_array().into_iter().flatten() {
+        body_fields(root, part, depth + 1, out);
+    }
+}
+
+/// Options of the generated program itself. A parameter with the same name gets a prefix.
+const RESERVED_FLAGS: &[&str] = &[
+    "json",
+    "format",
+    "help",
+    "version",
+    "verbose",
+    "quiet",
+    "full",
+    "fields",
+    "max-bytes",
+    "dry-run",
+    "describe",
+    "params",
+    "base-url",
+    "auth-env",
+    "allow-insecure-http",
+    "stdin",
+    "no-input",
+    "page-size",
+    "offset",
+    "yes",
+    "native",
+    "deadline-ms",
+    "capture-bytes",
+    "items-path",
+    "credential-env",
+    "result-file",
+    "http-header",
+    "trust-base-url",
+    "show-secrets",
+    "unwrap",
+];
 
 fn runtime_dependencies(catalog: &Value) -> Vec<String> {
     match catalog["backend"].as_str().unwrap_or("") {

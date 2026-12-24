@@ -1,4 +1,4 @@
-# Cli-craft 0.5.0
+# Cli-craft 0.6.0
 
 The primary deliverable is an independently runnable native CLI (packed with zero compiler by default via `cli-craft-runtime`, or optionally compiled from the emitted standalone Rust project) plus its auditable source directory, `SKILL.md`, and `coverage.json`. The original service, program or SDK remains the backend. When a target has no CLI or public API, `research` integrates with REA (`https://github.com/morluto/rea`) across all REA commands and evidence imports. All existing bridge, preview, routing and audit commands are retained and work cross-platform across Windows, macOS, and Linux.
 
@@ -20,7 +20,7 @@ An optional decoupled Go HTTP preview viewer (`viewer-go/`, verified with `go-an
 - `-q`, `--quiet`: Suppress non-essential `stderr` diagnostics.
 - `-v`, `--verbose`: Emit structured diagnostic events strictly to `stderr` (never `stdout`).
 - `-h`, `--help`: Concise Level-1 help with examples (`exit 0`). Never hijacked by any subcommand.
-- `-V`, `--version`: Print `cli-craft 0.4.1` (or structured JSON when combined with `--json`).
+- `-V`, `--version`: Print `cli-craft 0.6.0` (or structured JSON when combined with `--json`).
 - `--describe`: Shortcut on any command equivalent to `cli-craft schema <cmd>`.
 
 ### Subcommands (26 compiled commands)

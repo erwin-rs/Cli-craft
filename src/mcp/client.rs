@@ -264,7 +264,9 @@ impl StdioMcpSession {
                         // Ignore non-JSON diagnostic lines emitted on stdout by noisy servers.
                         continue;
                     };
-                    if response_id_matches(&msg, id) {
+                    if msg.get("method").is_some() {
+                        self.answer(&msg)?;
+                    } else if response_id_matches(&msg, id) {
                         return extract_jsonrpc_result(msg, method, &[]);
                     }
                 }
@@ -300,6 +302,22 @@ impl StdioMcpSession {
                 }
             }
         }
+    }
+
+    /// Servers may ping, or ask for features that this client does not offer. Silence would
+    /// leave them waiting while our own request is pending.
+    fn answer(&mut self, msg: &Value) -> Result<(), AppError> {
+        let Some(id) = msg.get("id").filter(|id| !id.is_null()) else {
+            return Ok(());
+        };
+        let mut reply = json!({ "jsonrpc": "2.0", "id": id });
+        if msg["method"] == "ping" {
+            reply["result"] = json!({});
+        } else {
+            reply["error"] =
+                json!({ "code": -32601, "message": "Method not supported by this client" });
+        }
+        self.write_message(&reply)
     }
 
     fn notify(&mut self, method: &str, params: Value) -> Result<(), AppError> {
@@ -368,8 +386,7 @@ impl StdioMcpSession {
                 Ok(None) => thread::sleep(Duration::from_millis(10)),
             }
         }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        crate::core::tree::kill_tree(&mut self.child);
     }
 }
 
@@ -576,6 +593,7 @@ struct HttpMcpClient {
     headers: Vec<(String, String)>,
     secrets: Vec<String>,
     session_id: Option<String>,
+    version: String,
     next_id: u64,
 }
 
@@ -601,6 +619,7 @@ impl HttpMcpClient {
             headers,
             secrets,
             session_id: None,
+            version: MCP_PROTOCOL_VERSION.to_owned(),
             next_id: 1,
         })
     }
@@ -614,7 +633,15 @@ impl HttpMcpClient {
                 "version": env!("CARGO_PKG_VERSION"),
             },
         });
-        let _ = self.request("initialize", params)?;
+        let reply = self.request("initialize", params)?;
+        // Later requests carry the version that the server chose, not the one we offered.
+        if let Some(version) = reply["protocolVersion"].as_str().filter(|v| {
+            v.len() <= 32
+                && v.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'.')
+        }) {
+            self.version = version.to_owned();
+        }
         // Best-effort initialized notification per Streamable HTTP MCP spec.
         let _ = self.send_notification("notifications/initialized", json!({}));
         Ok(())
@@ -630,7 +657,7 @@ impl HttpMcpClient {
             .agent
             .post(&self.url)
             .header("Accept", "application/json, text/event-stream")
-            .header("MCP-Protocol-Version", MCP_PROTOCOL_VERSION);
+            .header("MCP-Protocol-Version", self.version.as_str());
         if let Some(ref sid) = self.session_id {
             req = req.header("Mcp-Session-Id", sid);
         }
@@ -656,7 +683,7 @@ impl HttpMcpClient {
             .agent
             .post(&self.url)
             .header("Accept", "application/json, text/event-stream")
-            .header("MCP-Protocol-Version", MCP_PROTOCOL_VERSION);
+            .header("MCP-Protocol-Version", self.version.as_str());
         if let Some(ref sid) = self.session_id {
             req = req.header("Mcp-Session-Id", sid);
         }
@@ -796,6 +823,18 @@ pub fn map_jsonrpc_error(err_obj: &Value, context: &str, secrets: &[String]) -> 
     let message = scrub_secrets(raw_message, secrets);
 
     let lower = message.to_ascii_lowercase();
+    // Compare whole words: "author not found" is not an authentication problem.
+    let mentions = |terms: &[&str]| {
+        let spaced: String = lower
+            .chars()
+            .map(|c| if c.is_alphanumeric() { c } else { ' ' })
+            .collect();
+        let padded = format!(
+            " {} ",
+            spaced.split_whitespace().collect::<Vec<_>>().join(" ")
+        );
+        terms.iter().any(|t| padded.contains(&format!(" {t} ")))
+    };
     let (exit_code, code, hint) = match rpc_code {
         -32601 => (
             ExitCode::NotFound,
@@ -807,9 +846,27 @@ pub fn map_jsonrpc_error(err_obj: &Value, context: &str, secrets: &[String]) -> 
             "MCP_INVALID_PARAMS",
             "Inspect tool input parameters with 'cli-craft mcp tools --server <NAME> --json'.",
         ),
-        _ if lower.contains("unauthorized")
-            || lower.contains("forbidden")
-            || lower.contains("auth") =>
+        _ if mentions(&[
+            "unauthorized",
+            "unauthenticated",
+            "forbidden",
+            "authentication",
+            "authorization",
+            "not authorized",
+            "not authenticated",
+            "auth",
+            "permission denied",
+            "access denied",
+            "invalid token",
+            "token expired",
+            "expired token",
+            "invalid api key",
+            "missing api key",
+            "invalid credentials",
+            "missing credentials",
+            "401",
+            "403",
+        ]) =>
         {
             (
                 ExitCode::Auth,
@@ -817,16 +874,35 @@ pub fn map_jsonrpc_error(err_obj: &Value, context: &str, secrets: &[String]) -> 
                 "Verify credentials referenced in header_env and retry.",
             )
         }
-        _ if lower.contains("not found") || lower.contains("unknown tool") => (
-            ExitCode::NotFound,
-            "MCP_TOOL_NOT_FOUND",
-            "Run 'cli-craft mcp tools --server <NAME> --refresh --json' to list available tools.",
-        ),
-        _ if lower.contains("timeout") || lower.contains("rate limit") => (
-            ExitCode::Transient,
-            "MCP_TRANSIENT_ERROR",
-            "Wait briefly and retry the MCP call.",
-        ),
+        _ if mentions(&[
+            "not found",
+            "does not exist",
+            "no such",
+            "unknown tool",
+            "404",
+        ]) =>
+        {
+            (
+                ExitCode::NotFound,
+                "MCP_TOOL_NOT_FOUND",
+                "Run 'cli-craft mcp tools --server <NAME> --refresh --json' to list available tools.",
+            )
+        }
+        _ if mentions(&[
+            "timeout",
+            "timed out",
+            "rate limit",
+            "rate limited",
+            "too many requests",
+            "429",
+        ]) =>
+        {
+            (
+                ExitCode::Transient,
+                "MCP_TRANSIENT_ERROR",
+                "Wait briefly and retry the MCP call.",
+            )
+        }
         _ => (
             ExitCode::Operational,
             "MCP_RPC_ERROR",
@@ -1240,6 +1316,7 @@ for line in sys.stdin:
             headers: vec![("Authorization".to_string(), secret_val.to_string())],
             secrets: vec![secret_val.to_string()],
             session_id: None,
+            version: MCP_PROTOCOL_VERSION.to_owned(),
             next_id: 1,
         };
         client.initialize().expect("http initialize");

@@ -1,108 +1,101 @@
-//! Update only known generator-owned fragments. Never overwrite a customized region.
+//! Refresh a generated project. The engine is replaced only while it is byte-identical to
+//! what some Cli-craft release wrote. Edited engines are preserved and reported.
 use super::*;
-use std::io::Write;
+use sha2::{Digest, Sha256};
 
-fn upgrade_main(mut source: String) -> Result<String> {
-    let mut patch = |old: &str, start: &str, end: &str| -> Result<()> {
-        let (_, tail) = emit::MAIN
-            .split_once(start)
-            .context("missing template anchor")?;
-        let (body, _) = tail.split_once(end).context("missing template boundary")?;
-        ensure!(
-            source.matches(old).count() == 1,
-            "customized or ambiguous src/main.rs near {start:?}. Review this change manually"
-        );
-        source = source.replacen(old, &format!("{start}{body}"), 1);
-        Ok(())
-    };
-    patch(
-        "    result_file: Option<String>,\n",
-        "    result_file: Option<String>,\n",
-        "}\nimpl Options",
-    )?;
-    patch(
-        r#"    let mut result = backend::run(&data, op, &params, opts).map_err(|mut e| {
-        if e.exit == 5
-            && !(matches!(op["method"].as_str(), Some("GET" | "HEAD" | "OPTIONS"))
-                || op["annotations"]["readOnlyHint"] == true)
-        {
-"#,
-        "    let may_write = ",
-        "            e.retryable = false;",
-    )?;
-    patch(
-        "    redact(&mut result);\n",
-        "    redact(&mut result);\n",
-        "    Ok(Some(result))",
-    )?;
-    patch(
-        "    let total = v.as_array().map(Vec::len);\n",
-        "    if let Some(receipt) = &opts.completion",
-        "    let mut meta = json!",
-    )?;
-    patch(
-        "    let mut file = None;\n",
-        "    if let Some(size) = opts.capture {",
-        "    if !opts.dry\n",
-    )?;
-    patch(
-        "    let result = (|| {\n",
-        "    let result: Result<()> = (|| {\n",
-        "        if let Some(v) = execute",
-    )?;
-    patch(
-        "    result\n}\n\nfn main() {",
-        "    result.map_err(|error| {",
-        "\n    if let Err(e) = start()",
-    )?;
-    patch(
-        "            \"--max-bytes\" => {\n",
-        "            \"--capture-bytes\" => {",
-        "                opts.bytes = Some(",
-    )?;
-    patch(
-        "fn budget_error() -> CliError {\n",
-        "// A standalone process performs one call.",
-        "    invalid_code(",
-    )?;
-    patch(
-        "    out[\"deadline_ms\"] = json!(op[\"timeout_ms\"].as_u64().unwrap_or(30000));\n",
-        "    out[\"capture_bytes\"]",
-        "    if data[\"backend\"] == \"openapi\" {",
-    )?;
-    Ok(source.replace(
-        "--max-bytes N --result-file",
-        "--max-bytes N --capture-bytes N --result-file",
-    ))
+/// Files that belong to the generator. Adapters, contracts and guides belong to the user.
+const ENGINE: &[&str] = &[
+    "src/main.rs",
+    "src/backend.rs",
+    "src/core/error.rs",
+    "src/core/tree.rs",
+    "src/mcp/client.rs",
+    "src/mcp/mod.rs",
+];
+
+/// Engines written by 0.4.0, 0.4.1 and 0.5.0, which did not record their own fingerprints.
+const RELEASED: &[&str] = &[
+    "d3f16e2cf4ed490732f32d2427427836", // src/backend.rs
+    "31170e0c84ed4028a7ee2be58ba4dc4b", // src/backend.rs
+    "54b1e036042f5c54a58d983bc7e62c4d", // src/backend.rs
+    "998b4b8942b52bd6bae02c361a83f287", // src/backend.rs
+    "2041a3758bf0b45bd138864a1e500893", // src/backend.rs
+    "551495a09b84fabf279093f4ca5dca19", // src/backend.rs
+    "247e7682a96cf5d28c7753c4a5081c1a", // src/backend.rs
+    "ffc7f987fc757e743bffa1463a2acf65", // src/backend.rs
+    "8f07e51ccb6f3bdd287f06021e2ea606", // src/backend.rs
+    "ca2cbc2327eaf2ac6c3c9182d5692702", // src/backend.rs
+    "2c722e35c35db10e3bc3c5effbc97b1c", // src/backend.rs
+    "4b27adc76b878cd4cc608b97dd6497c0", // src/backend.rs
+    "d31a1a8d20e35837dbb45a21d607b80e", // src/core/error.rs
+    "62ff4b708a5961fd169b610b4f6c636e", // src/main.rs
+    "1865c5999681653f758914e4c58ea5ab", // src/main.rs
+    "53f6caf251e7f843861f84b6936cd6a7", // src/main.rs
+    "578872efb5a3f96faf169b8e2f304119", // src/main.rs
+    "0d70831a1d06b49f0aa934d94a0d6d84", // src/mcp/client.rs
+    "cf36ed0a25e8cb3f76b37a5fa1a250c6", // src/mcp/client.rs
+    "ae3897ffe81566bdfb3ad34b8f7bbf36", // src/mcp/mod.rs
+];
+
+fn fingerprint(text: &str, name: &str) -> String {
+    let neutral = text
+        .replace("\r\n", "\n")
+        .replace(&format!(r#""name": "{name}""#), r#""name": "@""#)
+        .replace(&format!("urn:{name}:error:"), "urn:@:error:")
+        .replace(&format!("{name} "), "@ ");
+    format!("{:x}", Sha256::digest(neutral))[..32].to_owned()
 }
 
-pub(super) fn capture_source(s: &str) -> String {
-    s.replace(
-        ".take(16777217)",
-        ".take(crate::capture_bytes() as u64 + 1)",
-    )
-    .replace(
-        "if bytes.len() > 16777216 {",
-        "if bytes.len() > crate::capture_bytes() {",
-    )
-    .replace("output exceeds 16 MiB", "output exceeds --capture-bytes")
-    .replace(
-        ".limit(16 * 1024 * 1024)",
-        ".limit(crate::capture_bytes() as u64)",
-    )
-    .replace("const MAX_RPC_LINE_BYTES: usize = 16 * 1024 * 1024;\n", "")
-    .replace("const MAX_HTTP_BODY_BYTES: u64 = 16 * 1024 * 1024;\n", "")
-    .replace(
-        "read_bounded_line(&mut reader, MAX_RPC_LINE_BYTES)",
-        "read_bounded_line(&mut reader, crate::capture_bytes())",
-    )
-    .replace(
-        ".limit(MAX_HTTP_BODY_BYTES)",
-        ".limit(crate::capture_bytes() as u64)",
-    )
+/// Recorded in commands.json, so a later release can recognize an unmodified engine.
+pub(super) fn engine_record(files: &[(String, String)], name: &str) -> Value {
+    let mut out = json!({});
+    for (path, text) in files {
+        if ENGINE.contains(&path.as_str()) {
+            out[path] = json!(fingerprint(text, name));
+        }
+    }
+    out
 }
 
-fn copy_tree(from: &Path, to: &Path, skipped: &mut Vec<String>, root: &Path) -> Result<()> {
+fn customized(project: &Path, doc: &Value, name: &str) -> Vec<String> {
+    let mut changed = vec![];
+    for path in ENGINE {
+        let recorded = doc["engine"][*path].as_str();
+        let Ok(text) = fs::read_to_string(project.join(path)) else {
+            if recorded.is_some() || *path == "src/main.rs" || *path == "src/backend.rs" {
+                changed.push((*path).to_owned());
+            }
+            continue;
+        };
+        let actual = fingerprint(&text, name);
+        let pristine = match recorded {
+            Some(expected) => expected == actual,
+            None => RELEASED.contains(&actual.as_str()),
+        };
+        if !pristine {
+            changed.push((*path).to_owned());
+        }
+    }
+    changed
+}
+
+pub(super) fn package_version(project: &Path) -> Option<String> {
+    let manifest = fs::read_to_string(project.join("Cargo.toml")).ok()?;
+    manifest.lines().find_map(|line| {
+        let value = line
+            .strip_prefix("version")?
+            .trim_start()
+            .strip_prefix('=')?;
+        Some(value.trim().trim_matches('"').to_owned())
+    })
+}
+
+pub(super) fn copy_tree(
+    from: &Path,
+    to: &Path,
+    skipped: &mut Vec<String>,
+    root: &Path,
+) -> Result<()> {
     for entry in fs::read_dir(from)? {
         let entry = entry?;
         let path = entry.path();
@@ -135,13 +128,18 @@ fn copy_tree(from: &Path, to: &Path, skipped: &mut Vec<String>, root: &Path) -> 
     Ok(())
 }
 
+/// What the refreshed project contains.
+pub(super) struct Staged {
+    pub(super) customized: bool,
+}
+
 pub(super) fn stage(
     project: &Path,
     output: &Path,
-    doc: &Value,
+    doc: &mut Value,
     report: Option<&Value>,
     result: &mut Value,
-) -> Result<()> {
+) -> Result<Staged> {
     let root = project.canonicalize()?;
     let parent = output
         .parent()
@@ -155,14 +153,60 @@ pub(super) fn stage(
         !ancestor.canonicalize()?.starts_with(&root),
         "choose an output outside the source project"
     );
+    let name = doc["name"]
+        .as_str()
+        .context("missing project name")?
+        .to_owned();
+    let changed = customized(&root, doc, &name);
+    let current = env!("CARGO_PKG_VERSION");
     let sdk = result["previous_sdk"]
         .as_str()
-        .context("unknown SDK. Review a clean generation alongside the existing project")?
+        .unwrap_or("unknown")
         .to_owned();
-    ensure!(
-        sdk == "0.4.0" || sdk == "0.4.1" || sdk == env!("CARGO_PKG_VERSION"),
-        "unsupported SDK version for staged update: {sdk}"
-    );
+    let mut fresh = vec![];
+    if !changed.is_empty() {
+        doc["generator_version"] = json!(sdk);
+    } else {
+        doc["generator_version"] = json!(current);
+        let script = root.join("src/adapter.txt");
+        let script = script
+            .is_file()
+            .then(|| fs::read_to_string(&script))
+            .transpose()?;
+        fresh = emit::files(&name, doc, script, &json!({}))?;
+        doc["engine"] = engine_record(&fresh, &name);
+        fresh.retain(|(path, _)| {
+            ENGINE.contains(&path.as_str()) || matches!(path.as_str(), "Cargo.toml" | "Cargo.lock")
+        });
+        let version = package_version(&root).unwrap_or_else(|| "0.1.0".into());
+        for (path, text) in &mut fresh {
+            if path == "Cargo.toml" {
+                *text = text.replacen(
+                    "version = \"0.1.0\"",
+                    &format!("version = \"{version}\""),
+                    1,
+                );
+            } else if path == "Cargo.lock" {
+                *text = text.replacen(
+                    &format!("name = \"{name}\"\nversion = \"0.1.0\""),
+                    &format!("name = \"{name}\"\nversion = \"{version}\""),
+                    1,
+                );
+            }
+        }
+    }
+    // A manifest with extra dependencies or settings is an edit too. Keep it as it is.
+    let manifest = fs::read_to_string(root.join("Cargo.toml")).unwrap_or_default();
+    let section = |text: &str| {
+        text.split_once("[dependencies]")
+            .map(|(_, rest)| rest.trim().to_owned())
+    };
+    if let Some((_, new)) = fresh.iter().find(|(path, _)| path == "Cargo.toml")
+        && section(new) != section(&manifest)
+    {
+        fresh.retain(|(path, _)| path != "Cargo.toml" && path != "Cargo.lock");
+        result["manifest"] = json!("kept_customized");
+    }
     let mut skipped = vec![];
     emit::stage_dir(output, |dir| {
         ensure!(
@@ -171,30 +215,23 @@ pub(super) fn stage(
         );
         copy_tree(&root, dir, &mut skipped, &root)?;
         let save = |name: &str, text: &str| -> Result<()> {
-            let mut file = fs::File::create(dir.join(name))?;
-            file.write_all(text.as_bytes())?;
+            let path = dir.join(name);
+            fs::create_dir_all(path.parent().context("invalid path")?)?;
+            let mut file = fs::File::create(path)?;
+            std::io::Write::write_all(&mut file, text.as_bytes())?;
             file.sync_all()?;
             Ok(())
         };
-        if sdk == "0.4.0" {
-            let main = fs::read_to_string(dir.join("src/main.rs"))?;
-            save("src/main.rs", &upgrade_main(main)?)?;
-            let runtime = if doc["backend"] == "mcp" {
-                "src/mcp/client.rs"
-            } else {
-                "src/backend.rs"
-            };
-            let source = fs::read_to_string(dir.join(runtime))?;
-            let updated = capture_source(&source);
-            ensure!(
-                updated.contains("crate::capture_bytes()"),
-                "customized capture logic in {runtime}, review manually"
-            );
-            save(runtime, &updated)?;
-            save(
-                "commands.json",
-                &format!("{}\n", serde_json::to_string_pretty(doc)?),
-            )?;
+        for (path, text) in &fresh {
+            save(path, text)?;
+        }
+        let contract = format!("{}\n", serde_json::to_string_pretty(doc)?);
+        if fs::read_to_string(dir.join("commands.json"))
+            .ok()
+            .as_deref()
+            != Some(&contract)
+        {
+            save("commands.json", &contract)?;
         }
         if let Some(report) = report {
             save("coverage.json", &serde_json::to_string_pretty(report)?)?;
@@ -202,7 +239,19 @@ pub(super) fn stage(
         Ok(())
     })?;
     result["skipped_paths"] = json!(skipped);
-    Ok(())
+    result["engine"] = json!(if !changed.is_empty() {
+        "kept_customized"
+    } else if sdk == current {
+        "current"
+    } else {
+        "refreshed"
+    });
+    if !changed.is_empty() {
+        result["customized_files"] = json!(changed);
+    }
+    Ok(Staged {
+        customized: !changed.is_empty(),
+    })
 }
 
 #[cfg(test)]
@@ -210,16 +259,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn refuse_conflicting_edits() {
-        assert!(upgrade_main("fn main() { custom() }".to_owned()).is_err());
-    }
-
-    #[test]
-    fn patch_capture_and_keep_adapter_logic() {
-        let patched = capture_source(
-            "custom(); stdout.take(16777217); if bytes.len() > 16777216 { return; }",
-        );
-        assert!(patched.starts_with("custom();"));
-        assert_eq!(patched.matches("crate::capture_bytes()").count(), 2);
+    fn recognizes_only_untouched_engines() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = json!({"backend": "app", "name": "demo", "binary": "wc", "commands": []});
+        let files = emit::files("demo", &doc, None, &json!({})).unwrap();
+        let mut recorded = doc.clone();
+        recorded["engine"] = engine_record(&files, "demo");
+        for (path, text) in &files {
+            let path = dir.path().join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        assert!(customized(dir.path(), &recorded, "demo").is_empty());
+        // Without a record, an engine that no release wrote counts as edited.
+        assert_eq!(customized(dir.path(), &doc, "demo").len(), 2);
+        fs::write(dir.path().join("src/main.rs"), "fn main() {}").unwrap();
+        assert_eq!(customized(dir.path(), &recorded, "demo"), ["src/main.rs"]);
     }
 }

@@ -1,42 +1,60 @@
 ---
 name: cli-craft
-description: Cross-platform native-first CLI builder (Windows, macOS, Linux). Build, verify, and install standalone native CLIs from scratch for APIs, apps, websites, binaries (using REA reverse engineering when no CLI/API exists), games, repositories, and MCP servers without requiring compilers up front.
+description: Build a standalone command line client from an OpenAPI or Swagger description, an MCP server, a local app or script, an existing program, or a target without an API (with REA). Works on Windows, macOS and Linux without a compiler. Use it to create, migrate, verify or install such a client.
 ---
 
-# Build a standalone native CLI from scratch
+# Build a standalone client
 
-Work only on the user's authorized target. The deliverable is an independent standalone executable (plus its auditable source project, `SKILL.md`, `coverage.json`, and `NOTICE`) that runs cleanly after Cli-craft is removed.
+Work only on targets that the user is allowed to use. Deliver an installed program that runs without Cli-craft, plus its project, `SKILL.md` and `coverage.json`.
 
-## 0. Native-first, zero-install setup (Windows, macOS, Linux)
+## 1. Set up
 
-1. Check if `cli-craft` is already installed (`cli-craft --version`). If not, download the prebuilt release archive containing **both** `cli-craft` and `cli-craft-runtime` using built-in OS tools — **do NOT ask the user to install Rust, a C compiler, Git, Node.js, or Python first**:
-   - Windows (PowerShell): `scripts/get-cli-craft.ps1` (supports global `%LOCALAPPDATA%\cli-craft\bin`, `-Local`, or `-Temp`)
-   - Linux/macOS (`curl`/`tar`): `scripts/get-cli-craft.sh` (supports `CLI_CRAFT_INSTALL_DIR` for global, project-local, or temp)
-   - Full bootstrap instructions: `https://erwin-rs.github.io/Cli-craft/get-started.md`
-2. Run `cli-craft env check --json`. Confirm `zero_install_ready: true` (`default_build_mode: "pack"`).
-3. **Strict dependency policy**: Only when the target strictly requires an external tool (e.g., Node.js to run REA reverse engineering, Python/Node for a specific adapter, or Rust/C toolchain for `--build-mode compile`), inform the user clearly *why* it is needed and offer **both** a global install and a temporary/project-local install inside `.cli-craft-tools/` or a temp directory (use the exact OS commands returned by `cli-craft env check --for <tool> --json`).
+1. Run `cli-craft --version`. If it is missing, follow `https://erwin-rs.github.io/Cli-craft/get-started.md`. Do not ask for Rust, a C compiler, Git, Node.js or Python first.
+2. Run `cli-craft env check --json` and confirm `zero_install_ready: true`.
+3. If the target really needs another tool, say why and offer the global and the temporary option from `cli-craft env check --for TOOL --json`.
 
-## 1. Investigate real behavior first (and use REA when no CLI/API exists)
+## 2. Look at real behavior
 
-- **Targets with an observable API**: Start with authorized real responses (`cli-craft research ROOT --get /known-path --output study` or reviewed `--observations observations.json`), then compare docs afterwards with `--docs spec.json`. Keep secrets out of arguments, logs, and artifacts.
-- **Targets WITHOUT a CLI or public API (desktop apps, Electron apps, websites, binaries, games, proprietary protocols)**:
-  - Apply reverse engineering using **[REA (Reverse Engineer Anything)](https://github.com/morluto/rea)** — never guess undocumented endpoints or fake functionality.
-  - Check REA readiness with `cli-craft env check --for rea --json` (uses `rea` on PATH, local `.cli-craft-tools`, or `npx -y rea-agents@latest` on demand without copying REA's repo).
-  - Run `cli-craft research <target> --rea <artifact|javascript|desktop|contract|dotnet|jvm|apk|sqlite> --output study`, OR invoke any REA subcommand with `--rea-cmd <subcmd> [--rea-arg ...]`, OR import existing REA JSON output via `--rea-evidence <file>`.
-  - Combine REA evidence with live API observations (`--get`, `--observations`, `--docs`) in the same workspace (`--rea-target <local-path>` when `target` is a URL).
-  - Read `study/AGENT.md`, `study/research.json`, `study/rea.json` (including `limitations` and `unknowns`), and reconcile `study/inventory.json`.
+- **It has an API**: start from authorized responses with `cli-craft research ROOT --get /path --output study`, then compare with `--docs spec.json`.
+- **It has no API or CLI**: use REA with `cli-craft research TARGET --rea PRESET --output study` or `--rea-cmd`. Read `study/AGENT.md`, `research.json` and `rea.json`, including its limitations. Never invent an endpoint.
+- Keep secrets out of arguments, logs and files. Pass variable names.
 
-## 2. Build the CLI from scratch
+## 3. Generate
 
-- Choose the narrowest zero-dependency runtime possible:
-  - **Discovered HTTP/REST/OpenAPI API**: `cli-craft generate <study-or-spec> --name <name> --install` (pure native HTTP/TLS client inside the executable, zero external runtime dependencies!). Map auth env var names with `--credential-env SCHEME=ENV`.
-  - **Local app / OS-native automation**: `cli-craft generate --app manifest.json [--script adapter.ps1|.sh|.py|.js] --name <name> --install`. Prefer direct native `argv[]` manifests, `.ps1` on Windows, or `.sh` on Linux/macOS to avoid extra runtime dependencies.
-  - **MCP server**: `cli-craft generate --mcp <profile> --name <name> --install`.
-  - **GitHub repository**: `cli-craft generate https://github.com/owner/repo --name <name> --install` (fetched over HTTPS natively without `git`).
-  - **Custom Rust source (only when strictly needed)**: edit the emitted project and pass `--build-mode compile` (notifies clearly if Rust/C toolchain must be installed globally or temporarily).
-- Use `--bundle single` (default, one self-contained native binary) or `--bundle sidecar` (untouched runtime binary + `<name>.clicraft.json`).
-- Use `--inventory FILE --verify --strict --install` when testing against a real backend. Report `gap_details`, `offline_checks`, and `verified` separately. Never overwrite existing user files; stage updates with `cli-craft generate --update OLD_DIR --output NEW_DIR`.
+| Source | Command |
+|---|---|
+| OpenAPI 3 or Swagger 2 | `cli-craft generate --openapi FILE_OR_URL --credential-env SCHEME=VARIABLE --name NAME --install` |
+| MCP server | `cli-craft generate --mcp PROFILE --name NAME --install` |
+| Script or app | `cli-craft generate --app manifest.json --script adapter.ps1 --name NAME --install` (or `.sh`, `.py`, `.js`) |
+| Existing program | `cli-craft generate --cli PROGRAM --name NAME --install` |
+| Research folder or repository | `cli-craft generate PATH_OR_URL --name NAME --install` |
 
-## 3. Verify independence outside the project
+Then read `gap_details` and `warnings` in the result. They are part of the answer.
 
-Run the installed command in a clean directory without `cli-craft` on `PATH`. Verify `schema`, `--dry-run`, real returned data/artifacts, and error behavior. Report executable path, project path, `SKILL.md`, `build_mode`, `runtime_dependencies`, checked workflows, coverage, and remaining gaps. For follow-up work, invoke the installed CLI directly.
+## 4. Review the effects
+
+This step protects the user's data. Do not skip it.
+
+1. List the commands with `NAME schema --full --fields command,summary,destructive`.
+2. For each command with `destructive: true` that only reads, regenerate with `--read-only COMMAND`. Check the description and the arguments. If you doubt, leave it.
+3. For each command that spends money, sends messages, publishes or runs code without asking, regenerate with `--confirm COMMAND`.
+4. In a manifest, set `"read_only": true` or `"destructive": true|false` on every command.
+5. `null` means that the effect is unknown. Do not report it as safe.
+
+## 5. Verify
+
+1. In an empty directory, run `NAME schema`, one `--dry-run` of a write, and one authorized read against the real backend.
+2. Provoke one error, for example an unknown identifier, and check the exit code and message.
+3. Run `cli-craft audit run --bin PATH --json`. For HTTP clients, `certifies` must be `interface+behavior`. For the others, the audit only covers the interface, so step 1 is the real evidence.
+4. Use `--inventory FILE --verify` when there is a list of capabilities with expected results.
+
+Never run a write to test it, unless the user authorized that exact action.
+
+## Replace or update a client
+
+- `--replace` rebuilds from scratch over an existing project and program, with a backup of both. Repeat every option that the client needs, because nothing is copied from the old one except the backup.
+- `--update PROJECT --output NEW_DIR` refreshes the engine and keeps the contract. Edited engine files are listed and preserved.
+
+## Report
+
+State the program path, project path, build mode, what the client needs at run time, which commands you checked against the real backend, the effects that you changed, the gaps, and what you did not verify.

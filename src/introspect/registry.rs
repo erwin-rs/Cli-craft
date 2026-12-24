@@ -63,12 +63,16 @@ pub fn all_command_specs() -> Vec<Value> {
                 "additionalProperties": false,
                 "properties": {
                     "update":{"type":"string","description":"Refresh a trusted project into a new output directory for review"},
+                    "base_url":{"type":"string","description":"API root for a description without a usable server"},
+                    "read_only":{"type":"array","items":{"type":"string"},"description":"Reviewed commands, tools or METHOD /path that only read"},
+                    "confirm":{"type":"array","items":{"type":"string"},"description":"Commands, tools or METHOD /path that must ask for --yes"},
+                    "replace":{"type":"boolean","default":false,"description":"Rebuild over an existing project and Cli-craft executable, with a backup"},
                     "read_only_post":{"type":"array","items":{"type":"string"},"description":"Reviewed read-only POST paths"},
                     "credential_env":{"type":"array","items":{"type":"string"},"description":"OpenAPI SCHEME=ENV or HEADER=ENV, names only"},
                     "target": { "type": "string", "description": "Repository directory, GitHub HTTPS URL or descriptor file" },
                     "from": { "enum": ["openapi", "mcp", "app", "cli", "repo"], "description": "Explicit input kind for --source" },
                     "source": { "type": "string", "description": "Explicit input path, name or URL paired with --from" },
-                    "openapi": { "type": "string", "description": "OpenAPI 3 JSON or YAML file" },
+                    "openapi": { "type": "string", "description": "OpenAPI 3 or Swagger 2.0, JSON or YAML, local file or HTTPS URL" },
                     "mcp": { "type": "string", "description": "Trusted MCP profile file or registered server name" },
                     "cli": { "type": "string", "description": "Trusted executable to probe with --help" },
                     "app": { "type": "string", "description": "Local app manifest, 'blender', or trusted executable" },
@@ -142,7 +146,7 @@ pub fn all_command_specs() -> Vec<Value> {
                     "docs": { "type": "string", "description": "Local OpenAPI spec compared after observing responses" },
                     "get": { "type": "array", "items": { "type": "string" }, "description": "Authorized literal GET path(s) to sample" },
                     "auth_env": { "type": "string", "description": "Environment variable holding bearer token for --get" },
-                    "rea": { "enum": ["artifact", "javascript", "desktop", "contract", "dotnet", "jvm", "apk", "sqlite"], "description": "REA reverse-engineering preset (auto-uses rea or npx rea-agents@latest)" },
+                    "rea": { "enum": ["artifact", "javascript", "desktop", "contract", "dotnet", "jvm", "apk", "sqlite"], "description": "REA reverse-engineering preset (auto-uses rea or npx rea-agents)" },
                     "rea_cmd": { "type": "string", "description": "Any REA CLI subcommand from https://github.com/morluto/rea" },
                     "rea_arg": { "type": "array", "items": { "type": "string" }, "description": "Extra arguments forwarded to REA" },
                     "rea_target": { "type": "string", "description": "Local artifact path for REA when target is an API URL" },
@@ -1005,7 +1009,7 @@ fn spec_mcp_call() -> Value {
         "$schema": JSON_SCHEMA_DRAFT_2020_12,
         "command": "mcp.call",
         "summary": "Invoke a remote or local MCP tool through the persistent 0700 Unix socket session daemon.",
-        "annotations": { "read_only": false, "destructive": false, "idempotent": false, "requires_network": true },
+        "annotations": { "read_only": false, "destructive": true, "idempotent": false, "requires_network": true },
         "input_schema": {
             "type": "object",
             "required": ["server", "tool"],
@@ -1013,7 +1017,8 @@ fn spec_mcp_call() -> Value {
                 "server": { "type": "string" },
                 "tool": { "type": "string" },
                 "params": { "type": "object" },
-                "stdin": { "type": "boolean", "default": false }
+                "stdin": { "type": "boolean", "default": false },
+                "yes": { "type": "boolean", "default": false, "description": "Authorize a tool that is not declared read-only or non-destructive" }
             }
         },
         "output_schema": { "type": "object" },
@@ -1071,7 +1076,7 @@ fn spec_openapi_call() -> Value {
         "$schema": JSON_SCHEMA_DRAFT_2020_12,
         "command": "openapi.call",
         "summary": "Validate parameters and execute (or dry-run plan) an OpenAPI 3.x operation with redacted env auth.",
-        "annotations": { "read_only": false, "destructive": false, "idempotent": false, "requires_network": true },
+        "annotations": { "read_only": false, "destructive": true, "idempotent": false, "requires_network": true },
         "input_schema": {
             "type": "object",
             "required": ["spec", "operation"],
@@ -1082,6 +1087,8 @@ fn spec_openapi_call() -> Value {
                 "stdin": { "type": "boolean", "default": false },
                 "base_url": { "type": "string" },
                 "auth_env": { "type": "string" },
+                "yes": { "type": "boolean", "default": false, "description": "Authorize an operation that may change data" },
+                "allow_insecure_http": { "type": "boolean", "default": false },
                 "timeout_ms": { "type": "integer", "default": 15000 }
             }
         },

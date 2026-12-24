@@ -1,4 +1,4 @@
-cli-craft 0.5.0 — Native-first CLI builder for APIs, apps, websites, binaries (with REA), and MCP
+cli-craft 0.6.0 — Native-first CLI builder for APIs, apps, websites, binaries (with REA), and MCP
 
 Usage: cli-craft [OPTIONS] <COMMAND>
 
@@ -17,7 +17,7 @@ Commands:
   skill          Render Level-0 SKILL.md from compiled registry
   config         Manage OS-native config with atomic writes and secret redaction
   validate-path  Validate paths against traversal, control chars, and smuggling
-  audit          List 2026 conformance rules or audit any CLI binary in a sandbox
+  audit          List 2026 conformance rules or audit a CLI with a clean environment (no OS isolation)
   mcp            Discover and call MCP tools (persistent daemon on Unix, direct on Windows)
   openapi        Project OpenAPI 3.x specs into validated Agent-First commands
   app            Validate and run declarative local App Manifests (zero shell=True)

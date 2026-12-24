@@ -42,7 +42,7 @@ use cli_craft::preview::{
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const BARE_HELP: &str = "\
-cli-craft 0.5.0 — Native-first CLI builder for APIs, apps, websites, binaries (with REA), and MCP
+cli-craft 0.6.0 — Native-first CLI builder for APIs, apps, websites, binaries (with REA), and MCP
 
 Usage: cli-craft [OPTIONS] <COMMAND>
 
@@ -61,7 +61,7 @@ Commands:
   skill          Render Level-0 SKILL.md from compiled registry
   config         Manage OS-native config with atomic writes and secret redaction
   validate-path  Validate paths against traversal, control chars, and smuggling
-  audit          List 2026 conformance rules or audit any CLI binary in a sandbox
+  audit          List 2026 conformance rules or audit a CLI with a clean environment (no OS isolation)
   mcp            Discover and call MCP tools (persistent daemon on Unix, direct on Windows)
   openapi        Project OpenAPI 3.x specs into validated Agent-First commands
   app            Validate and run declarative local App Manifests (zero shell=True)
@@ -128,7 +128,7 @@ struct GlobalFlags {
     #[arg(long = "dry-run", global = true)]
     dry_run: bool,
 
-    /// Deduplicate mutating commands via XDG state ledger
+    /// Deduplicate config set and mcp register via XDG state ledger
     #[arg(long = "idempotency-key", global = true)]
     idempotency_key: Option<String>,
 
@@ -399,6 +399,10 @@ enum McpCommands {
         /// Read JSON object arguments from stdin
         #[arg(long = "stdin")]
         stdin: bool,
+
+        /// Authorize a tool that is not declared read-only or non-destructive
+        #[arg(long = "yes")]
+        yes: bool,
     },
 
     /// Inspect or stop persistent MCP Unix socket daemons
@@ -445,6 +449,14 @@ enum OpenapiCommands {
         /// Env var holding bearer auth token (always redacted in output)
         #[arg(long = "auth-env")]
         auth_env: Option<String>,
+
+        /// Authorize an operation that may change data (POST, PUT, PATCH, DELETE)
+        #[arg(long = "yes")]
+        yes: bool,
+
+        /// Allow credentials over http:// to another machine on a trusted network
+        #[arg(long = "allow-insecure-http")]
+        allow_insecure_http: bool,
 
         #[arg(long = "timeout-ms", default_value_t = 15000)]
         timeout_ms: u64,
@@ -626,6 +638,26 @@ fn main() {
         );
         process::exit(ExitCode::Ok.as_i32());
     };
+
+    // Accepting this flag and ignoring it would let a caller repeat a write in good faith.
+    if cli.global.idempotency_key.is_some()
+        && !matches!(
+            command,
+            Commands::Config {
+                action: ConfigCommands::Set { .. }
+            } | Commands::Mcp {
+                action: McpCommands::Register { .. }
+            }
+        )
+    {
+        let err = AppError::usage(
+            "IDEMPOTENCY_UNSUPPORTED",
+            "--idempotency-key only applies to 'config set' and 'mcp register'",
+            "Remove the flag. For API writes, use the idempotency header of that API.",
+        );
+        emit_error(&err, format);
+        process::exit(err.exit_code.as_i32());
+    }
 
     match dispatch(command, &cli.global, &opts) {
         Ok((output, code)) => {
@@ -859,7 +891,7 @@ fn dispatch(
                 search,
             } => {
                 diag(opts, "dispatch", "mcp.tools");
-                let (items, meta) = mcp_tools(&server, refresh, search.as_deref())?;
+                let (items, meta) = mcp_tools(&server, refresh, search.as_deref(), global.dry_run)?;
                 if opts.verbose && !opts.quiet {
                     diag(opts, "mcp.token_savings", &meta.to_string());
                 }
@@ -876,10 +908,11 @@ fn dispatch(
                 tool,
                 params,
                 stdin,
+                yes,
             } => {
                 diag(opts, "dispatch", "mcp.call");
                 let parsed = parse_json_params(params.as_deref(), stdin)?;
-                let payload = mcp_call(&server, &tool, parsed, global.dry_run)?;
+                let payload = mcp_call(&server, &tool, parsed, global.dry_run, yes)?;
                 let out = render_value(&payload, None, "cli-craft schema mcp.call", opts)?;
                 Ok((out, ExitCode::Ok))
             }
@@ -887,7 +920,7 @@ fn dispatch(
                 diag(opts, "dispatch", "mcp.daemon");
                 let payload = match action {
                     DaemonAction::Status => cmd_daemon_status(server.as_deref())?,
-                    DaemonAction::Stop => cmd_daemon_stop(server.as_deref())?,
+                    DaemonAction::Stop => cmd_daemon_stop(server.as_deref(), global.dry_run)?,
                 };
                 let out = render_value(&payload, None, "cli-craft schema mcp.daemon", opts)?;
                 Ok((out, ExitCode::Ok))
@@ -912,6 +945,8 @@ fn dispatch(
                 stdin,
                 base_url,
                 auth_env,
+                yes,
+                allow_insecure_http,
                 timeout_ms,
             } => {
                 diag(opts, "dispatch", "openapi.call");
@@ -923,6 +958,8 @@ fn dispatch(
                     base_url,
                     auth_env,
                     dry_run: global.dry_run,
+                    confirmed: yes,
+                    allow_insecure_http,
                     timeout_ms,
                 };
                 let payload = openapi_call(&req, &cwd)?;

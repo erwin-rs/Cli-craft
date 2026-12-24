@@ -39,7 +39,7 @@ pub struct Research {
     /// Local artifact path for REA when target is an API URL (defaults to target)
     #[arg(long)]
     rea_target: Option<PathBuf>,
-    /// Import pre-collected REA JSON evidence captured via REA MCP or `npx -y rea-agents@latest ... --json`
+    /// Import pre-collected REA JSON evidence captured via REA MCP or `npx -y rea-agents ... --json`
     #[arg(long)]
     rea_evidence: Option<PathBuf>,
 }
@@ -386,9 +386,12 @@ fn api(req: &Research, rows: Vec<Value>) -> Result<(Value, Value)> {
             let op = &doc["paths"][&path][&method];
             let mut expected = Shapes::new();
             let resp = &op["responses"][&status];
-            let resolved = openapi::resolve(doc, resp, 0, &mut 50000)?;
-            let schema = &resolved["content"]["application/json"]["schema"];
-            declared(schema, "", &mut expected, 0);
+            let reply = openapi::reference(doc, resp)?;
+            let schema = &reply["content"]["application/json"]["schema"];
+            if !schema.is_null() {
+                let schema = openapi::Schemas::new(doc).copy(schema, 0)?;
+                declared(&schema, "", &mut expected, 0);
+            }
             if op.is_null() {
                 diff.push(json!({"issue":"operation_absent_from_docs"}));
             } else if resp.is_null() {
@@ -602,7 +605,7 @@ fn run_rea_command(
         }
         ReaInvocation::Npx(npx) => {
             let mut c = Command::new(npx);
-            c.args(["-y", "rea-agents@latest", sub]);
+            c.args(["-y", &crate::env::rea_package(), sub]);
             c
         }
     };
@@ -629,7 +632,7 @@ fn run_rea_command(
         return Err(TypedError(AppError::transient(
             "REA_TIMEOUT",
             format!("REA '{sub}' timed out after 180s"),
-            "Retry on a smaller artifact or inspect REA provider readiness with `npx -y rea-agents@latest doctor`.",
+            "Retry on a smaller artifact or inspect REA provider readiness with `npx -y rea-agents doctor`.",
         ))
         .into());
     }
@@ -699,7 +702,9 @@ fn investigate(req: Research, dry: bool) -> Result<Value> {
     if req.observations.is_some() || !req.get.is_empty() || req.docs.is_some() {
         let (draft, analysis) = api(&req, collect(&req)?)?;
         report["api"] = analysis;
-        if let Some(commands) = openapi::compile(&draft)?["commands"].as_array() {
+        if let Some(commands) =
+            openapi::compile(&draft, &openapi::Origin::default())?["commands"].as_array()
+        {
             for op in commands {
                 inventory.push(json!({
                     "id": format!("{} {}", op["method"].as_str().unwrap_or(""), op["path"].as_str().unwrap_or("")),

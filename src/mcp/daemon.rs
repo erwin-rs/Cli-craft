@@ -29,6 +29,8 @@ const DAEMON_POLL_INTERVAL_MS: u64 = 25;
 const DAEMON_IDLE_POLL_MAX_MS: u64 = 100;
 const DAEMON_STATUS_TIMEOUT_MS: u64 = 500;
 const DAEMON_STOP_WAIT_MS: u64 = 1_500;
+/// A request may wait for two earlier calls before its own turn.
+const QUEUE_TIMEOUT: Duration = Duration::from_secs(95);
 const MAX_SOCKET_LINE_BYTES: usize = 16 * 1024 * 1024;
 const UNIX_SUN_PATH_SAFE_MAX: usize = 100;
 
@@ -45,6 +47,7 @@ fn daemon_start_timeout_ms() -> u64 {
 pub struct DaemonStatusInfo {
     pub server: String,
     pub active: bool,
+    pub busy: bool,
     pub pid: Option<u32>,
     pub child_pid: Option<u32>,
     pub calls_served: u64,
@@ -127,183 +130,256 @@ pub fn runtime_mcp_dir(paths: &XdgPaths) -> PathBuf {
     paths.runtime_dir.join(DAEMON_SUBDIR)
 }
 
-/// Return the Unix domain socket path for `server` inside the `0700` runtime dir.
+/// Variables that change what a server can reach. Session noise would restart servers for nothing.
+fn shapes_backend(key: &str) -> bool {
+    const NOISE: &[&str] = &[
+        "CLAUDE",
+        "CODEX",
+        "CURSOR",
+        "VSCODE",
+        "SSH_",
+        "GPG_",
+        "DBUS_",
+        "XDG_",
+        "TERM",
+        "GNOME",
+        "KDE_",
+        "WAYLAND",
+        "CLI_CRAFT",
+        "FNM_",
+        "NVM_",
+        "npm_",
+    ];
+    const KINDS: &[&str] = &[
+        "_URL",
+        "_URI",
+        "_HOST",
+        "_ENDPOINT",
+        "_PROFILE",
+        "_REGION",
+        "_ACCOUNT",
+        "_PROJECT",
+        "_TENANT",
+        "_ENV",
+        "_DSN",
+    ];
+    !NOISE.iter().any(|p| key.starts_with(p))
+        && (crate::core::security::is_secret_key(key) || KINDS.iter().any(|k| key.ends_with(k)))
+}
+
+/// Name of the daemon for one exact profile and credential set. A new token or a new
+/// registration gets its own daemon, and the previous one leaves when it becomes idle.
 #[must_use]
-pub fn socket_path_for(paths: &XdgPaths, server: &str) -> PathBuf {
+pub fn instance_name(profile: &McpServerProfile) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(serde_json::to_vec(profile).unwrap_or_default());
+    let mut vars: Vec<(String, String)> = env::vars_os()
+        .filter_map(|(k, v)| Some((k.into_string().ok()?, v.to_string_lossy().into_owned())))
+        .filter(|(k, _)| shapes_backend(k))
+        .collect();
+    vars.sort();
+    for (key, value) in vars {
+        hasher.update(format!("\0{key}={value}"));
+    }
+    format!("{}+{}", profile.name, encode_hex(&hasher.finalize()[..6]))
+}
+
+/// Return the Unix domain socket path for one daemon inside the `0700` runtime dir.
+#[must_use]
+pub fn socket_path_for(paths: &XdgPaths, instance: &str) -> PathBuf {
     let dir = runtime_mcp_dir(paths);
-    let direct = dir.join(format!("{server}.sock"));
+    let direct = dir.join(format!("{instance}.sock"));
     if direct.as_os_str().len() <= UNIX_SUN_PATH_SAFE_MAX {
         return direct;
     }
-    let short = short_server_hash(server);
-    dir.join(format!("s-{short}.sock"))
+    dir.join(format!("s-{}.sock", short_hash(instance)))
 }
 
-/// Return the `0600` per-session hex token path for `server` inside the `0700` runtime dir.
+/// Return the `0600` per-session hex token path for one daemon.
 #[must_use]
-pub fn token_path_for(paths: &XdgPaths, server: &str) -> PathBuf {
-    let dir = runtime_mcp_dir(paths);
-    let direct_sock = dir.join(format!("{server}.sock"));
-    if direct_sock.as_os_str().len() <= UNIX_SUN_PATH_SAFE_MAX {
-        return dir.join(format!("{server}.token"));
-    }
-    let short = short_server_hash(server);
-    dir.join(format!("s-{short}.token"))
+pub fn token_path_for(paths: &XdgPaths, instance: &str) -> PathBuf {
+    socket_path_for(paths, instance).with_extension("token")
 }
 
-fn spawn_lock_path_for(paths: &XdgPaths, server: &str) -> PathBuf {
-    let dir = runtime_mcp_dir(paths);
-    let short = short_server_hash(server);
-    dir.join(format!(".spawn-{short}.lock"))
+fn spawn_lock_path_for(paths: &XdgPaths, instance: &str) -> PathBuf {
+    runtime_mcp_dir(paths).join(format!(".spawn-{}.lock", short_hash(instance)))
 }
 
-fn short_server_hash(server: &str) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(server.as_bytes());
-    let digest = hasher.finalize();
-    encode_hex(&digest[..8])
+/// Held by a daemon for its whole life. It tells a busy daemon from a dead one.
+fn life_lock_path(sock: &Path) -> PathBuf {
+    sock.with_extension("alive")
 }
 
-/// Fast non-mutating liveness check for a server's Unix socket daemon.
-#[must_use]
-pub fn is_daemon_active(paths: &XdgPaths, server: &str) -> bool {
-    let sock = socket_path_for(paths, server);
-    let token_path = token_path_for(paths, server);
-    if !sock.exists() || !token_path.exists() {
+fn short_hash(text: &str) -> String {
+    encode_hex(&Sha256::digest(text.as_bytes())[..8])
+}
+
+/// True while a daemon process owns this socket, even if it is busy with a long call.
+fn owner_alive(sock: &Path) -> bool {
+    let Ok(file) = OpenOptions::new().read(true).open(life_lock_path(sock)) else {
         return false;
+    };
+    match file.try_lock_shared() {
+        Ok(()) => {
+            let _ = file.unlock();
+            false
+        }
+        Err(_) => true,
     }
-    send_authenticated_request(
-        paths,
-        server,
-        "status",
-        None,
-        None,
-        Duration::from_millis(DAEMON_STATUS_TIMEOUT_MS),
-    )
-    .is_ok_and(|resp| resp.ok)
 }
 
-/// Query status telemetry for a single server daemon without mutating runtime directories.
-#[must_use]
-pub fn query_daemon_status(
-    paths: &XdgPaths,
-    server: &str,
-    default_idle_secs: u64,
-) -> DaemonStatusInfo {
-    let sock = socket_path_for(paths, server);
-    let socket_path = sock.to_string_lossy().into_owned();
+struct Found {
+    server: String,
+    sock: PathBuf,
+    token: PathBuf,
+    /// None while the daemon is busy with another call.
+    status: Option<DaemonResponse>,
+}
 
-    if sock.exists()
-        && let Ok(resp) = send_authenticated_request(
-            paths,
-            server,
+/// List live daemons and forget sockets whose owner is gone.
+fn running(paths: &XdgPaths) -> Vec<Found> {
+    let Ok(entries) = fs::read_dir(runtime_mcp_dir(paths)) else {
+        return Vec::new();
+    };
+    let mut found = Vec::new();
+    for sock in entries.flatten().map(|e| e.path()) {
+        if sock.extension().and_then(|e| e.to_str()) != Some("sock") {
+            continue;
+        }
+        let token = sock.with_extension("token");
+        let status = send_authenticated_request_at_paths(
+            &sock,
+            &token,
             "status",
             None,
             None,
             Duration::from_millis(DAEMON_STATUS_TIMEOUT_MS),
         )
-        && resp.ok
-    {
-        return DaemonStatusInfo {
-            server: resp.server.unwrap_or_else(|| server.to_string()),
-            active: true,
-            pid: resp.pid,
-            child_pid: resp.child_pid,
-            calls_served: resp.calls_served,
-            started_epoch_ms: resp.started_epoch_ms,
-            idle_secs: resp.idle_secs,
-            socket_path,
-        };
+        .ok()
+        .filter(|r| r.ok);
+        if status.is_none() && !owner_alive(&sock) {
+            continue;
+        }
+        let stem = sock.file_stem().and_then(|s| s.to_str()).unwrap_or("");
+        let server = status
+            .as_ref()
+            .and_then(|r| r.server.clone())
+            .unwrap_or_else(|| stem.rsplit_once('+').map_or(stem, |(s, _)| s).to_owned());
+        found.push(Found {
+            server,
+            sock,
+            token,
+            status,
+        });
     }
+    found.sort_by(|a, b| a.sock.cmp(&b.sock));
+    found
+}
 
-    DaemonStatusInfo {
-        server: server.to_string(),
+/// Fast non-mutating liveness check for any daemon of a server.
+#[must_use]
+pub fn is_daemon_active(paths: &XdgPaths, server: &str) -> bool {
+    running(paths).iter().any(|d| d.server == server)
+}
+
+fn responds(paths: &XdgPaths, instance: &str) -> bool {
+    socket_path_for(paths, instance).exists()
+        && send_authenticated_request(
+            paths,
+            instance,
+            "status",
+            None,
+            None,
+            Duration::from_millis(DAEMON_STATUS_TIMEOUT_MS),
+        )
+        .is_ok_and(|resp| resp.ok)
+}
+
+/// Ready means answering, or alive with a socket where a request can wait for its turn.
+fn is_ready(paths: &XdgPaths, instance: &str) -> bool {
+    let sock = socket_path_for(paths, instance);
+    responds(paths, instance)
+        || (sock.exists() && token_path_for(paths, instance).exists() && owner_alive(&sock))
+}
+
+/// Status of every live daemon of a server, or one inactive entry.
+#[must_use]
+pub fn query_daemon_status(
+    paths: &XdgPaths,
+    server: &str,
+    default_idle_secs: u64,
+) -> Vec<DaemonStatusInfo> {
+    let live: Vec<DaemonStatusInfo> = running(paths)
+        .into_iter()
+        .filter(|d| d.server == server)
+        .map(|d| {
+            let socket_path = d.sock.to_string_lossy().into_owned();
+            let status = d.status.as_ref();
+            DaemonStatusInfo {
+                server: server.to_owned(),
+                active: true,
+                busy: status.is_none(),
+                pid: status.and_then(|r| r.pid),
+                child_pid: status.and_then(|r| r.child_pid),
+                calls_served: status.map_or(0, |r| r.calls_served),
+                started_epoch_ms: status.and_then(|r| r.started_epoch_ms),
+                idle_secs: status.map_or(default_idle_secs, |r| r.idle_secs),
+                socket_path,
+            }
+        })
+        .collect();
+    if !live.is_empty() {
+        return live;
+    }
+    vec![DaemonStatusInfo {
+        server: server.to_owned(),
         active: false,
+        busy: false,
         pid: None,
         child_pid: None,
         calls_served: 0,
         started_epoch_ms: None,
         idle_secs: default_idle_secs,
-        socket_path,
-    }
+        socket_path: runtime_mcp_dir(paths)
+            .join(format!("{server}.sock"))
+            .to_string_lossy()
+            .into_owned(),
+    }]
 }
 
-/// Discover server names from existing `*.sock` entries without creating any directories.
+/// Names of servers with a live daemon, without creating any directories.
 #[must_use]
 pub fn list_socket_server_names(paths: &XdgPaths) -> Vec<String> {
-    let dir = runtime_mcp_dir(paths);
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return Vec::new();
-    };
-    let mut names = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|e| e.to_str()) == Some("sock")
-            && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
-        {
-            if let Ok(resp) = send_authenticated_request_at_paths(
-                &path,
-                &dir.join(format!("{stem}.token")),
-                "status",
-                None,
-                None,
-                Duration::from_millis(DAEMON_STATUS_TIMEOUT_MS),
-            ) && resp.ok
-                && let Some(srv) = resp.server
-            {
-                names.push(srv);
-                continue;
-            }
-            if !stem.starts_with("s-") {
-                names.push(stem.to_string());
-            }
-        }
-    }
+    let mut names: Vec<String> = running(paths).into_iter().map(|d| d.server).collect();
     names.sort();
     names.dedup();
     names
 }
 
-/// Send a graceful `stop` command to an active daemon and remove any stale socket/token files.
-///
-/// Returns `Ok(true)` if an active daemon was shut down, or `Ok(false)` if none was active.
+/// Ask every daemon of a server to stop. A busy daemon stops after its current call.
 pub fn stop_daemon(paths: &XdgPaths, server: &str) -> Result<bool, AppError> {
-    let sock = socket_path_for(paths, server);
-    let token = token_path_for(paths, server);
-
-    if !sock.exists() && !token.exists() {
-        return Ok(false);
-    }
-
-    let was_active = match send_authenticated_request(
-        paths,
-        server,
-        "stop",
-        None,
-        None,
-        Duration::from_millis(DAEMON_STOP_WAIT_MS),
-    ) {
-        Ok(resp) => resp.ok,
-        Err(_) => false,
-    };
-
-    if was_active {
+    let mut stopped = false;
+    for daemon in running(paths).into_iter().filter(|d| d.server == server) {
+        let wait = if daemon.status.is_some() {
+            Duration::from_millis(DAEMON_STOP_WAIT_MS)
+        } else {
+            DEFAULT_RPC_TIMEOUT
+        };
+        stopped |= send_authenticated_request_at_paths(
+            &daemon.sock,
+            &daemon.token,
+            "stop",
+            None,
+            None,
+            wait,
+        )
+        .is_ok_and(|r| r.ok);
         let deadline = Instant::now() + Duration::from_millis(DAEMON_STOP_WAIT_MS);
-        while Instant::now() < deadline {
-            if !sock.exists() {
-                break;
-            }
+        while Instant::now() < deadline && owner_alive(&daemon.sock) {
             thread::sleep(Duration::from_millis(DAEMON_POLL_INTERVAL_MS));
         }
     }
-
-    // Clean up any leftover stale socket/token files if the daemon is gone.
-    if !is_daemon_active(paths, server) {
-        let _ = fs::remove_file(&sock);
-        let _ = fs::remove_file(&token);
-    }
-
-    Ok(was_active)
+    Ok(stopped)
 }
 
 /// Ensure a persistent Unix socket daemon is running for a stdio MCP profile,
@@ -320,13 +396,13 @@ pub fn ensure_daemon_running(paths: &XdgPaths, profile: &McpServerProfile) -> Re
         ));
     }
 
-    // Fast path: already warm and responsive.
-    if is_daemon_active(paths, &profile.name) {
+    let instance = instance_name(profile);
+    if is_ready(paths, &instance) {
         return Ok(());
     }
 
     ensure_secure_runtime_dir(paths)?;
-    let lock_path = spawn_lock_path_for(paths, &profile.name);
+    let lock_path = spawn_lock_path_for(paths, &instance);
     let lock_file = OpenOptions::new()
         .create(true)
         .read(true)
@@ -354,7 +430,7 @@ pub fn ensure_daemon_running(paths: &XdgPaths, profile: &McpServerProfile) -> Re
     })?;
 
     let res = (|| -> Result<(), AppError> {
-        if is_daemon_active(paths, &profile.name) {
+        if is_ready(paths, &instance) {
             return Ok(());
         }
 
@@ -372,20 +448,16 @@ pub fn ensure_daemon_running(paths: &XdgPaths, profile: &McpServerProfile) -> Re
             .stdout(Stdio::null())
             .stderr(Stdio::null());
 
-        if let Some(p) = paths.config_dir.parent() {
-            cmd.env("XDG_CONFIG_HOME", p);
-        }
-        if let Some(p) = paths.data_dir.parent() {
-            cmd.env("XDG_DATA_HOME", p);
-        }
-        if let Some(p) = paths.state_dir.parent() {
-            cmd.env("XDG_STATE_HOME", p);
-        }
-        if let Some(p) = paths.cache_dir.parent() {
-            cmd.env("XDG_CACHE_HOME", p);
-        }
-        if let Some(p) = paths.runtime_dir.parent() {
-            cmd.env("XDG_RUNTIME_DIR", p);
+        for (key, dir) in [
+            ("XDG_CONFIG_HOME", &paths.config_dir),
+            ("XDG_DATA_HOME", &paths.data_dir),
+            ("XDG_STATE_HOME", &paths.state_dir),
+            ("XDG_CACHE_HOME", &paths.cache_dir),
+            ("XDG_RUNTIME_DIR", &paths.runtime_dir),
+        ] {
+            if let Some(parent) = dir.parent() {
+                cmd.env(key, parent);
+            }
         }
 
         let mut child = cmd.spawn().map_err(|e| {
@@ -402,11 +474,11 @@ pub fn ensure_daemon_running(paths: &XdgPaths, profile: &McpServerProfile) -> Re
         let start_timeout_ms = daemon_start_timeout_ms();
         let deadline = Instant::now() + Duration::from_millis(start_timeout_ms);
         while Instant::now() < deadline {
-            if is_daemon_active(paths, &profile.name) {
+            if is_ready(paths, &instance) {
                 return Ok(());
             }
             if let Ok(Some(status)) = child.try_wait() {
-                if is_daemon_active(paths, &profile.name) {
+                if is_ready(paths, &instance) {
                     return Ok(());
                 }
                 return Err(AppError::operational(
@@ -446,11 +518,11 @@ pub fn request_tools_list(
     ensure_daemon_running(paths, profile)?;
     let resp = send_authenticated_request(
         paths,
-        &profile.name,
+        &instance_name(profile),
         "tools_list",
         None,
         None,
-        DEFAULT_RPC_TIMEOUT,
+        QUEUE_TIMEOUT,
     )?;
     if !resp.ok {
         return Err(daemon_error_to_app_error(&resp, &profile.name));
@@ -480,11 +552,11 @@ pub fn call_tool_via_daemon(
     ensure_daemon_running(paths, profile)?;
     let resp = send_authenticated_request(
         paths,
-        &profile.name,
+        &instance_name(profile),
         "tools_call",
         Some(tool.to_string()),
         Some(arguments.clone()),
-        DEFAULT_RPC_TIMEOUT,
+        QUEUE_TIMEOUT,
     )?;
     if !resp.ok {
         return Err(daemon_error_to_app_error(&resp, &profile.name));
@@ -550,24 +622,50 @@ pub fn serve_daemon_with_hooks(
         return Err(err);
     }
 
-    // If another healthy daemon is already serving this server, exit cleanly.
-    if is_daemon_active(paths, &profile.name) {
+    let instance = instance_name(profile);
+    let sock_path = socket_path_for(paths, &instance);
+    let token_path = token_path_for(paths, &instance);
+
+    // One owner per instance, for the whole life of the process. A status probe holds this
+    // lock for an instant, so try a few times before leaving it to another daemon.
+    let life = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .truncate(false)
+        .open(life_lock_path(&sock_path))
+        .map_err(|e| {
+            AppError::operational(
+                "DAEMON_LOCK_FAILED",
+                format!("Failed to open daemon ownership lock: {e}"),
+                "Verify XDG_RUNTIME_DIR permissions and retry.",
+            )
+        });
+    let life = match life {
+        Ok(file) => file,
+        Err(err) => {
+            if let Some(tx) = ready_tx {
+                let _ = tx.send(Err(err.clone()));
+            }
+            return Err(err);
+        }
+    };
+    if !(0..20).any(|_| {
+        let owned = life.try_lock().is_ok();
+        if !owned {
+            thread::sleep(Duration::from_millis(DAEMON_POLL_INTERVAL_MS));
+        }
+        owned
+    }) {
         if let Some(tx) = ready_tx {
             let _ = tx.send(Ok(()));
         }
         return Ok(());
     }
 
-    let sock_path = socket_path_for(paths, &profile.name);
-    let token_path = token_path_for(paths, &profile.name);
-
-    // Clean any dead/stale socket before binding.
-    if sock_path.exists() {
-        let _ = fs::remove_file(&sock_path);
-    }
-    if token_path.exists() {
-        let _ = fs::remove_file(&token_path);
-    }
+    // This process owns the instance, so any leftover files belong to a dead daemon.
+    let _ = fs::remove_file(&sock_path);
+    let _ = fs::remove_file(&token_path);
 
     // Start and initialize the warm stdio MCP server session upfront.
     let mut session = match StdioMcpSession::connect(command, &profile.args, DEFAULT_RPC_TIMEOUT) {
@@ -678,7 +776,6 @@ pub fn serve_daemon_with_hooks(
 
         match listener.accept() {
             Ok((stream, _addr)) => {
-                last_activity = Instant::now();
                 idle_sleep_ms = 5;
                 let should_stop = handle_connection(
                     stream,
@@ -691,6 +788,8 @@ pub fn serve_daemon_with_hooks(
                     idle_secs,
                     &mut calls_served,
                 );
+                // A long call must not count as idle time.
+                last_activity = Instant::now();
                 if should_stop {
                     break;
                 }
@@ -933,14 +1032,14 @@ fn write_daemon_response(stream: &mut UnixStream, resp: &DaemonResponse) {
 
 fn send_authenticated_request(
     paths: &XdgPaths,
-    server: &str,
+    instance: &str,
     op: &str,
     tool: Option<String>,
     arguments: Option<Value>,
     timeout: Duration,
 ) -> Result<DaemonResponse, AppError> {
-    let sock = socket_path_for(paths, server);
-    let token_path = token_path_for(paths, server);
+    let sock = socket_path_for(paths, instance);
+    let token_path = token_path_for(paths, instance);
     send_authenticated_request_at_paths(&sock, &token_path, op, tool, arguments, timeout)
 }
 
@@ -1050,12 +1149,16 @@ fn send_raw_request(
                 e.kind(),
                 io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut
             ) {
-                AppError::transient(
+                let timed_out = AppError::transient(
                     "DAEMON_TIMEOUT",
                     format!("Timed out waiting for MCP daemon response to '{op}'"),
-                    "Retry the command or inspect daemon health with 'cli-craft mcp daemon status --json'.",
-                )
-                .with_retry_after_ms(500)
+                    "Inspect daemon health with 'cli-craft mcp daemon status --json'. After a tool call, check its effect before trying again.",
+                );
+                if op == "tools_call" {
+                    timed_out.without_retry()
+                } else {
+                    timed_out.with_retry_after_ms(500)
+                }
             } else {
                 AppError::operational(
                     "DAEMON_READ_FAILED",
@@ -1283,7 +1386,7 @@ for line in sys.stdin:
             & 0o777;
         assert_eq!(dir_mode, 0o700);
 
-        let token_path = token_path_for(&paths, "idle-test");
+        let token_path = token_path_for(&paths, &instance_name(&profile));
         let token_mode = fs::metadata(&token_path)
             .expect("token meta")
             .permissions()
@@ -1291,7 +1394,7 @@ for line in sys.stdin:
             & 0o777;
         assert_eq!(token_mode, 0o600);
 
-        let sock_path = socket_path_for(&paths, "idle-test");
+        let sock_path = socket_path_for(&paths, &instance_name(&profile));
         let sock_mode = fs::metadata(&sock_path)
             .expect("sock meta")
             .permissions()

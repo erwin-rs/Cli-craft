@@ -9,10 +9,15 @@
 
 [Ejemplo de inventario](../examples/scoreboard-inventory.json) · [Plan de pruebas](../tests/TEST.md)
 
-El auditor histórico sigue disponible para revisar cómo se comporta un ejecutable en una terminal. Ejecutalo solo sobre programas de confianza.
+## Auditoría
 
 ```bash
-cli-craft audit run --bin "$(command -v cli-craft)" --runs 5 --json
+cli-craft audit run --bin "$(command -v petstore)" --runs 5 --json
 ```
 
-El puntaje corresponde a las reglas internas del repositorio. No certifica que toda la aplicación esté cubierta, que el backend funcione ni que una IA consuma cierta cantidad de tokens.
+El campo `certifies` dice qué se probó:
+
+- `interface+behavior`: es un cliente HTTP generado. La auditoría levantó un servidor local y comprobó que la credencial llega, que no se filtra, que los datos vuelven intactos, que cada error usa su código y que ninguna escritura sale sin `--yes`.
+- `interface`: solo se revisó cómo responde el programa. No demuestra que haga su trabajo.
+
+El programa auditado recibe un entorno limpio, sin tus tokens. Igual corre con tus permisos: usalo solo con programas de confianza.
